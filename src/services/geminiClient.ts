@@ -11,10 +11,78 @@ import type {
   VoiceName,
 } from '../types/soul';
 import type { MindMapPatch } from '../utils/mindMapEngine';
+import {
+  FatalApiError,
+  RetryableError,
+  parseRetryAfterMs,
+  withAutoRetry,
+} from '../utils/retryEngine';
 
 export interface GroundingSource {
   title: string;
   uri: string;
+}
+
+export interface RetryStatusInfo {
+  attempt: number;
+  delayMs: number;
+  reason: string;
+}
+
+function throwClassifiedHttpError(res: Response, fallbackMsg: string, payloadError?: string): never {
+  const msg = payloadError || fallbackMsg || `Server error (${res.status})`;
+  if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+    throw new FatalApiError(msg, res.status);
+  }
+  const retryAfterMs = parseRetryAfterMs(res.headers);
+  throw new RetryableError(msg, { statusCode: res.status, retryAfterMs });
+}
+
+async function fetchJsonWithRetry<T>(
+  url: string,
+  init: RequestInit,
+  fallbackError: string,
+  options?: {
+    signal?: AbortSignal;
+    onRetryStatus?: (status: RetryStatusInfo | null) => void;
+  }
+): Promise<T> {
+  return withAutoRetry(
+    async () => {
+      const res = await fetch(url, {
+        ...init,
+        signal: options?.signal,
+      });
+
+      let data: Record<string, unknown> = {};
+      try {
+        data = (await res.json()) as Record<string, unknown>;
+      } catch {
+        // non-json response body
+      }
+
+      if (!res.ok) {
+        throwClassifiedHttpError(
+          res,
+          `${fallbackError} (${res.status})`,
+          typeof data.error === 'string' ? data.error : undefined
+        );
+      }
+
+      options?.onRetryStatus?.(null);
+      return data as T;
+    },
+    {
+      signal: options?.signal,
+      onRetry: (info) => {
+        options?.onRetryStatus?.({
+          attempt: info.attempt,
+          delayMs: info.delayMs,
+          reason: info.reason,
+        });
+      },
+    }
+  );
 }
 
 export async function streamSoulReply(params: {
@@ -30,72 +98,116 @@ export async function streamSoulReply(params: {
   signal?: AbortSignal;
   onChunk: (chunk: string) => void;
   onSources?: (sources: GroundingSource[]) => void;
+  onRetryStatus?: (status: RetryStatusInfo | null) => void;
 }): Promise<{ text: string; sources: GroundingSource[] }> {
-  const response = await fetch('/api/chat/stream', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: params.signal,
-    body: JSON.stringify({
-      model: params.model,
-      thinkingMode: params.thinkingMode,
-      systemInstruction: params.systemInstruction,
-      contents: params.contents,
-      webSearchEnabled: params.webSearchEnabled,
-      hasUrls: params.hasUrls,
-    }),
-  });
+  let receivedAnyText = false;
 
-  if (!response.ok || !response.body) {
-    let errText = `Server error (${response.status})`;
-    try {
-      const json = (await response.json()) as { error?: string };
-      if (json.error) errText = json.error;
-    } catch {
-      // ignore parse failure
+  return withAutoRetry(
+    async () => {
+      if (receivedAnyText) {
+        throw new FatalApiError('Connection interrupted mid-reply.');
+      }
+
+      const response = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: params.signal,
+        body: JSON.stringify({
+          model: params.model,
+          thinkingMode: params.thinkingMode,
+          systemInstruction: params.systemInstruction,
+          contents: params.contents,
+          webSearchEnabled: params.webSearchEnabled,
+          hasUrls: params.hasUrls,
+        }),
+      });
+
+      if (!response.ok || !response.body) {
+        let errText = `Server error (${response.status})`;
+        try {
+          const json = (await response.json()) as { error?: string };
+          if (json.error) errText = json.error;
+        } catch {
+          // ignore parse failure
+        }
+        throwClassifiedHttpError(response, errText, errText);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let fullText = '';
+      let sources: GroundingSource[] = [];
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n\n');
+        buffer = lines.pop() ?? '';
+
+        for (const block of lines) {
+          const dataLine = block.split('\n').find((line) => line.startsWith('data: '));
+          if (!dataLine) continue;
+
+          const payload = JSON.parse(dataLine.slice(6)) as {
+            chunk?: string;
+            sources?: GroundingSource[];
+            done?: boolean;
+            error?: string;
+            retrying?: boolean;
+            attempt?: number;
+            delayMs?: number;
+            reason?: string;
+          };
+
+          if (payload.retrying) {
+            params.onRetryStatus?.({
+              attempt: payload.attempt || 1,
+              delayMs: payload.delayMs || 1000,
+              reason: payload.reason || 'High demand',
+            });
+            continue;
+          }
+
+          if (payload.error) {
+            throw new RetryableError(payload.error);
+          }
+
+          if (payload.chunk) {
+            if (!receivedAnyText) {
+              receivedAnyText = true;
+              params.onRetryStatus?.(null);
+            }
+            fullText += payload.chunk;
+            params.onChunk(fullText);
+          }
+          if (payload.sources && payload.sources.length > 0) {
+            sources = payload.sources;
+            params.onSources?.(sources);
+          }
+        }
+      }
+
+      if (!fullText.trim()) {
+        throw new RetryableError('Upstream stream ended before generating text.');
+      }
+
+      params.onRetryStatus?.(null);
+      return { text: fullText, sources };
+    },
+    {
+      signal: params.signal,
+      onRetry: (info) => {
+        params.onRetryStatus?.({
+          attempt: info.attempt,
+          delayMs: info.delayMs,
+          reason: info.reason,
+        });
+      },
     }
-    throw new Error(errText);
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let fullText = '';
-  let sources: GroundingSource[] = [];
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split('\n\n');
-    buffer = lines.pop() ?? '';
-
-    for (const block of lines) {
-      const dataLine = block.split('\n').find((line) => line.startsWith('data: '));
-      if (!dataLine) continue;
-
-      const payload = JSON.parse(dataLine.slice(6)) as {
-        chunk?: string;
-        sources?: GroundingSource[];
-        done?: boolean;
-        error?: string;
-      };
-
-      if (payload.error) {
-        throw new Error(payload.error);
-      }
-      if (payload.chunk) {
-        fullText += payload.chunk;
-        params.onChunk(fullText);
-      }
-      if (payload.sources && payload.sources.length > 0) {
-        sources = payload.sources;
-        params.onSources?.(sources);
-      }
-    }
-  }
-
-  return { text: fullText, sources };
+  );
 }
 
 export async function consolidateSoulMemories(params: {
@@ -106,6 +218,7 @@ export async function consolidateSoulMemories(params: {
   mediumMemoriesToCascade?: string[];
   currentMindMap: MindMapState;
   currentLearnedContext?: string;
+  signal?: AbortSignal;
 }): Promise<{
   memories: Array<{
     summary: string;
@@ -117,29 +230,31 @@ export async function consolidateSoulMemories(params: {
   learnedContext: string;
   mindMapPatch: MindMapPatch;
 }> {
-  const res = await fetch('/api/memory/consolidate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Memory consolidation failed.');
-  }
-  return data;
+  const { signal, ...body } = params;
+  return fetchJsonWithRetry(
+    '/api/memory/consolidate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Memory consolidation failed.',
+    { signal }
+  );
 }
 
-export async function embedTexts(texts: string[]): Promise<number[][]> {
+export async function embedTexts(texts: string[], signal?: AbortSignal): Promise<number[][]> {
   if (!texts.length) return [];
-  const res = await fetch('/api/memory/embed', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ texts }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Embedding failed.');
-  }
+  const data = await fetchJsonWithRetry<{ embeddings?: number[][] }>(
+    '/api/memory/embed',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texts }),
+    },
+    'Embedding failed.',
+    { signal }
+  );
   return data.embeddings || [];
 }
 
@@ -149,30 +264,38 @@ export async function generateDailyDiary(params: {
   backstory: string;
   mindMap: MindMapState;
   recentTranscript: string;
+  signal?: AbortSignal;
 }): Promise<{ title: string; entry: string; mood: string }> {
-  const res = await fetch('/api/soul/diary', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Diary generation failed.');
-  }
-  return data;
+  const { signal, ...body } = params;
+  return fetchJsonWithRetry(
+    '/api/soul/diary',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Diary generation failed.',
+    { signal }
+  );
 }
 
 export async function fetchSoulReaction(params: {
   soulName: string;
   traits: string[];
   userText: string;
+  signal?: AbortSignal;
 }): Promise<{ emoji: string; expression: ExpressionState }> {
-  const res = await fetch('/api/soul/react', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  return res.json();
+  const { signal, ...body } = params;
+  return fetchJsonWithRetry(
+    '/api/soul/react',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Reaction lookup failed.',
+    { signal }
+  );
 }
 
 export async function fetchProactiveThoughtOrOutreach(params: {
@@ -183,17 +306,20 @@ export async function fetchProactiveThoughtOrOutreach(params: {
   timeSummary?: string;
   mode: 'thought' | 'outreach';
   recentTranscript?: string;
+  signal?: AbortSignal;
+  onRetryStatus?: (status: RetryStatusInfo | null) => void;
 }): Promise<{ thought?: string; message?: string }> {
-  const res = await fetch('/api/soul/thought', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Proactive check-in failed.');
-  }
-  return data;
+  const { signal, onRetryStatus, ...body } = params;
+  return fetchJsonWithRetry(
+    '/api/soul/thought',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Proactive check-in failed.',
+    { signal, onRetryStatus }
+  );
 }
 
 export async function choreographSelfieScene(params: {
@@ -203,6 +329,7 @@ export async function choreographSelfieScene(params: {
   currentOutfit: OutfitPreset;
   currentRoom: RoomPreset;
   recentTranscript: string;
+  signal?: AbortSignal;
 }): Promise<{
   caption: string;
   expression: ExpressionState;
@@ -211,16 +338,17 @@ export async function choreographSelfieScene(params: {
   cameraAngle: 'front' | 'three-quarter' | 'closeup';
   pose: 'wave' | 'nod' | 'tilt' | 'smile';
 }> {
-  const res = await fetch('/api/soul/selfie-scene', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Could not compose selfie.');
-  }
-  return data;
+  const { signal, ...body } = params;
+  return fetchJsonWithRetry(
+    '/api/soul/selfie-scene',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Could not compose selfie.',
+    { signal }
+  );
 }
 
 export async function synthesizeSoulVoice(params: {
@@ -229,16 +357,19 @@ export async function synthesizeSoulVoice(params: {
   voiceStyle: string;
   emotive?: boolean;
   clonedVoiceProfile?: string;
+  signal?: AbortSignal;
 }): Promise<string> {
-  const res = await fetch('/api/tts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Voice generation failed.');
-  }
+  const { signal, ...body } = params;
+  const data = await fetchJsonWithRetry<{ mimeType?: string; audioBase64: string }>(
+    '/api/tts',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Voice generation failed.',
+    { signal }
+  );
   return `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
 }
 
@@ -246,48 +377,78 @@ export async function analyzeVoiceCloneSample(params: {
   audioBase64: string;
   mimeType: string;
   sampleNotes?: string;
+  signal?: AbortSignal;
 }): Promise<{
   voiceName: VoiceName;
   voiceStyle: string;
   clonedVoiceProfile: string;
   transcript: string;
 }> {
-  const res = await fetch('/api/voice-clone-analyze', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Voice sample analysis failed.');
-  }
-  return data;
+  const { signal, ...body } = params;
+  return fetchJsonWithRetry(
+    '/api/voice-clone-analyze',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Voice sample analysis failed.',
+    { signal }
+  );
 }
 
-export async function transcribeVoiceNote(audioBase64: string, mimeType: string): Promise<string> {
-  const res = await fetch('/api/transcribe', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audioBase64, mimeType }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Transcription failed.');
-  }
+export async function transcribeVoiceNote(
+  audioBase64: string,
+  mimeType: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const data = await fetchJsonWithRetry<{ text?: string }>(
+    '/api/transcribe',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioBase64, mimeType }),
+    },
+    'Transcription failed.',
+    { signal }
+  );
   return data.text || '';
 }
 
-export async function assistSoulArchitect(concept: string) {
-  const res = await fetch('/api/soul/assist', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode: 'architect', concept }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Could not generate Soul profile.');
+export interface SoulArchitectResult {
+  name?: string;
+  tagline?: string;
+  pronouns?: string;
+  relationship?: string;
+  category?: string;
+  appearance?: string;
+  backstory?: string;
+  keyMemories?: string;
+  responseDirective?: string;
+  exampleMessage?: string;
+  greeting?: string;
+  traits?: string[];
+  interests?: string[];
+  voiceStyle?: string;
+}
+
+export async function assistSoulArchitect(
+  concept: string,
+  options?: {
+    signal?: AbortSignal;
+    onRetryStatus?: (status: RetryStatusInfo | null) => void;
   }
-  return data;
+): Promise<SoulArchitectResult> {
+  return fetchJsonWithRetry<SoulArchitectResult>(
+    '/api/soul/assist',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'architect', concept }),
+    },
+    'Could not generate Soul profile.',
+    options
+  );
 }
 
 export async function orchestrateGroupTurn(params: {
@@ -295,16 +456,20 @@ export async function orchestrateGroupTurn(params: {
   roomDirective: string;
   candidates: Array<{ id: string; name: string; tagline: string; turnsSinceUser: number }>;
   recentTranscript: string;
+  signal?: AbortSignal;
+  onRetryStatus?: (status: RetryStatusInfo | null) => void;
 }): Promise<{ speakerIds: string[] }> {
-  const res = await fetch('/api/group/orchestrate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  if (!res.ok) {
-    return { speakerIds: params.candidates[0] ? [params.candidates[0].id] : [] };
-  }
-  const data = (await res.json()) as { speakerIds?: string[] };
+  const { signal, onRetryStatus, ...body } = params;
+  const data = await fetchJsonWithRetry<{ speakerIds?: string[] }>(
+    '/api/group/orchestrate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Group orchestration failed.',
+    { signal, onRetryStatus }
+  );
   return {
     speakerIds: Array.isArray(data.speakerIds) ? data.speakerIds : [],
   };

@@ -172,10 +172,10 @@ export function computeBlinkValue(elapsedSec: number): number {
  */
 export function computeVrmExpressionWeights(expression: ExpressionState): Record<string, number> {
   return {
-    neutral: expression === 'neutral' ? 1 : 0,
-    happy: expression === 'happy' ? 0.85 : expression === 'amused' ? 0.65 : 0,
-    relaxed: expression === 'caring' ? 0.75 : expression === 'thoughtful' ? 0.55 : 0,
-    surprised: expression === 'surprised' ? 0.85 : expression === 'curious' ? 0.35 : 0,
+    neutral: expression === 'neutral' ? 0.55 : 0.2,
+    happy: expression === 'happy' ? 0.56 : expression === 'amused' ? 0.48 : 0.06,
+    relaxed: expression === 'caring' ? 0.45 : expression === 'thoughtful' ? 0.38 : 0.1,
+    surprised: expression === 'surprised' ? 0.58 : expression === 'curious' ? 0.28 : 0,
   };
 }
 

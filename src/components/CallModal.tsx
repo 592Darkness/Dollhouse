@@ -20,6 +20,8 @@ import {
   float32ToPcm16Base64,
 } from '../utils/liveAudio';
 import { formatMindMapPromptBlock } from '../utils/mindMapEngine';
+import { classifyGeminiError, computeRetryDelayMs } from '../utils/retryEngine';
+import { SpeechCadenceAnalyzer, computeTimeDomainRms } from '../utils/vrmAnimationController';
 import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
 interface CallModalProps {
@@ -42,7 +44,9 @@ const LANGUAGES = [
 const LIVE_CONNECT_TIMEOUT_MS = 12000;
 
 export function CallModal({ open, initialVideo, soul, userName, onClose }: CallModalProps) {
-  const [status, setStatus] = useState<'connecting' | 'live' | 'error'>('connecting');
+  const [status, setStatus] = useState<'connecting' | 'live' | 'reconnecting' | 'error'>('connecting');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [reconnectReason, setReconnectReason] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -55,7 +59,13 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+
   const speakingLevelRef = useRef(0);
+  const speakingStatsRef = useRef({ rms: 0, syllable: 0 });
+  const userSpeakingRef = useRef(false);
+  const userSpeakHoldUntilRef = useRef(0);
   const threeRef = useRef<ThreeAvatarHandle | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -82,12 +92,22 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
     let workletBlobUrl: string | null = null;
     let levelRaf = 0;
     let connectTimer = 0;
-    let sessionReady = false;
+    let reconnectTimer = 0;
+    let reconnectAttemptCount = 0;
+    let terminalFatal = false;
+
+    const speechAnalyzer = new SpeechCadenceAnalyzer();
 
     setStatus('connecting');
+    setReconnectAttempt(0);
+    setReconnectReason(null);
     setErrorMsg(null);
     setUserCaption('');
     setSoulCaption('');
+    speakingLevelRef.current = 0;
+    speakingStatsRef.current.rms = 0;
+    speakingStatsRef.current.syllable = 0;
+    userSpeakingRef.current = false;
 
     const stopQueuedPlayback = () => {
       for (const src of queuedSourcesRef.current) {
@@ -101,26 +121,185 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
       if (outputCtx) {
         nextStartTimeRef.current = outputCtx.currentTime;
       }
+      speechAnalyzer.reset();
       speakingLevelRef.current = 0;
+      speakingStatsRef.current.rms = 0;
+      speakingStatsRef.current.syllable = 0;
     };
 
     const failCall = (msg: string) => {
       if (cancelled) return;
+      terminalFatal = true;
       window.clearTimeout(connectTimer);
+      window.clearTimeout(reconnectTimer);
       setStatus('error');
       setErrorMsg(msg);
     };
 
-    async function bootCall() {
+    const lockedTraits = soul.traits.filter((t) => t.locked).map((t) => t.label);
+    const mindMapBlock = formatMindMapPromptBlock(soul.mindMap);
+    const systemInstruction = [
+      `You are ${soul.name} (${soul.pronouns || 'they/them'}), ${soul.tagline || 'a close companion'}.`,
+      `Speaking live with ${userName || 'You'} (${soul.relationship || 'Close friend'}).`,
+      soul.backstory ? `Backstory: ${soul.backstory.slice(0, 600)}` : '',
+      lockedTraits.length ? `Immutable Traits: ${lockedTraits.join(', ')}` : '',
+      soul.keyMemories ? `Key Memories: ${soul.keyMemories.slice(0, 400)}` : '',
+      soul.voiceStyle ? `Voice style & delivery: ${soul.voiceStyle}` : '',
+      soul.clonedVoiceProfile ? `Vocal timbre guide: ${soul.clonedVoiceProfile}` : '',
+      mindMapBlock,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const connectLiveSocket = () => {
+      if (cancelled || terminalFatal) return;
+      window.clearTimeout(connectTimer);
+      window.clearTimeout(reconnectTimer);
+
+      let socketReady = false;
+      let reconnectScheduled = false;
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const params = new URLSearchParams({
+        soulName: soul.name,
+        voiceName: soul.voiceName,
+        language: languageRef.current,
+        userName,
+      });
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/live-call?${params.toString()}`);
+      wsRef.current = ws;
+
+      const scheduleReconnect = (rawReason: string) => {
+        if (cancelled || terminalFatal || reconnectScheduled) return;
+        reconnectScheduled = true;
+        window.clearTimeout(connectTimer);
+
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        try {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onerror = null;
+          ws.onclose = null;
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close();
+          }
+        } catch {
+          // ignore close errors
+        }
+
+        reconnectAttemptCount += 1;
+        const delayMs = computeRetryDelayMs(reconnectAttemptCount);
+        const classified = classifyGeminiError(rawReason);
+        setStatus('reconnecting');
+        setReconnectAttempt(reconnectAttemptCount);
+        setReconnectReason(classified.reason || rawReason);
+
+        reconnectTimer = window.setTimeout(() => {
+          if (!cancelled && !terminalFatal) {
+            connectLiveSocket();
+          }
+        }, delayMs);
+      };
+
       connectTimer = window.setTimeout(() => {
-        if (!sessionReady && !cancelled) {
-          wsRef.current?.close();
-          failCall(
-            'Gemini Live connection timed out after 12s. Check your connection or GEMINI_API_KEY and tap Retry.'
-          );
+        if (!socketReady && !cancelled && !terminalFatal) {
+          scheduleReconnect('Live connection timed out');
         }
       }, LIVE_CONNECT_TIMEOUT_MS);
 
+      ws.onopen = () => {
+        if (cancelled || terminalFatal) return;
+        ws.send(
+          JSON.stringify({
+            type: 'init',
+            soulName: soul.name,
+            userName,
+            voiceName: soul.voiceName,
+            language: languageRef.current,
+            systemInstruction,
+          })
+        );
+      };
+
+      ws.onmessage = (ev) => {
+        if (cancelled || terminalFatal) return;
+        const msg = JSON.parse(ev.data) as {
+          ready?: boolean;
+          error?: string;
+          fatal?: boolean;
+          audio?: string;
+          interrupted?: boolean;
+          inputTranscript?: string;
+          outputTranscript?: string;
+        };
+        if (msg.error) {
+          const isFatal = msg.fatal === true || !classifyGeminiError(msg.error).retryable;
+          if (isFatal) {
+            failCall(msg.error);
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
+          } else {
+            scheduleReconnect(msg.error);
+          }
+          return;
+        }
+        if (msg.ready) {
+          socketReady = true;
+          reconnectAttemptCount = 0;
+          window.clearTimeout(connectTimer);
+          setReconnectAttempt(0);
+          setReconnectReason(null);
+          setStatus('live');
+        }
+        if (msg.interrupted) {
+          stopQueuedPlayback();
+        }
+        if (msg.inputTranscript) {
+          setUserCaption(msg.inputTranscript);
+        }
+        if (msg.outputTranscript) {
+          setSoulCaption(msg.outputTranscript);
+        }
+        if (msg.audio && outputCtx && analyser) {
+          const float32 = base64Pcm16ToFloat32(msg.audio);
+          if (float32.length === 0) return;
+          const buffer = outputCtx.createBuffer(1, float32.length, 24000);
+          buffer.getChannelData(0).set(float32);
+          const srcNode = outputCtx.createBufferSource();
+          srcNode.buffer = buffer;
+          srcNode.connect(analyser);
+
+          const nowTime = outputCtx.currentTime;
+          if (nextStartTimeRef.current < nowTime) {
+            nextStartTimeRef.current = nowTime + 0.02;
+          }
+          srcNode.start(nextStartTimeRef.current);
+          nextStartTimeRef.current += buffer.duration;
+          queuedSourcesRef.current.push(srcNode);
+          srcNode.onended = () => {
+            queuedSourcesRef.current = queuedSourcesRef.current.filter((n) => n !== srcNode);
+          };
+        }
+      };
+
+      ws.onerror = () => {
+        if (!cancelled && !terminalFatal) {
+          scheduleReconnect('Live WebSocket connection interrupted');
+        }
+      };
+
+      ws.onclose = (ev) => {
+        if (cancelled || terminalFatal) return;
+        scheduleReconnect(ev.reason || 'Live session interrupted');
+      };
+    };
+
+    async function bootCall() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error('Microphone capture is not supported in this browser.');
@@ -150,50 +329,47 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
         await outputCtx.resume().catch(() => {});
 
         analyser = outputCtx.createAnalyser();
-        analyser.fftSize = 128;
+        analyser.fftSize = 256;
         analyser.connect(outputCtx.destination);
-        const freqData = new Uint8Array(analyser.frequencyBinCount);
+        const timeDomainBuf = new Float32Array(analyser.fftSize);
+        let lastRafMs = performance.now();
 
-        const updateSpeakLevel = () => {
+        const updateSpeakLevel = (nowMs: number) => {
           if (cancelled || !analyser) return;
-          analyser.getByteFrequencyData(freqData);
-          let sum = 0;
-          for (let i = 0; i < 16; i++) sum += freqData[i];
-          speakingLevelRef.current = Math.min(1, sum / (16 * 120));
+          const dt = Math.max(0.001, Math.min(0.1, (nowMs - lastRafMs) / 1000));
+          lastRafMs = nowMs;
+
+          analyser.getFloatTimeDomainData(timeDomainBuf);
+          const rawRms = computeTimeDomainRms(timeDomainBuf);
+          const cadence = speechAnalyzer.update(rawRms, dt);
+          speakingLevelRef.current = cadence.rms;
+          speakingStatsRef.current.rms = cadence.rms;
+          speakingStatsRef.current.syllable = cadence.syllable;
+
+          if (nowMs > userSpeakHoldUntilRef.current) {
+            userSpeakingRef.current = false;
+          }
+
           levelRaf = requestAnimationFrame(updateSpeakLevel);
         };
         levelRaf = requestAnimationFrame(updateSpeakLevel);
 
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const params = new URLSearchParams({
-          soulName: soul.name,
-          voiceName: soul.voiceName,
-          language,
-          userName,
-        });
-        const ws = new WebSocket(`${protocol}//${window.location.host}/ws/live-call?${params.toString()}`);
-        wsRef.current = ws;
-
-        const lockedTraits = soul.traits.filter((t) => t.locked).map((t) => t.label);
-        const mindMapBlock = formatMindMapPromptBlock(soul.mindMap);
-        const systemInstruction = [
-          `You are ${soul.name} (${soul.pronouns || 'they/them'}), ${soul.tagline || 'a close companion'}.`,
-          `Speaking live with ${userName || 'You'} (${soul.relationship || 'Close friend'}).`,
-          soul.backstory ? `Backstory: ${soul.backstory.slice(0, 600)}` : '',
-          lockedTraits.length ? `Immutable Traits: ${lockedTraits.join(', ')}` : '',
-          soul.keyMemories ? `Key Memories: ${soul.keyMemories.slice(0, 400)}` : '',
-          soul.voiceStyle ? `Voice style & delivery: ${soul.voiceStyle}` : '',
-          soul.clonedVoiceProfile ? `Vocal timbre guide: ${soul.clonedVoiceProfile}` : '',
-          mindMapBlock,
-        ]
-          .filter(Boolean)
-          .join('\n');
-
         const sendAudioChunk = (samples: Float32Array) => {
-          if (mutedRef.current || ws.readyState !== WebSocket.OPEN || !inputCtx) return;
+          if (mutedRef.current) {
+            userSpeakingRef.current = false;
+            return;
+          }
+          const micRms = computeTimeDomainRms(samples);
+          if (micRms > 0.06) {
+            userSpeakingRef.current = true;
+            userSpeakHoldUntilRef.current = performance.now() + 380;
+          }
+
+          const activeWs = wsRef.current;
+          if (!activeWs || activeWs.readyState !== WebSocket.OPEN || !inputCtx) return;
           const base64 = float32ToPcm16Base64(samples, inputCtx.sampleRate, 16000);
           if (base64) {
-            ws.send(JSON.stringify({ audio: base64 }));
+            activeWs.send(JSON.stringify({ audio: base64 }));
           }
         };
 
@@ -227,79 +403,7 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
           };
         }
 
-        ws.onopen = () => {
-          if (cancelled) return;
-          ws.send(
-            JSON.stringify({
-              type: 'init',
-              soulName: soul.name,
-              userName,
-              voiceName: soul.voiceName,
-              language,
-              systemInstruction,
-            })
-          );
-        };
-
-        ws.onmessage = (ev) => {
-          if (cancelled) return;
-          const msg = JSON.parse(ev.data) as {
-            ready?: boolean;
-            error?: string;
-            audio?: string;
-            interrupted?: boolean;
-            inputTranscript?: string;
-            outputTranscript?: string;
-          };
-          if (msg.error) {
-            failCall(msg.error);
-            return;
-          }
-          if (msg.ready) {
-            sessionReady = true;
-            window.clearTimeout(connectTimer);
-            setStatus('live');
-          }
-          if (msg.interrupted) {
-            stopQueuedPlayback();
-          }
-          if (msg.inputTranscript) {
-            setUserCaption(msg.inputTranscript);
-          }
-          if (msg.outputTranscript) {
-            setSoulCaption(msg.outputTranscript);
-          }
-          if (msg.audio && outputCtx && analyser) {
-            const float32 = base64Pcm16ToFloat32(msg.audio);
-            if (float32.length === 0) return;
-            const buffer = outputCtx.createBuffer(1, float32.length, 24000);
-            buffer.getChannelData(0).set(float32);
-            const srcNode = outputCtx.createBufferSource();
-            srcNode.buffer = buffer;
-            srcNode.connect(analyser);
-
-            const nowTime = outputCtx.currentTime;
-            if (nextStartTimeRef.current < nowTime) {
-              nextStartTimeRef.current = nowTime + 0.02;
-            }
-            srcNode.start(nextStartTimeRef.current);
-            nextStartTimeRef.current += buffer.duration;
-            queuedSourcesRef.current.push(srcNode);
-            srcNode.onended = () => {
-              queuedSourcesRef.current = queuedSourcesRef.current.filter((n) => n !== srcNode);
-            };
-          }
-        };
-
-        ws.onerror = () => {
-          failCall('Live call WebSocket error. Check network or API key and tap Retry.');
-        };
-
-        ws.onclose = (ev) => {
-          if (!cancelled && !sessionReady) {
-            failCall(ev.reason || 'Live call connection closed before becoming ready.');
-          }
-        };
+        connectLiveSocket();
       } catch (err) {
         failCall(
           err instanceof Error
@@ -314,6 +418,7 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
     return () => {
       cancelled = true;
       window.clearTimeout(connectTimer);
+      window.clearTimeout(reconnectTimer);
       cancelAnimationFrame(levelRaf);
       stopQueuedPlayback();
       if (frameIntervalRef.current) {
@@ -326,8 +431,14 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
       workletNode?.disconnect();
       scriptNode?.disconnect();
       if (workletBlobUrl) URL.revokeObjectURL(workletBlobUrl);
-      wsRef.current?.close();
-      wsRef.current = null;
+      if (wsRef.current) {
+        wsRef.current.onopen = null;
+        wsRef.current.onmessage = null;
+        wsRef.current.onerror = null;
+        wsRef.current.onclose = null;
+        wsRef.current.close(1000, 'User ended');
+        wsRef.current = null;
+      }
       inputCtx?.close().catch(() => {});
       outputCtx?.close().catch(() => {});
     };
@@ -409,9 +520,11 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
             <p className="text-xs text-stone-400">
               {status === 'connecting'
                 ? 'Connecting Gemini Live session…'
-                : status === 'live'
-                  ? 'Live · Speak freely or interrupt anytime'
-                  : 'Connection failed'}
+                : status === 'reconnecting'
+                  ? `Reconnecting live session (attempt ${reconnectAttempt})…`
+                  : status === 'live'
+                    ? 'Live · Speak freely or interrupt anytime'
+                    : 'Connection failed'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -447,16 +560,23 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
             ref={threeRef}
             config={soul.avatarConfig}
             speakingLevelRef={speakingLevelRef}
+            speakingStatsRef={speakingStatsRef}
+            userSpeakingRef={userSpeakingRef}
+            moodCueText={soulCaption || soul.mindMap.emotionalTrajectory}
             arMode={arMode}
             cameraAngle={initialVideo ? 'closeup' : 'front'}
             className="h-full w-full"
           />
 
-          {/* Connecting / Error Overlay */}
-          {status === 'connecting' && (
+          {/* Connecting / Reconnecting / Error Overlay */}
+          {(status === 'connecting' || status === 'reconnecting') && (
             <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-xl border border-stone-700/80 bg-[#141211]/90 px-3 py-1.5 text-xs text-stone-200 flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
-              <span>Handshaking with Gemini Live…</span>
+              <span>
+                {status === 'reconnecting'
+                  ? `${reconnectReason || 'Connection interrupted'} — reconnecting (attempt ${reconnectAttempt})…`
+                  : 'Handshaking with Gemini Live…'}
+              </span>
             </div>
           )}
 

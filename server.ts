@@ -13,6 +13,11 @@ import {
   Type,
 } from '@google/genai';
 import * as cheerio from 'cheerio';
+import {
+  FatalApiError,
+  isAbortError,
+  withAutoRetry,
+} from './src/utils/retryEngine';
 
 dotenv.config();
 
@@ -30,6 +35,7 @@ const ai = new GoogleGenAI({
     headers: {
       'User-Agent': 'aistudio-build',
     },
+    retryOptions: { attempts: 1 },
   },
 });
 
@@ -40,6 +46,7 @@ const ttsAi = new GoogleGenAI({
     headers: {
       'User-Agent': 'aistudio-build',
     },
+    retryOptions: { attempts: 1 },
   },
 });
 
@@ -158,14 +165,23 @@ function broadcastRoom(room: MultiUserRoom, payload: Record<string, unknown>) {
 const app = express();
 app.use(express.json({ limit: '20mb' }));
 
-// 1. Streaming Chat (supports Multimodal Image Vision + Google Search + URL Context)
+// 1. Streaming Chat (supports Multimodal Image Vision + Google Search + URL Context + Resilient Retry)
 app.post('/api/chat/stream', async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
 
+  const abortController = new AbortController();
+  let clientClosed = false;
+  req.on('close', () => {
+    clientClosed = true;
+    abortController.abort();
+  });
+
   const sendEvent = (payload: Record<string, unknown>) => {
-    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    if (!clientClosed && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
   };
 
   try {
@@ -204,46 +220,71 @@ app.post('/api/chat/stream', async (req, res) => {
     if (webSearchEnabled) tools.push({ googleSearch: {} });
     if (hasUrls) tools.push({ urlContext: {} });
 
-    const stream = await ai.models.generateContentStream({
-      model,
-      contents,
-      config: {
-        systemInstruction: systemInstruction || undefined,
-        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
-        ...(tools.length > 0 ? { tools } : {}),
-      },
-    });
-
     const sourceMap = new Map<string, { title: string; uri: string }>();
+    let emittedAnyChunk = false;
 
-    for await (const chunk of stream) {
-      if (chunk.text) {
-        sendEvent({ chunk: chunk.text });
-      }
-      const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
-      if (Array.isArray(chunks)) {
-        for (const gc of chunks) {
-          const uri = gc.web?.uri;
-          if (uri && !sourceMap.has(uri)) {
-            sourceMap.set(uri, {
-              title: gc.web?.title || uri,
-              uri,
-            });
+    await withAutoRetry(
+      async () => {
+        if (emittedAnyChunk) {
+          throw new FatalApiError('Stream interrupted after partial output.');
+        }
+
+        const stream = await ai.models.generateContentStream({
+          model,
+          contents,
+          config: {
+            abortSignal: abortController.signal,
+            systemInstruction: systemInstruction || undefined,
+            ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+            ...(tools.length > 0 ? { tools } : {}),
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (clientClosed) break;
+          if (chunk.text) {
+            emittedAnyChunk = true;
+            sendEvent({ chunk: chunk.text });
+          }
+          const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
+          if (Array.isArray(chunks)) {
+            for (const gc of chunks) {
+              const uri = gc.web?.uri;
+              if (uri && !sourceMap.has(uri)) {
+                sourceMap.set(uri, {
+                  title: gc.web?.title || uri,
+                  uri,
+                });
+              }
+            }
           }
         }
+      },
+      {
+        signal: abortController.signal,
+        onRetry: (info) => {
+          sendEvent({
+            retrying: true,
+            attempt: info.attempt,
+            delayMs: info.delayMs,
+            reason: info.reason,
+          });
+        },
       }
-    }
+    );
 
     if (sourceMap.size > 0) {
       sendEvent({ sources: Array.from(sourceMap.values()).slice(0, 6) });
     }
 
     sendEvent({ done: true });
-    res.end();
+    if (!res.writableEnded) res.end();
   } catch (err) {
-    const formatted = formatApiError(err);
-    sendEvent({ error: formatted.message });
-    res.end();
+    if (!isAbortError(err) && !clientClosed) {
+      const formatted = formatApiError(err);
+      sendEvent({ error: formatted.message });
+    }
+    if (!res.writableEnded) res.end();
   }
 });
 
@@ -288,10 +329,14 @@ app.post('/api/memory/consolidate', async (req, res) => {
     }
 
     const shouldCascade = Array.isArray(mediumMemoriesToCascade) && mediumMemoriesToCascade.length >= 4;
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `Analyze this recent WhatsApp-style text thread between ${userName || 'User'} and ${soulName}.
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Analyze this recent WhatsApp-style text thread between ${userName || 'User'} and ${soulName}.
 1. Extract up to 3 genuinely new concrete memories: mark conversational updates as tier "medium", and durable facts/events/preferences/milestones as tier "long". Avoid repeating existing memories.
 2. Produce a CUMULATIVE Mind Map delta (mindMapPatch) that deepens ${soulName}'s evolving mental model WITHOUT erasing prior insights. Only add genuinely new entries to arrays or mark resolved items when finished.
 ${shouldCascade ? `3. ALSO compress these ${mediumMemoriesToCascade.length} medium-term memories into ONE overarching cascadedSummary sentence preserving long-arc continuity:\n${mediumMemoriesToCascade.map((m) => `- ${m}`).join('\n')}` : ''}
@@ -349,7 +394,9 @@ ${recentTranscript}`,
           required: ['memories', 'learnedContext', 'mindMapPatch'],
         },
       },
-    });
+    }),
+    { signal: ac.signal }
+  );
 
     const parsed = JSON.parse((response.text || '{}').trim());
     res.json(parsed);
@@ -374,10 +421,16 @@ app.post('/api/memory/embed', async (req, res) => {
     }
 
     const cleanTexts = texts.map((t) => String(t).slice(0, 1500)).filter(Boolean);
-    const result = await ai.models.embedContent({
-      model: 'gemini-embedding-2',
-      contents: cleanTexts,
-    });
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const result = await withAutoRetry(
+      () =>
+        ai.models.embedContent({
+          model: 'gemini-embedding-2',
+          contents: cleanTexts,
+        }),
+      { signal: ac.signal }
+    );
 
     const vectors = (result.embeddings || []).map((e) => e.values || []);
     res.json({ embeddings: vectors });
@@ -406,27 +459,33 @@ app.post('/api/soul/diary', async (req, res) => {
       recentTranscript: string;
     };
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `Write a short, grounded first-person private daily diary entry for ${soulName} reflecting on their day and recent texts with ${userName || 'their friend'}.
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Write a short, grounded first-person private daily diary entry for ${soulName} reflecting on their day and recent texts with ${userName || 'their friend'}.
 Backstory context: ${backstory}
 Emotional state: ${mindMap?.emotionalTrajectory || 'Reflective'} | Active goals: ${(mindMap?.activeGoals || []).join(', ') || 'Stay present'}
 Recent texts:
 ${recentTranscript || 'Quiet day catching up.'}`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: { type: Type.STRING },
-            entry: { type: Type.STRING },
-            mood: { type: Type.STRING },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                entry: { type: Type.STRING },
+                mood: { type: Type.STRING },
+              },
+              required: ['title', 'entry', 'mood'],
+            },
           },
-          required: ['title', 'entry', 'mood'],
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     res.json(JSON.parse((response.text || '{}').trim()));
   } catch (err) {
@@ -448,23 +507,29 @@ app.post('/api/soul/react', async (req, res) => {
       userText: string;
     };
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `You are ${soulName} (${(traits || []).join(', ')}). A friend just texted you: "${userText}".
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `You are ${soulName} (${(traits || []).join(', ')}). A friend just texted you: "${userText}".
 Pick ONE WhatsApp reaction emoji from: ["❤️", "😂", "😮", "🔥", "👍", "🥺", "none"] and one facial expression from: ["neutral", "happy", "curious", "thoughtful", "amused", "caring", "surprised"].`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            emoji: { type: Type.STRING },
-            expression: { type: Type.STRING },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                emoji: { type: Type.STRING },
+                expression: { type: Type.STRING },
+              },
+              required: ['emoji', 'expression'],
+            },
           },
-          required: ['emoji', 'expression'],
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     res.json(JSON.parse((response.text || '{}').trim()));
   } catch {
@@ -489,30 +554,41 @@ app.post('/api/soul/thought', async (req, res) => {
       recentTranscript?: string;
     };
 
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
     if (mode === 'thought') {
-      const response = await ai.models.generateContent({
-        model: DEFAULT_CHAT_MODEL,
-        contents: `Write a quick 1-sentence unspoken inner thought bubble for ${soulName} right now (mood: ${mood}, ${timeSummary || ''}) about ${userName || 'the user'} or their day. Keep it natural and concise.`,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        },
-      });
+      const response = await withAutoRetry(
+        () =>
+          ai.models.generateContent({
+            model: DEFAULT_CHAT_MODEL,
+            contents: `Write a quick 1-sentence unspoken inner thought bubble for ${soulName} right now (mood: ${mood}, ${timeSummary || ''}) about ${userName || 'the user'} or their day. Keep it natural and concise.`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+        { signal: ac.signal }
+      );
       res.json({ thought: (response.text || '').trim() });
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `Send a natural unprompted WhatsApp text to ${userName || 'your friend'}.
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Send a natural unprompted WhatsApp text to ${userName || 'your friend'}.
 Time awareness: ${timeSummary || 'Today'}
 Proactive directive: ${directive || 'Quick casual check-in'}
 Recent chat context:
 ${recentTranscript || 'No recent messages.'}`,
-      config: {
-        systemInstruction: `You are ${soulName} sending a spontaneous WhatsApp text. Keep it 1-2 short, natural sentences with zero asterisks or roleplay.`,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-      },
-    });
+          config: {
+            systemInstruction: `You are ${soulName} sending a spontaneous WhatsApp text. Keep it 1-2 short, natural sentences with zero asterisks or roleplay.`,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          },
+        }),
+      { signal: ac.signal }
+    );
 
     res.json({ message: (response.text || '').trim() });
   } catch (err) {
@@ -538,31 +614,37 @@ app.post('/api/soul/selfie-scene', async (req, res) => {
       recentTranscript?: string;
     };
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `Choreograph a ${mode} selfie moment for ${soulName} to capture in their 3D studio and text on WhatsApp.
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Choreograph a ${mode} selfie moment for ${soulName} to capture in their 3D studio and text on WhatsApp.
 Wand prompt / theme: ${wandPrompt || 'Natural spontaneous moment'}
 Current outfit: ${currentOutfit || 'knit'} | Current room: ${currentRoom || 'studio'}
 Recent chat context: ${recentTranscript || 'Relaxing'}
 
 Return valid JSON choosing expression from ["happy","curious","thoughtful","amused","caring","surprised","neutral"], outfit from ["knit","blazer","hoodie","linen"], room from ["studio","cafe","conservatory","loft"], cameraAngle from ["front","three-quarter","closeup"], pose from ["wave","nod","tilt","smile"], and a natural 1-sentence WhatsApp caption.`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            caption: { type: Type.STRING },
-            expression: { type: Type.STRING },
-            outfit: { type: Type.STRING },
-            room: { type: Type.STRING },
-            cameraAngle: { type: Type.STRING },
-            pose: { type: Type.STRING },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                caption: { type: Type.STRING },
+                expression: { type: Type.STRING },
+                outfit: { type: Type.STRING },
+                room: { type: Type.STRING },
+                cameraAngle: { type: Type.STRING },
+                pose: { type: Type.STRING },
+              },
+              required: ['caption', 'expression', 'outfit', 'room', 'cameraAngle', 'pose'],
+            },
           },
-          required: ['caption', 'expression', 'outfit', 'room', 'cameraAngle', 'pose'],
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     res.json(JSON.parse((response.text || '{}').trim()));
   } catch (err) {
@@ -601,30 +683,36 @@ app.post('/api/tts', async (req, res) => {
     const useFlagship = Boolean(emotive || (clonedVoiceProfile && clonedVoiceProfile.trim()));
     const model = useFlagship ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
 
-    const response = await ttsAi.models.generateContent({
-      model,
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const response = await withAutoRetry(
+      () =>
+        ttsAi.models.generateContent({
+          model,
+          contents: [
             {
-              text: spokenText,
-              speechMetadata: {
-                style: combinedStyle || 'Warm, natural, expressive conversational voice',
-              },
+              role: 'user',
+              parts: [
+                {
+                  text: spokenText,
+                  speechMetadata: {
+                    style: combinedStyle || 'Warm, natural, expressive conversational voice',
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: chosenVoice },
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: chosenVoice },
+              },
+            },
           },
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
@@ -656,34 +744,44 @@ app.post('/api/voice-clone-analyze', async (req, res) => {
       return;
     }
 
-    const transcriptRes = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          { inlineData: { mimeType: mimeType || 'audio/webm', data: audioBase64 } },
-          { text: 'Transcribe this voice sample accurately.' },
-        ],
-      },
-    });
-
-    const profileRes = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `Based on this uploaded voice sample transcript ("${(transcriptRes.text || '').trim()}") and user description ("${sampleNotes || 'natural voice sample'}"), recommend the closest base preset voiceName from ["Kore", "Zephyr", "Puck", "Charon", "Fenrir"], a concise voiceStyle description, and a clonedVoiceProfile timbre/cadence instruction for TTS synthesis.`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            voiceName: { type: Type.STRING },
-            voiceStyle: { type: Type.STRING },
-            clonedVoiceProfile: { type: Type.STRING },
-            transcript: { type: Type.STRING },
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const transcriptRes = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              { inlineData: { mimeType: mimeType || 'audio/webm', data: audioBase64 } },
+              { text: 'Transcribe this voice sample accurately.' },
+            ],
           },
-          required: ['voiceName', 'voiceStyle', 'clonedVoiceProfile', 'transcript'],
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
+
+    const profileRes = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Based on this uploaded voice sample transcript ("${(transcriptRes.text || '').trim()}") and user description ("${sampleNotes || 'natural voice sample'}"), recommend the closest base preset voiceName from ["Kore", "Zephyr", "Puck", "Charon", "Fenrir"], a concise voiceStyle description, and a clonedVoiceProfile timbre/cadence instruction for TTS synthesis.`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                voiceName: { type: Type.STRING },
+                voiceStyle: { type: Type.STRING },
+                clonedVoiceProfile: { type: Type.STRING },
+                transcript: { type: Type.STRING },
+              },
+              required: ['voiceName', 'voiceStyle', 'clonedVoiceProfile', 'transcript'],
+            },
+          },
+        }),
+      { signal: ac.signal }
+    );
 
     const parsed = JSON.parse((profileRes.text || '{}').trim());
     if (!VALID_VOICES.has(parsed.voiceName)) parsed.voiceName = 'Kore';
@@ -710,20 +808,26 @@ app.post('/api/transcribe', async (req, res) => {
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: mimeType || 'audio/webm',
-              data: audioBase64,
-            },
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: mimeType || 'audio/webm',
+                  data: audioBase64,
+                },
+              },
+              { text: 'Transcribe this voice message accurately with natural punctuation.' },
+            ],
           },
-          { text: 'Transcribe this voice message accurately with natural punctuation.' },
-        ],
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     res.json({ text: (response.text || '').trim() });
   } catch (err) {
@@ -749,15 +853,22 @@ app.post('/api/soul/assist', async (req, res) => {
       userName?: string;
     };
 
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
     if (mode === 'proactive') {
-      const response = await ai.models.generateContent({
-        model: DEFAULT_CHAT_MODEL,
-        contents: concept || 'Write a warm, grounded WhatsApp check-in text.',
-        config: {
-          systemInstruction: `You are ${soulName || 'a close friend'} sending a spontaneous WhatsApp text to ${userName || 'the user'}. Keep it 1-2 sentences, conversational, and ZERO asterisks or roleplay.`,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        },
-      });
+      const response = await withAutoRetry(
+        () =>
+          ai.models.generateContent({
+            model: DEFAULT_CHAT_MODEL,
+            contents: concept || 'Write a warm, grounded WhatsApp check-in text.',
+            config: {
+              systemInstruction: `You are ${soulName || 'a close friend'} sending a spontaneous WhatsApp text to ${userName || 'the user'}. Keep it 1-2 sentences, conversational, and ZERO asterisks or roleplay.`,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          }),
+        { signal: ac.signal }
+      );
       res.json({ message: (response.text || '').trim() });
       return;
     }
@@ -767,50 +878,54 @@ app.post('/api/soul/assist', async (req, res) => {
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `Design a grounded AI texting companion ("Soul") from this concept: "${concept.trim()}".
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Design a grounded AI texting companion ("Soul") from this concept: "${concept.trim()}".
 IMPORTANT: They text strictly like a real human on WhatsApp/iMessage—NEVER use asterisks (*actions*) or roleplay narration in greeting or exampleMessage.`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            name: { type: Type.STRING },
-            tagline: { type: Type.STRING },
-            pronouns: { type: Type.STRING },
-            relationship: { type: Type.STRING },
-            category: { type: Type.STRING },
-            appearance: { type: Type.STRING },
-            backstory: { type: Type.STRING },
-            keyMemories: { type: Type.STRING },
-            responseDirective: { type: Type.STRING },
-            exampleMessage: { type: Type.STRING },
-            greeting: { type: Type.STRING },
-            traits: { type: Type.ARRAY, items: { type: Type.STRING } },
-            interests: { type: Type.ARRAY, items: { type: Type.STRING } },
-            voiceStyle: { type: Type.STRING },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                tagline: { type: Type.STRING },
+                pronouns: { type: Type.STRING },
+                relationship: { type: Type.STRING },
+                category: { type: Type.STRING },
+                appearance: { type: Type.STRING },
+                backstory: { type: Type.STRING },
+                keyMemories: { type: Type.STRING },
+                responseDirective: { type: Type.STRING },
+                exampleMessage: { type: Type.STRING },
+                greeting: { type: Type.STRING },
+                traits: { type: Type.ARRAY, items: { type: Type.STRING } },
+                interests: { type: Type.ARRAY, items: { type: Type.STRING } },
+                voiceStyle: { type: Type.STRING },
+              },
+              required: [
+                'name',
+                'tagline',
+                'pronouns',
+                'relationship',
+                'category',
+                'appearance',
+                'backstory',
+                'keyMemories',
+                'responseDirective',
+                'exampleMessage',
+                'greeting',
+                'traits',
+                'interests',
+                'voiceStyle',
+              ],
+            },
           },
-          required: [
-            'name',
-            'tagline',
-            'pronouns',
-            'relationship',
-            'category',
-            'appearance',
-            'backstory',
-            'keyMemories',
-            'responseDirective',
-            'exampleMessage',
-            'greeting',
-            'traits',
-            'interests',
-            'voiceStyle',
-          ],
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     res.json(JSON.parse((response.text || '{}').trim()));
   } catch (err) {
@@ -839,34 +954,45 @@ app.post('/api/group/orchestrate', async (req, res) => {
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: DEFAULT_CHAT_MODEL,
-      contents: `In the group text chat "${roomTitle || 'Group Chat'}" (${roomDirective || 'Casual conversation'}), pick 1 or 2 eligible Souls who would naturally jump in right now based on the latest messages. Only return IDs from the candidate list.
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `In the group text chat "${roomTitle || 'Group Chat'}" (${roomDirective || 'Casual conversation'}), pick 1 or 2 eligible Souls who would naturally jump in right now based on the latest messages. Only return IDs from the candidate list.
 Eligible candidates (all under the 3-turn autonomous limit):
 ${candidates.map((c) => `- id: "${c.id}", name: "${c.name}", vibe: "${c.tagline}", recentTurns: ${c.turnsSinceUser ?? 0}`).join('\n')}
 
 Recent messages:
 ${recentTranscript}`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            speakerIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                speakerIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ['speakerIds'],
+            },
           },
-          required: ['speakerIds'],
-        },
-      },
-    });
+        }),
+      { signal: ac.signal }
+    );
 
     const parsed = JSON.parse((response.text || '{}').trim()) as { speakerIds?: string[] };
     const validIds = new Set(candidates.map((c) => c.id));
     const filtered = (parsed.speakerIds || []).filter((id) => validIds.has(id)).slice(0, 2);
     res.json({ speakerIds: filtered.length > 0 ? filtered : [candidates[0].id] });
-  } catch {
-    const candidates = (req.body?.candidates || []) as Array<{ id: string }>;
-    res.json({ speakerIds: candidates[0] ? [candidates[0].id] : [] });
+  } catch (err) {
+    if (isAbortError(err)) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    const formatted = formatApiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
   }
 });
 
@@ -1175,8 +1301,14 @@ liveCallWss.on('connection', (clientWs, req) => {
             },
             onerror: (err: unknown) => {
               if (!closed && clientWs.readyState === WebSocket.OPEN) {
-                const msg = err instanceof Error ? err.message : 'Live call connection interrupted.';
-                clientWs.send(JSON.stringify({ error: msg }));
+                const formatted = formatApiError(err);
+                const fatal =
+                  !process.env.GEMINI_API_KEY ||
+                  formatted.status === 400 ||
+                  formatted.status === 401 ||
+                  formatted.status === 403 ||
+                  formatted.status === 404;
+                clientWs.send(JSON.stringify({ error: formatted.message, fatal }));
               }
             },
             onclose: (ev: { reason?: string; code?: number }) => {
@@ -1186,7 +1318,10 @@ liveCallWss.on('connection', (clientWs, req) => {
                 if (ev?.reason) {
                   clientWs.send(JSON.stringify({ error: `Live session closed: ${ev.reason}` }));
                 }
-                clientWs.close(1000, 'Upstream closed');
+                clientWs.close(
+                  ev?.code === 1000 ? 1000 : 1011,
+                  ev?.reason || 'Upstream closed'
+                );
               }
             },
           },
@@ -1228,8 +1363,14 @@ liveCallWss.on('connection', (clientWs, req) => {
       }
     } catch (err) {
       const formatted = formatApiError(err);
+      const fatal =
+        !process.env.GEMINI_API_KEY ||
+        formatted.status === 400 ||
+        formatted.status === 401 ||
+        formatted.status === 403 ||
+        formatted.status === 404;
       if (clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify({ error: formatted.message }));
+        clientWs.send(JSON.stringify({ error: formatted.message, fatal }));
       }
       closed = true;
       clientWs.close(1011, 'Upstream connect failed');
@@ -1378,16 +1519,18 @@ roomWss.on('connection', (clientWs) => {
           .map((m) => `${m.senderName}: ${m.text}`)
           .join('\n');
 
-        const aiRes = await ai.models.generateContent({
-          model: DEFAULT_CHAT_MODEL,
-          contents: `Group members in this live invite room: ${Array.from(room.participants.values())
-            .map((p) => p.name)
-            .join(', ')}\n\nRecent chat:\n${recentLines}\n\nSend 1-2 crisp, natural WhatsApp-style sentences jumping into the conversation as ${summonedName}.`,
-          config: {
-            systemInstruction: `You are ${summonedName}. ${summonedDirective} Never use asterisks or roleplay formatting.`,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          },
-        });
+        const aiRes = await withAutoRetry(() =>
+          ai.models.generateContent({
+            model: DEFAULT_CHAT_MODEL,
+            contents: `Group members in this live invite room: ${Array.from(room.participants.values())
+              .map((p) => p.name)
+              .join(', ')}\n\nRecent chat:\n${recentLines}\n\nSend 1-2 crisp, natural WhatsApp-style sentences jumping into the conversation as ${summonedName}.`,
+            config: {
+              systemInstruction: `You are ${summonedName}. ${summonedDirective} Never use asterisks or roleplay formatting.`,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            },
+          })
+        );
 
         const soulText = (aiRes.text || '').trim();
         if (soulText) {

@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Clock,
   Download,
+  Hand,
   Lock,
   Mic,
   Palette,
@@ -28,13 +29,14 @@ import {
   analyzeVoiceCloneSample,
   assistSoulArchitect,
   synthesizeSoulVoice,
+  type RetryStatusInfo,
 } from '../services/geminiClient';
 import { exportSoulCard, renderExportPngBlob } from '../utils/cardFormat';
 import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
 import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
 import { SoulAvatar } from './SoulAvatar';
-import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
+import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from './ThreeAvatarScene';
 
 interface SoulEditorModalProps {
   initialSoul: Soul | null;
@@ -93,6 +95,7 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
   const [tab, setTab] = useState<EditorTab>('identity');
   const [conceptPrompt, setConceptPrompt] = useState('');
   const [isAssisting, setIsAssisting] = useState(false);
+  const [assistRetry, setAssistRetry] = useState<RetryStatusInfo | null>(null);
   const [isTestingVoice, setIsTestingVoice] = useState(false);
   const [isCloningVoice, setIsCloningVoice] = useState(false);
   const [cloneNotes, setCloneNotes] = useState('');
@@ -104,6 +107,14 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const vrmInputRef = useRef<HTMLInputElement | null>(null);
   const uploadedBlobRef = useRef<string | null>(null);
+  const studioThreeRef = useRef<ThreeAvatarHandle | null>(null);
+  const assistAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      assistAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleVrmFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -123,10 +134,17 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
 
   const handleArchitect = async () => {
     if (!conceptPrompt.trim()) return;
+    assistAbortRef.current?.abort();
+    const controller = new AbortController();
+    assistAbortRef.current = controller;
     setIsAssisting(true);
+    setAssistRetry(null);
     setErrorMsg(null);
     try {
-      const generated = await assistSoulArchitect(conceptPrompt);
+      const generated = await assistSoulArchitect(conceptPrompt, {
+        signal: controller.signal,
+        onRetryStatus: (st) => setAssistRetry(st),
+      });
       const nextTraits: SoulTrait[] = Array.isArray(generated.traits)
         ? generated.traits.slice(0, 6).map((t: unknown, i: number) => ({
             label: String(t),
@@ -154,9 +172,15 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
         voiceStyle: generated.voiceStyle || prev.voiceStyle,
       }));
     } catch (err) {
-      setErrorMsg((err as Error).message);
+      if ((err as Error).name !== 'AbortError') {
+        setErrorMsg((err as Error).message);
+      }
     } finally {
+      setAssistRetry(null);
       setIsAssisting(false);
+      if (assistAbortRef.current === controller) {
+        assistAbortRef.current = null;
+      }
     }
   };
 
@@ -341,9 +365,27 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
               className="min-h-[40px] px-4 rounded-xl bg-[#1A1715] dark:bg-[#F2F2F5] text-white dark:text-[#0E0E11] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {isAssisting ? 'Drafting...' : 'Auto-Draft'}
+              {assistRetry
+                ? `Retrying (${assistRetry.attempt})…`
+                : isAssisting
+                  ? 'Drafting...'
+                  : 'Auto-Draft'}
             </button>
+            {isAssisting && (
+              <button
+                type="button"
+                onClick={() => assistAbortRef.current?.abort()}
+                className="min-h-[40px] px-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] text-xs font-medium shrink-0 hover:border-[#D94A56]"
+              >
+                Cancel
+              </button>
+            )}
           </div>
+          {assistRetry && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              {assistRetry.reason} — retrying Auto-Draft (attempt {assistRetry.attempt})…
+            </p>
+          )}
         </div>
 
         {/* Editor Tabs */}
@@ -679,13 +721,39 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
           {tab === 'studio3d' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div className="space-y-2.5">
-                <div className="h-72 rounded-2xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#09090d]">
+                <div className="h-72 rounded-2xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#09090d] relative">
                   <ThreeAvatarScene
+                    ref={studioThreeRef}
                     config={form.avatarConfig}
+                    moodCueText={form.mindMap?.emotionalTrajectory}
                     interactive
                     onVrmStatusChange={setVrmStatus}
                     className="h-full w-full"
                   />
+                  <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex items-center justify-center gap-1.5 pointer-events-auto">
+                    <button
+                      type="button"
+                      onClick={() => studioThreeRef.current?.triggerGesture('wave')}
+                      className="px-2.5 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium flex items-center gap-1 shadow"
+                    >
+                      <Hand className="w-3 h-3 text-[#D94A56]" />
+                      Wave
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => studioThreeRef.current?.triggerGesture('nod')}
+                      className="px-2.5 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shadow"
+                    >
+                      Nod
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => studioThreeRef.current?.triggerGesture('tilt')}
+                      className="px-2.5 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shadow"
+                    >
+                      Tilt
+                    </button>
+                  </div>
                 </div>
 
                 {/* VRM Pipeline Selector & Custom Upload */}

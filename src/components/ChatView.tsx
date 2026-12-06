@@ -76,6 +76,7 @@ import {
   streamSoulReply,
   synthesizeSoulVoice,
   transcribeVoiceNote,
+  type RetryStatusInfo,
 } from '../services/geminiClient';
 import { uid } from '../hooks/useSoulEngineStore';
 import { ConfirmModal } from './ConfirmModal';
@@ -184,6 +185,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
   const [streamingSpeaker, setStreamingSpeaker] = useState<Soul | null>(null);
+  const [retryStatus, setRetryStatus] = useState<RetryStatusInfo | null>(null);
+  const [queuedCount, setQueuedCount] = useState(0);
   const [isCapturingSelfie, setIsCapturingSelfie] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -195,6 +198,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [isTranscribing, setIsTranscribing] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const isProcessingRef = useRef(false);
+  const latestMessagesRef = useRef<ChatMessage[]>(messages);
+  latestMessagesRef.current = messages;
+  const pendingTurnQueueRef = useRef<
+    Array<{
+      targetKey: string;
+      text: string;
+      replyToId?: string;
+      oocDirective?: string;
+    }>
+  >([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -255,6 +269,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [messages.length, streamingText]);
 
   useEffect(() => {
+    abortRef.current?.abort();
+    pendingTurnQueueRef.current = [];
+    setQueuedCount(0);
+    setRetryStatus(null);
     setErrorMsg(null);
     setEditingId(null);
     setReplyTo(null);
@@ -408,20 +426,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const fallbackSoul = activeSoul || groupSouls[0] || souls[0];
 
+  const cancelActivePipeline = () => {
+    pendingTurnQueueRef.current = [];
+    setQueuedCount(0);
+    setRetryStatus(null);
+    abortRef.current?.abort();
+  };
+
   const generateResponseForSoul = async (
     speaker: Soul,
     historyMessages: ChatMessage[],
     queryHint: string,
-    options?: { regenerateMessageId?: string; oocDirective?: string }
+    options?: {
+      regenerateMessageId?: string;
+      oocDirective?: string;
+      signal?: AbortSignal;
+      keepBusy?: boolean;
+    }
   ): Promise<ChatMessage | null> => {
     if (!target) return null;
     setErrorMsg(null);
+    isProcessingRef.current = true;
     setIsStreaming(true);
     setStreamingText('');
+    setRetryStatus(null);
     setStreamingSpeaker(speaker);
 
-    const controller = new AbortController();
-    abortRef.current = controller;
+    const localController = options?.signal ? null : new AbortController();
+    const signal = options?.signal || localController!.signal;
+    if (localController) {
+      abortRef.current = localController;
+    }
 
     try {
       const recentWindowText = [
@@ -438,7 +473,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       );
       if (hasEmbeddings && queryHint.trim()) {
         try {
-          const vecs = await embedTexts([queryHint]);
+          const vecs = await embedTexts([queryHint], signal);
           queryEmbedding = vecs[0];
         } catch {
           // lexical fallback remains active
@@ -493,8 +528,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
             : [{ role: 'user', parts: [{ text: queryHint || 'Hey!' }] }],
         webSearchEnabled: settings.webSearchEnabled,
         hasUrls: urls.length > 0,
-        signal: controller.signal,
-        onChunk: (partial) => setStreamingText(partial),
+        signal,
+        onChunk: (partial) => {
+          setRetryStatus(null);
+          setStreamingText(partial);
+        },
+        onRetryStatus: (st) => setRetryStatus(st),
       });
 
       const cleanReply = finalReply.trim();
@@ -543,16 +582,166 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
       return null;
     } finally {
-      setIsStreaming(false);
+      setRetryStatus(null);
       setStreamingText('');
-      setStreamingSpeaker(null);
-      abortRef.current = null;
+      if (!options?.keepBusy) {
+        isProcessingRef.current = false;
+        setIsStreaming(false);
+        setStreamingSpeaker(null);
+        if (localController && abortRef.current === localController) {
+          abortRef.current = null;
+        }
+      }
+    }
+  };
+
+  const executeReplyPipeline = async (
+    initialHistory: ChatMessage[],
+    text: string,
+    replyToId?: string,
+    oocDirective?: string
+  ) => {
+    if (!target) return;
+    const expectedTargetKey = target.type === 'soul' ? `soul:${target.soulId}` : `group:${target.groupId}`;
+
+    if (oocDirective && fallbackSoul) {
+      await generateResponseForSoul(fallbackSoul, initialHistory, oocDirective, { oocDirective });
+    } else if (activeGroup) {
+      if (groupSouls.length === 0) {
+        setErrorMsg('Add at least one Soul to this group chat.');
+        return;
+      }
+      if (activeGroup.turnMode !== 'manual') {
+        let runningHistory = [...initialHistory];
+        const directTargets = resolveDirectTargetSouls({
+          text,
+          replyToId,
+          room: activeGroup,
+          members: groupSouls,
+        });
+
+        const groupController = new AbortController();
+        abortRef.current = groupController;
+        isProcessingRef.current = true;
+        setIsStreaming(true);
+
+        try {
+          if (directTargets.length > 0) {
+            for (let i = 0; i < directTargets.length; i++) {
+              if (groupController.signal.aborted) break;
+              const targetSoul = directTargets[i];
+              if (!canSoulSpeakAutonomously(runningHistory, targetSoul.id)) continue;
+              if (i > 0) await new Promise((r) => setTimeout(r, 650));
+              const reply = await generateResponseForSoul(targetSoul, runningHistory, text, {
+                signal: groupController.signal,
+                keepBusy: i < directTargets.length - 1,
+              });
+              if (reply) runningHistory = [...runningHistory, reply];
+            }
+          } else if (activeGroup.turnMode === 'round-robin') {
+            const eligible = getEligibleAutonomousSouls(
+              { ...activeGroup, messages: runningHistory },
+              souls,
+              MAX_AUTONOMOUS_TURNS_PER_SOUL
+            );
+            const speaker = pickNextRoundRobinSoul(runningHistory, eligible);
+            if (speaker) {
+              await generateResponseForSoul(speaker, runningHistory, text, {
+                signal: groupController.signal,
+              });
+            }
+          } else {
+            const eligible = getEligibleAutonomousSouls(
+              { ...activeGroup, messages: runningHistory },
+              souls,
+              MAX_AUTONOMOUS_TURNS_PER_SOUL
+            );
+            if (eligible.length > 0) {
+              setStreamingSpeaker(eligible[0]);
+              const transcript = runningHistory
+                .slice(-8)
+                .map((m) => {
+                  const who =
+                    m.role === 'user'
+                      ? persona.name
+                      : soulsById[m.speakerSoulId || '']?.name || 'Soul';
+                  return `${who}: ${getActiveMessageText(m)}`;
+                })
+                .join('\n');
+
+              const { speakerIds } = await orchestrateGroupTurn({
+                roomTitle: activeGroup.title,
+                roomDirective: activeGroup.directive,
+                candidates: eligible.map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  tagline: s.tagline,
+                  turnsSinceUser: countAutonomousTurnsSinceUser(runningHistory, s.id),
+                })),
+                recentTranscript: transcript,
+                signal: groupController.signal,
+                onRetryStatus: (st) => setRetryStatus(st),
+              });
+              setRetryStatus(null);
+
+              const chosen = speakerIds
+                .map((id) => soulsById[id])
+                .filter((s): s is Soul => Boolean(s))
+                .slice(0, 2);
+
+              const finalSpeakers = chosen.length > 0 ? chosen : [eligible[0]];
+              for (let i = 0; i < finalSpeakers.length; i++) {
+                if (groupController.signal.aborted) break;
+                const sp = finalSpeakers[i];
+                if (!canSoulSpeakAutonomously(runningHistory, sp.id)) continue;
+                if (i > 0) await new Promise((r) => setTimeout(r, 750));
+                const reply = await generateResponseForSoul(sp, runningHistory, text, {
+                  signal: groupController.signal,
+                  keepBusy: i < finalSpeakers.length - 1,
+                });
+                if (reply) runningHistory = [...runningHistory, reply];
+              }
+            }
+          }
+        } catch (err) {
+          if ((err as Error).name !== 'AbortError') {
+            setErrorMsg((err as Error).message || 'Group reply failed.');
+          }
+        } finally {
+          setRetryStatus(null);
+          isProcessingRef.current = false;
+          setIsStreaming(false);
+          setStreamingSpeaker(null);
+          if (abortRef.current === groupController) {
+            abortRef.current = null;
+          }
+        }
+      }
+    } else if (activeSoul) {
+      await generateResponseForSoul(activeSoul, initialHistory, text);
+    }
+
+    // Drain any queued user messages strictly in FIFO order
+    if (pendingTurnQueueRef.current.length > 0) {
+      await new Promise((r) => setTimeout(r, 40));
+      const nextItem = pendingTurnQueueRef.current.shift();
+      setQueuedCount(pendingTurnQueueRef.current.length);
+      if (nextItem && nextItem.targetKey === expectedTargetKey) {
+        await executeReplyPipeline(
+          latestMessagesRef.current,
+          nextItem.text,
+          nextItem.replyToId,
+          nextItem.oocDirective
+        );
+      }
     }
   };
 
   const handleSend = async () => {
     const rawText = draft.trim();
-    if (!target || (!rawText && !pendingImageUrl) || isStreaming) return;
+    if (!target || (!rawText && !pendingImageUrl)) return;
+    const currentTargetKey =
+      target.type === 'soul' ? `soul:${target.soulId}` : `group:${target.groupId}`;
 
     // Built-in Slash Commands (/selfie, /video, /note, /ooc)
     if (rawText === '/selfie' && !activeGroup && activeSoul) {
@@ -603,7 +792,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
       onAppendMessage(target, oocMsg);
       setDraft('');
       setOocMode(false);
-      await generateResponseForSoul(fallbackSoul, messages, cleanOoc, { oocDirective: cleanOoc });
+      if (isProcessingRef.current) {
+        pendingTurnQueueRef.current.push({
+          targetKey: currentTargetKey,
+          text: cleanOoc,
+          oocDirective: cleanOoc,
+        });
+        setQueuedCount(pendingTurnQueueRef.current.length);
+        return;
+      }
+      await executeReplyPipeline(messages, cleanOoc, undefined, cleanOoc);
       return;
     }
 
@@ -638,111 +836,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
       );
     }
 
-    let runningHistory = [...messages, userMsg];
+    if (activeSoul && !activeGroup && text) {
+      fetchSoulReaction({
+        soulName: activeSoul.name,
+        traits: activeSoul.traits.map((t) => t.label),
+        userText: text,
+      })
+        .then((res) => {
+          if (res.emoji && res.emoji !== 'none') {
+            onUpdateMessage(target, userMsg.id, (m) => ({
+              ...m,
+              reactions: Array.from(new Set([...(m.reactions || []), res.emoji])),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
 
-    if (activeGroup) {
-      if (groupSouls.length === 0) {
-        setErrorMsg('Add at least one Soul to this group chat.');
-        return;
-      }
-      if (activeGroup.turnMode === 'manual') return;
-
-      const directTargets = resolveDirectTargetSouls({
+    if (isProcessingRef.current) {
+      pendingTurnQueueRef.current.push({
+        targetKey: currentTargetKey,
         text,
         replyToId: replyToSnapshot?.id,
-        room: activeGroup,
-        members: groupSouls,
       });
-
-      if (directTargets.length > 0) {
-        for (let i = 0; i < directTargets.length; i++) {
-          const targetSoul = directTargets[i];
-          if (!canSoulSpeakAutonomously(runningHistory, targetSoul.id)) continue;
-          if (i > 0) await new Promise((r) => setTimeout(r, 650));
-          const reply = await generateResponseForSoul(targetSoul, runningHistory, text);
-          if (reply) runningHistory = [...runningHistory, reply];
-        }
-        return;
-      }
-
-      if (activeGroup.turnMode === 'round-robin') {
-        const eligible = getEligibleAutonomousSouls(
-          { ...activeGroup, messages: runningHistory },
-          souls,
-          MAX_AUTONOMOUS_TURNS_PER_SOUL
-        );
-        const speaker = pickNextRoundRobinSoul(runningHistory, eligible);
-        if (speaker) {
-          await generateResponseForSoul(speaker, runningHistory, text);
-        }
-        return;
-      }
-
-      // Smart Auto-Orchestrator (up to 2 organic consecutive turns, capped at 3 per Soul since last user msg)
-      const eligible = getEligibleAutonomousSouls(
-        { ...activeGroup, messages: runningHistory },
-        souls,
-        MAX_AUTONOMOUS_TURNS_PER_SOUL
-      );
-      if (eligible.length === 0) return;
-
-      const transcript = runningHistory
-        .slice(-8)
-        .map((m) => {
-          const who =
-            m.role === 'user' ? persona.name : soulsById[m.speakerSoulId || '']?.name || 'Soul';
-          return `${who}: ${getActiveMessageText(m)}`;
-        })
-        .join('\n');
-
-      const { speakerIds } = await orchestrateGroupTurn({
-        roomTitle: activeGroup.title,
-        roomDirective: activeGroup.directive,
-        candidates: eligible.map((s) => ({
-          id: s.id,
-          name: s.name,
-          tagline: s.tagline,
-          turnsSinceUser: countAutonomousTurnsSinceUser(runningHistory, s.id),
-        })),
-        recentTranscript: transcript,
-      });
-
-      const chosen = speakerIds
-        .map((id) => soulsById[id])
-        .filter((s): s is Soul => Boolean(s))
-        .slice(0, 2);
-
-      const finalSpeakers = chosen.length > 0 ? chosen : [eligible[0]];
-      for (let i = 0; i < finalSpeakers.length; i++) {
-        const sp = finalSpeakers[i];
-        if (!canSoulSpeakAutonomously(runningHistory, sp.id)) continue;
-        if (i > 0) await new Promise((r) => setTimeout(r, 750));
-        const reply = await generateResponseForSoul(sp, runningHistory, text);
-        if (reply) runningHistory = [...runningHistory, reply];
-      }
+      setQueuedCount(pendingTurnQueueRef.current.length);
       return;
     }
 
-    if (activeSoul) {
-      if (text) {
-        fetchSoulReaction({
-          soulName: activeSoul.name,
-          traits: activeSoul.traits.map((t) => t.label),
-          userText: text,
-        })
-          .then((res) => {
-            if (res.emoji && res.emoji !== 'none') {
-              onUpdateMessage(target, userMsg.id, (m) => ({
-                ...m,
-                reactions: Array.from(new Set([...(m.reactions || []), res.emoji])),
-              }));
-            }
-          })
-          .catch(() => {});
-      }
-
-      await generateResponseForSoul(activeSoul, runningHistory, text);
-    }
+    const runningHistory = [...messages, userMsg];
+    await executeReplyPipeline(runningHistory, text, replyToSnapshot?.id);
   };
 
   const handleRegenerate = async (msg: ChatMessage) => {
@@ -1134,9 +1256,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </h2>
               <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
                 {activeGroup
-                  ? `${groupSouls.length} Souls · ${activeGroup.turnMode}`
+                  ? retryStatus
+                    ? `retrying (${retryStatus.attempt})…`
+                    : `${groupSouls.length} Souls · ${activeGroup.turnMode}`
                   : isStreaming
-                    ? 'typing…'
+                    ? retryStatus
+                      ? `retrying (${retryStatus.attempt})…`
+                      : 'typing…'
                     : activeSoul
                       ? `${activeSoul.mindMap.emotionalTrajectory || 'Calm'} · ${activeSoul.voiceName}`
                       : ''}
@@ -1823,8 +1949,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </span>
               ) : streamingText ? (
                 renderWhatsAppText(streamingText)
+              ) : retryStatus ? (
+                <div className="flex items-center gap-2.5 text-xs">
+                  <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                  <span className="text-[#6B635B] dark:text-[#9898A6]">
+                    {retryStatus.reason} — retrying (attempt {retryStatus.attempt})…
+                    {queuedCount > 0 ? ` · ${queuedCount} queued` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cancelActivePipeline}
+                    className="px-2.5 py-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-white/5 text-[#1A1715] dark:text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shrink-0"
+                  >
+                    Cancel
+                  </button>
+                </div>
               ) : (
-                <span className="text-xs text-[#6B635B] dark:text-[#9898A6]">Typing…</span>
+                <span className="text-xs text-[#6B635B] dark:text-[#9898A6]">
+                  Typing…{queuedCount > 0 ? ` (${queuedCount} queued)` : ''}
+                </span>
               )}
             </div>
           </div>
@@ -2173,10 +2316,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
             />
           </div>
 
-          {isStreaming ? (
+          {isStreaming && !draft.trim() && !pendingImageUrl ? (
             <button
               type="button"
-              onClick={() => abortRef.current?.abort()}
+              onClick={cancelActivePipeline}
               aria-label="Stop generating response"
               className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl bg-[#272730] text-white flex items-center justify-center"
             >

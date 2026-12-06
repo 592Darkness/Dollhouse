@@ -6,6 +6,7 @@ import {
   Database,
   Download,
   Globe,
+  Hand,
   Moon,
   Plus,
   Settings,
@@ -34,7 +35,7 @@ import {
 } from '../utils/notifications';
 import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
 import { HelpTip } from './HelpTip';
-import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
+import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from './ThreeAvatarScene';
 
 // ============================================================================
 // 1. 3D VRM Avatar Wardrobe & Room Studio Drawer
@@ -47,6 +48,7 @@ export const AvatarStudioModal: React.FC<{
 }> = ({ open, soul, onUpdateSoulPatch, onClose }) => {
   const vrmFileRef = useRef<HTMLInputElement | null>(null);
   const prevBlobRef = useRef<string | null>(null);
+  const studioThreeRef = useRef<ThreeAvatarHandle | null>(null);
   const [vrmInput, setVrmInput] = useState(soul?.avatarConfig.vrmUrl || '');
   const [arPreview, setArPreview] = useState(false);
   const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
@@ -108,7 +110,9 @@ export const AvatarStudioModal: React.FC<{
           <div className="space-y-3">
             <div className="h-80 rounded-2xl border border-[#272730] bg-[#09090d] overflow-hidden relative">
               <ThreeAvatarScene
+                ref={studioThreeRef}
                 config={soul.avatarConfig}
+                moodCueText={soul.mindMap?.emotionalTrajectory}
                 arMode={arPreview}
                 interactive
                 onVrmStatusChange={setVrmStatus}
@@ -123,6 +127,30 @@ export const AvatarStudioModal: React.FC<{
               >
                 {arPreview ? 'AR Camera On' : 'Preview AR Mode'}
               </button>
+              <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => studioThreeRef.current?.triggerGesture('wave')}
+                  className="px-3 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium flex items-center gap-1 shadow"
+                >
+                  <Hand className="w-3 h-3 text-[#D94A56]" />
+                  Wave
+                </button>
+                <button
+                  type="button"
+                  onClick={() => studioThreeRef.current?.triggerGesture('nod')}
+                  className="px-3 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shadow"
+                >
+                  Nod
+                </button>
+                <button
+                  type="button"
+                  onClick={() => studioThreeRef.current?.triggerGesture('tilt')}
+                  className="px-3 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shadow"
+                >
+                  Tilt
+                </button>
+              </div>
             </div>
 
             <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3 space-y-2 text-xs">

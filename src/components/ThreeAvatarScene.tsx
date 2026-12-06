@@ -12,10 +12,9 @@ import {
 } from '../utils/stylizedBustBuilder';
 import {
   applyAvatarConfigToVrm,
-  computeBlinkValue,
   computeLipSyncVisemes,
-  computeVrmExpressionWeights,
 } from '../utils/vrmAvatarHelpers';
+import { VrmProceduralAnimator } from '../utils/vrmAnimationController';
 
 export interface VrmStatusInfo {
   state: 'idle' | 'loading' | 'loaded' | 'error';
@@ -38,6 +37,9 @@ export interface ThreeAvatarHandle {
 interface ThreeAvatarSceneProps {
   config: AvatarConfig;
   speakingLevelRef?: { current: number };
+  speakingStatsRef?: { current: { rms: number; syllable: number } };
+  userSpeakingRef?: { current: boolean };
+  moodCueText?: string;
   arMode?: boolean;
   cameraAngle?: 'front' | 'three-quarter' | 'closeup';
   interactive?: boolean;
@@ -50,6 +52,9 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
     {
       config,
       speakingLevelRef,
+      speakingStatsRef,
+      userSpeakingRef,
+      moodCueText,
       arMode = false,
       cameraAngle = 'front',
       interactive = true,
@@ -63,9 +68,11 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const statusCallbackRef = useRef(onVrmStatusChange);
     statusCallbackRef.current = onVrmStatusChange;
+    const vrmAnimatorRef = useRef<VrmProceduralAnimator | null>(null);
 
     const stateRef = useRef({
       config,
+      moodCueText,
       arMode,
       cameraAngle,
       gesture: null as { type: 'wave' | 'nod' | 'tilt' | 'smile'; startedAt: number } | null,
@@ -77,6 +84,7 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
     });
 
     stateRef.current.config = config;
+    stateRef.current.moodCueText = moodCueText;
     stateRef.current.arMode = arMode;
     if (stateRef.current.lastPresetAngle !== cameraAngle) {
       stateRef.current.lastPresetAngle = cameraAngle;
@@ -140,10 +148,12 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
     useImperativeHandle(ref, () => ({
       triggerGesture: (pose) => {
         stateRef.current.gesture = { type: pose, startedAt: performance.now() };
+        vrmAnimatorRef.current?.triggerGesture(pose);
       },
       capturePhoto: async (opts) => {
         if (opts?.pose) {
           stateRef.current.gesture = { type: opts.pose, startedAt: performance.now() };
+          vrmAnimatorRef.current?.triggerGesture(opts.pose);
         }
         if (opts?.cameraAngle) {
           stateRef.current.cameraAngle = opts.cameraAngle;
@@ -196,10 +206,12 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         const api = sceneApiRef.current;
         if (!api) return '';
         const duration = Math.min(4000, Math.max(1500, opts?.durationMs || 2600));
+        const videoPose = opts?.pose || 'wave';
         stateRef.current.gesture = {
-          type: opts?.pose || 'wave',
+          type: videoPose,
           startedAt: performance.now(),
         };
+        vrmAnimatorRef.current?.triggerGesture(videoPose);
         const canvas = api.renderer.domElement;
         if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
           api.renderNow();
@@ -256,9 +268,20 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       const glRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
       const isSoftwareGl = /swiftshader|llvmpipe|software/i.test(glRenderer);
+      if (isSoftwareGl) {
+        renderer.setPixelRatio(1);
+        renderer.shadowMap.enabled = false;
+        renderer.setSize(width, height);
+      }
       const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
       const scene = new THREE.Scene();
+      const lookAtTarget = new THREE.Object3D();
+      lookAtTarget.position.set(0, 1.45, 1.45);
+      scene.add(lookAtTarget);
+
+      const vrmAnimator = new VrmProceduralAnimator();
+      vrmAnimatorRef.current = vrmAnimator;
       const pmrem = new THREE.PMREMGenerator(renderer);
       const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       scene.environment = envTexture;
@@ -397,12 +420,19 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         const speakLevel = speakingLevelRef
           ? Math.min(1, Math.max(0, speakingLevelRef.current))
           : 0;
+        const speechRms = speakingStatsRef
+          ? Math.min(1, Math.max(0, speakingStatsRef.current.rms))
+          : speakLevel;
+        const speechSyllable = speakingStatsRef
+          ? Math.min(1, Math.max(0, speakingStatsRef.current.syllable))
+          : speakLevel * 0.6;
+        const userSpeaking = Boolean(userSpeakingRef?.current);
 
         // Update zero-asset stylized bust when visible
         if (stylizedBust.root.visible) {
           stylizedBust.update({
             elapsedSec,
-            speakingLevel: speakLevel,
+            speakingLevel: Math.max(speakLevel, speechRms),
             expression: cur.config.expression,
             pointerX: cur.pointerX,
             pointerY: cur.pointerY,
@@ -410,47 +440,30 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
           });
         }
 
-        // Update loaded VRM character (spring bones, blinking, expressions, multi-viseme lip-sync)
+        // Update loaded VRM character via full normalized bone + expression + gaze + wave controller
         const activeVrm = vrmSlotRef.current.vrm;
         if (activeVrm) {
-          const em = activeVrm.expressionManager;
-          if (em) {
-            em.setValue('blink', computeBlinkValue(elapsedSec));
-
-            const exprWeights = computeVrmExpressionWeights(cur.config.expression);
-            for (const [key, val] of Object.entries(exprWeights)) {
-              em.setValue(key, val);
-            }
-
-            const visemes = computeLipSyncVisemes(speakLevel, elapsedSec);
-            em.setValue('aa', visemes.aa);
-            em.setValue('ih', visemes.ih);
-            em.setValue('ou', visemes.ou);
-            em.setValue('ee', visemes.ee);
-            em.setValue('oh', visemes.oh);
+          if (activeVrm.lookAt && activeVrm.lookAt.target !== lookAtTarget) {
+            activeVrm.lookAt.target = lookAtTarget;
           }
-
-          // Subtle idle chest breathing & natural head sway on VRM humanoid bones
-          const headBone = activeVrm.humanoid?.getNormalizedBoneNode('head');
-          if (headBone) {
-            let swayY = cur.pointerX * 0.18 + Math.sin(elapsedSec * 0.55) * 0.04;
-            let swayX = cur.pointerY * 0.08 + Math.sin(elapsedSec * 0.9) * 0.015;
-            let swayZ = Math.sin(elapsedSec * 0.42) * 0.02;
-            if (gesturePayload?.type === 'nod') {
-              swayX += Math.sin(gesturePayload.elapsedSec * 6.5) * 0.14;
-            } else if (gesturePayload?.type === 'tilt') {
-              swayZ += 0.16 * Math.sin(Math.min(Math.PI, gesturePayload.elapsedSec * 2.1));
-            }
-            headBone.rotation.set(swayX, swayY, swayZ);
-          }
-
-          const chestBone = activeVrm.humanoid?.getNormalizedBoneNode('chest');
-          if (chestBone) {
-            chestBone.rotation.x = Math.sin(elapsedSec * 1.65) * 0.014;
-          }
-
-          activeVrm.scene.position.y = Math.sin(elapsedSec * 1.65) * 0.005;
-          activeVrm.update(deltaSec);
+          const visemes = computeLipSyncVisemes(Math.max(speakLevel, speechRms), elapsedSec);
+          vrmAnimator.applyToVrm(
+            activeVrm,
+            {
+              elapsedSec,
+              deltaSec,
+              speechRms,
+              speechSyllable,
+              userSpeaking,
+              pointerX: cur.pointerX,
+              pointerY: cur.pointerY,
+              expression: cur.config.expression,
+              moodCueText: cur.moodCueText,
+              gesture: gesturePayload,
+            },
+            visemes,
+            lookAtTarget
+          );
         }
 
         renderer.render(scene, camera);
@@ -514,6 +527,7 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
           vrmSlotRef.current.loadedUrl = undefined;
         }
         vrmSlotRef.current.bustRoot = null;
+        vrmAnimatorRef.current = null;
         stylizedBust.dispose();
         studioRoom.dispose();
         pmrem.dispose();
@@ -521,7 +535,7 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         renderer.dispose();
         sceneApiRef.current = null;
       };
-    }, [interactive, speakingLevelRef]);
+    }, [interactive, speakingLevelRef, speakingStatsRef, userSpeakingRef]);
 
     // Sync live material/outfit/accessory/room config onto active VRM & procedural bust
     useEffect(() => {
@@ -626,6 +640,23 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
           }
 
           applyAvatarConfigToVrm(loadedVrm, stateRef.current.config);
+          // Immediately override stiff A-pose with relaxed standing rest posture on first paint
+          vrmAnimatorRef.current?.applyToVrm(
+            loadedVrm,
+            {
+              elapsedSec: performance.now() * 0.001,
+              deltaSec: 0.1,
+              speechRms: 0,
+              speechSyllable: 0,
+              userSpeaking: false,
+              pointerX: stateRef.current.pointerX,
+              pointerY: stateRef.current.pointerY,
+              expression: stateRef.current.config.expression,
+              moodCueText: stateRef.current.moodCueText,
+              gesture: null,
+            },
+            { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }
+          );
           api.scene.add(loadedVrm.scene);
 
           slot.vrm = loadedVrm;
@@ -648,7 +679,7 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
       return () => {
         cancelled = true;
       };
-    }, [config.vrmUrl, interactive, speakingLevelRef]);
+    }, [config.vrmUrl, interactive, speakingLevelRef, speakingStatsRef, userSpeakingRef]);
 
     return (
       <div className={`relative overflow-hidden ${className}`}>

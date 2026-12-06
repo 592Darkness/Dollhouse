@@ -276,7 +276,9 @@ export default function App() {
 
       showToast(`Updated memory stream & 6-layer Mind Map for ${soul.name}.`);
     } catch (err) {
-      showToast((err as Error).message);
+      if ((err as Error).name !== 'AbortError') {
+        showToast((err as Error).message);
+      }
     } finally {
       setIsConsolidating(false);
     }

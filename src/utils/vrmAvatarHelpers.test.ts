@@ -66,7 +66,7 @@ test('computeBlinkValue stays 0 between blinks and peaks smoothly inside blink w
 
 test('computeVrmExpressionWeights and computeLipSyncVisemes map states cleanly', () => {
   const happyWeights = computeVrmExpressionWeights('happy');
-  assert.ok(happyWeights.happy > 0.7);
+  assert.ok(happyWeights.happy >= 0.4 && happyWeights.happy <= 0.65);
   assert.equal(happyWeights.surprised, 0);
 
   const silent = computeLipSyncVisemes(0, 1.0);

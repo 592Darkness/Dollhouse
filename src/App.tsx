@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AudioLines,
   Box,
@@ -14,10 +14,10 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
-import { useDollhouseStore } from './hooks/useDollhouseStore';
+import { useSoulEngineStore } from './hooks/useSoulEngineStore';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import {
-  consolidateDollMemories,
+  consolidateSoulMemories,
   embedTexts,
   generateDailyDiary,
 } from './services/geminiClient';
@@ -30,14 +30,20 @@ import {
   subscribeCalendarAuth,
 } from './services/googleCalendar';
 import { getActiveMessageText } from './utils/memoryEngine';
-import type { ChatMessage, Doll } from './types/doll';
+import {
+  buildSoulNotificationPayload,
+  dispatchSoulNotification,
+  getNotificationPermissionState,
+  shouldDispatchOutreachNotification,
+} from './utils/notifications';
+import type { ChatMessage, Soul } from './types/soul';
 import { ControlCenterSidebar } from './components/ControlCenterSidebar';
 import { MemoryHubSidebar } from './components/MemoryHubSidebar';
 import { ChatView } from './components/ChatView';
-import { DollsRosterView } from './components/DollsRosterView';
+import { SoulsRosterView } from './components/SoulsRosterView';
 import { MemoryDrawer } from './components/MemoryDrawer';
 import { StudioSettingsView } from './components/StudioSettingsView';
-import { DollEditorModal } from './components/DollEditorModal';
+import { SoulEditorModal } from './components/SoulEditorModal';
 import { GroupCreateModal } from './components/GroupCreateModal';
 import { CallModal } from './components/CallModal';
 import { CommunityHubModal } from './components/CommunityHubModal';
@@ -53,19 +59,19 @@ import {
   type PendingCalendarAction,
 } from './components/ConfirmCalendarModal';
 
-type WorkspaceTab = 'chat' | 'dolls' | 'memory' | 'studio';
+type WorkspaceTab = 'chat' | 'souls' | 'memory' | 'studio';
 
 export default function App() {
   const {
     state,
-    activeDoll,
+    activeSoul,
     activeGroup,
     activePersona,
-    selectDoll,
+    selectSoul,
     selectGroup,
-    saveDoll,
-    updateDollPatch,
-    deleteDoll,
+    saveSoul,
+    updateSoulPatch,
+    deleteSoul,
     appendMessage,
     updateMessageVariant,
     deleteMessage,
@@ -73,10 +79,13 @@ export default function App() {
     switchToBranch,
     rewindToMessage,
     resetThread,
+    clearGroupMessages,
     addMemories,
     toggleMemoryPin,
     deleteMemory,
+    clearSoulMemories,
     updateMindMap,
+    resetMindMap,
     addDiaryEntry,
     deleteDiaryEntry,
     addJournal,
@@ -96,16 +105,16 @@ export default function App() {
     addShortcut,
     deleteShortcut,
     updateSettings,
-    importDollWithExtras,
-  } = useDollhouseStore();
+    importSoulWithExtras,
+  } = useSoulEngineStore();
 
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('chat');
-  const [editorState, setEditorState] = useState<{ open: boolean; doll: Doll | null }>({
+  const [editorState, setEditorState] = useState<{ open: boolean; soul: Soul | null }>({
     open: false,
-    doll: null,
+    soul: null,
   });
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [communityOpen, setCommunityOpen] = useState(false);
@@ -135,6 +144,15 @@ export default function App() {
   );
   const [calendarBusy, setCalendarBusy] = useState(false);
 
+  const openSoulFromNotification = useCallback(
+    (soulId: string) => {
+      if (!soulId) return;
+      selectSoul(soulId);
+      setWorkspaceTab('chat');
+    },
+    [selectSoul]
+  );
+
   useEffect(() => {
     const unsub = subscribeCalendarAuth((user) => {
       setCalendarUserEmail(user?.email || null);
@@ -142,14 +160,33 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Support joining an invite-only multi-user room directly via ?room=CODE
+  // Support joining invite rooms (?room=CODE) and deep-linking from PWA notifications (?soulId=ID)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room');
     if (code) {
       setInviteRoomState({ open: true, code: code.toUpperCase() });
     }
-  }, []);
+    const targetSoulId = params.get('soulId');
+    if (targetSoulId) {
+      openSoulFromNotification(targetSoulId);
+    }
+  }, [openSoulFromNotification]);
+
+  // Listen for Service Worker notification clicks
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; soulId?: string } | null;
+      if (data?.type === 'OPEN_SOUL_THREAD' && data.soulId) {
+        openSoulFromNotification(data.soulId);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [openSoulFromNotification]);
 
   const showToast = (msg: string) => {
     setStatusNotice(msg);
@@ -158,13 +195,15 @@ export default function App() {
 
   const activeMessages = activeGroup
     ? activeGroup.messages
-    : state.threads[activeDoll.id] || [];
+    : activeSoul
+      ? state.threads[activeSoul.id] || []
+      : [];
 
   // Show sidebars ONLY in Balanced mode inside desktop Chat workspace
   const showSidePanels =
     workspaceTab === 'chat' && state.settings.displayPreset === 'balanced';
 
-  const handleConsolidateForDoll = async (doll: Doll, recentMessages: ChatMessage[]) => {
+  const handleConsolidateForSoul = async (soul: Soul, recentMessages: ChatMessage[]) => {
     if (isConsolidating || recentMessages.length < 2) return;
     setIsConsolidating(true);
     try {
@@ -172,23 +211,23 @@ export default function App() {
         .slice(-12)
         .map(
           (m) =>
-            `${m.role === 'user' ? activePersona.name : doll.name}: ${getActiveMessageText(m)}`
+            `${m.role === 'user' ? activePersona.name : soul.name}: ${getActiveMessageText(m)}`
         )
         .join('\n');
-      const dollMems = state.memories.filter((m) => m.dollId === doll.id);
-      const existing = dollMems.map((m) => m.summary);
-      const mediumToCascade = dollMems
+      const soulMems = state.memories.filter((m) => m.soulId === soul.id);
+      const existing = soulMems.map((m) => m.summary);
+      const mediumToCascade = soulMems
         .filter((m) => m.tier === 'medium')
         .map((m) => m.summary);
 
-      const result = await consolidateDollMemories({
-        dollName: doll.name,
+      const result = await consolidateSoulMemories({
+        soulName: soul.name,
         userName: activePersona.name,
         recentTranscript: transcript,
         existingMemories: existing,
         mediumMemoriesToCascade: mediumToCascade,
-        currentMindMap: doll.mindMap,
-        currentLearnedContext: doll.learnedContext,
+        currentMindMap: soul.mindMap,
+        currentLearnedContext: soul.learnedContext,
       });
 
       const newItems = (result.memories || []).filter((m) => m.summary?.trim());
@@ -203,7 +242,7 @@ export default function App() {
         }
         newItems.forEach((item, idx) => {
           itemsToStore.push({
-            dollId: doll.id,
+            soulId: soul.id,
             summary: item.summary.trim(),
             category: item.category || 'episode',
             tier: item.tier === 'medium' ? 'medium' : 'long',
@@ -216,7 +255,7 @@ export default function App() {
 
       if (result.cascadedSummary?.trim()) {
         itemsToStore.push({
-          dollId: doll.id,
+          soulId: soul.id,
           summary: result.cascadedSummary.trim(),
           category: 'episode',
           tier: 'cascaded',
@@ -229,13 +268,13 @@ export default function App() {
         addMemories(itemsToStore);
       }
       if (result.learnedContext) {
-        updateDollPatch(doll.id, { learnedContext: result.learnedContext });
+        updateSoulPatch(soul.id, { learnedContext: result.learnedContext });
       }
-      if (result.mindMap) {
-        updateMindMap(doll.id, result.mindMap);
+      if (result.mindMapPatch) {
+        updateMindMap(soul.id, result.mindMapPatch);
       }
 
-      showToast(`Updated memory stream & learned context for ${doll.name}.`);
+      showToast(`Updated memory stream & 6-layer Mind Map for ${soul.name}.`);
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -243,30 +282,30 @@ export default function App() {
     }
   };
 
-  const handleGenerateDiaryForDoll = async (doll: Doll) => {
+  const handleGenerateDiaryForSoul = async (soul: Soul) => {
     if (isGeneratingDiary) return;
     setIsGeneratingDiary(true);
     try {
-      const thread = state.threads[doll.id] || [];
+      const thread = state.threads[soul.id] || [];
       const recentTranscript = thread
         .slice(-10)
-        .map((m) => `${m.role === 'user' ? activePersona.name : doll.name}: ${getActiveMessageText(m)}`)
+        .map((m) => `${m.role === 'user' ? activePersona.name : soul.name}: ${getActiveMessageText(m)}`)
         .join('\n');
       const res = await generateDailyDiary({
-        dollName: doll.name,
+        soulName: soul.name,
         userName: activePersona.name,
-        backstory: doll.backstory,
-        mindMap: doll.mindMap,
+        backstory: soul.backstory,
+        mindMap: soul.mindMap,
         recentTranscript,
       });
       addDiaryEntry({
-        dollId: doll.id,
+        soulId: soul.id,
         dateStr: new Date().toISOString().slice(0, 10),
         title: res.title || 'Daily Notes',
         entry: res.entry || '',
-        mood: res.mood || doll.mindMap.currentMood,
+        mood: res.mood || soul.mindMap.emotionalTrajectory,
       });
-      showToast(`Saved daily diary entry for ${doll.name}.`);
+      showToast(`Saved daily diary entry for ${soul.name}.`);
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -274,15 +313,37 @@ export default function App() {
     }
   };
 
+  const handleOutreachDispatched = useCallback(
+    (soul: Soul, previewText: string, messageId: string) => {
+      const permission = getNotificationPermissionState();
+      if (
+        !shouldDispatchOutreachNotification({
+          notificationsEnabled: state.settings.notificationsEnabled,
+          permission,
+          quietStart: soul.proactive.quietStart,
+          quietEnd: soul.proactive.quietEnd,
+        })
+      ) {
+        return;
+      }
+      void dispatchSoulNotification(
+        buildSoulNotificationPayload({ soul, previewText, messageId }),
+        openSoulFromNotification
+      );
+    },
+    [state.settings.notificationsEnabled, openSoulFromNotification]
+  );
+
   const handleGoogleSignIn = async () => {
+    if (!activeSoul) return;
     try {
       const { user } = await signInGoogleCalendar();
       setCalendarUserEmail(user.email || 'Connected');
-      updateDollPatch(activeDoll.id, {
-        proactive: { ...activeDoll.proactive, googleCalendarSync: true },
+      updateSoulPatch(activeSoul.id, {
+        proactive: { ...activeSoul.proactive, googleCalendarSync: true },
       });
-      const events = await fetchGoogleCalendarEvents(activeDoll.id);
-      upsertGoogleCalendarEvents(activeDoll.id, events);
+      const events = await fetchGoogleCalendarEvents(activeSoul.id);
+      upsertGoogleCalendarEvents(activeSoul.id, events);
       showToast(`Synced ${events.length} upcoming Google Calendar events.`);
     } catch (err) {
       showToast((err as Error).message);
@@ -296,10 +357,11 @@ export default function App() {
   };
 
   const handleSyncGoogleCalendar = async () => {
+    if (!activeSoul) return;
     setIsSyncingCalendar(true);
     try {
-      const events = await fetchGoogleCalendarEvents(activeDoll.id);
-      upsertGoogleCalendarEvents(activeDoll.id, events);
+      const events = await fetchGoogleCalendarEvents(activeSoul.id);
+      upsertGoogleCalendarEvents(activeSoul.id, events);
       showToast(`Synced ${events.length} Google Calendar events.`);
     } catch (err) {
       showToast((err as Error).message);
@@ -309,7 +371,7 @@ export default function App() {
   };
 
   const handleConfirmCalendarAction = async () => {
-    if (!pendingCalendarAction) return;
+    if (!pendingCalendarAction || !activeSoul) return;
     setCalendarBusy(true);
     try {
       if (pendingCalendarAction.type === 'create') {
@@ -323,7 +385,7 @@ export default function App() {
           googleEventId = created.id;
         }
         addCalendarEvent({
-          dollId: activeDoll.id,
+          soulId: activeSoul.id,
           title: pendingCalendarAction.title,
           dateTimeISO: pendingCalendarAction.dateTimeISO,
           notes: pendingCalendarAction.notes || '',
@@ -361,16 +423,15 @@ export default function App() {
           aria-label="Global Studio Rail"
           className="hidden lg:flex flex-col items-center justify-between w-14 shrink-0 py-3 border-r border-[#E6E1DA] dark:border-[#272730] bg-[#EFEAE2] dark:bg-[#121217]"
         >
-          {/* Top Switcher + Core Module Drawers */}
           <div className="flex flex-col items-center gap-2">
             <button
               type="button"
               onClick={() => {
-                if (activeGroup) selectDoll(activeDoll.id);
+                if (activeGroup && activeSoul) selectSoul(activeSoul.id);
                 setWorkspaceTab('chat');
               }}
-              title="1-on-1 Companion Chats"
-              aria-label="1-on-1 Companion Chats"
+              title="1-on-1 Soul Chats"
+              aria-label="1-on-1 Soul Chats"
               className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
                 workspaceTab === 'chat' && !activeGroup
                   ? 'bg-[#D94A56] text-white'
@@ -390,8 +451,8 @@ export default function App() {
                   setGroupModalOpen(true);
                 }
               }}
-              title="Multi-Character Group Chats"
-              aria-label="Multi-Character Group Chats"
+              title="Multi-Soul Group Chats"
+              aria-label="Multi-Soul Group Chats"
               className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
                 workspaceTab === 'chat' && Boolean(activeGroup)
                   ? 'bg-[#D94A56] text-white'
@@ -459,23 +520,22 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setEditorState({ open: true, doll: null })}
-              title="Create New Doll"
-              aria-label="Create New Doll"
+              onClick={() => setEditorState({ open: true, soul: null })}
+              title="Guided Soul Studio"
+              aria-label="Create New Soul"
               className="h-10 w-10 rounded-xl border border-dashed border-[#D94A56]/50 text-[#D94A56] flex items-center justify-center hover:bg-[#D94A56]/15"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Bottom Utility Icons */}
           <div className="flex flex-col items-center gap-2">
             {!isInstalled && isInstallable && (
               <button
                 type="button"
                 onClick={install}
-                title="Install App"
-                aria-label="Install App"
+                title="Install Soul Engine App"
+                aria-label="Install Soul Engine App"
                 className="h-10 w-10 rounded-xl flex items-center justify-center text-[#D94A56] hover:bg-white/5"
               >
                 <Download className="w-4 h-4" />
@@ -502,11 +562,11 @@ export default function App() {
           </div>
         </nav>
 
-        {/* 2. Left Sidebar — The Control Center (Collapses completely in Focused & Immersive) */}
+        {/* 2. Left Sidebar — Control Center (Collapses completely in Focused & Immersive) */}
         {showSidePanels && (
           <ControlCenterSidebar
-            dolls={state.dolls}
-            activeDoll={activeDoll}
+            souls={state.souls}
+            activeSoul={activeSoul}
             groups={state.groups}
             activeGroup={activeGroup}
             messages={activeMessages}
@@ -516,22 +576,24 @@ export default function App() {
             calendarUserEmail={calendarUserEmail}
             isSyncingCalendar={isSyncingCalendar}
             isGeneratingDiary={isGeneratingDiary}
-            onSelectDoll={(id) => {
-              selectDoll(id);
+            onSelectSoul={(id) => {
+              selectSoul(id);
               setWorkspaceTab('chat');
             }}
             onSelectGroup={(id) => {
               selectGroup(id);
               setWorkspaceTab('chat');
             }}
-            onCreateDoll={() => setEditorState({ open: true, doll: null })}
+            onCreateSoul={() => setEditorState({ open: true, soul: null })}
             onCreateGroup={() => setGroupModalOpen(true)}
-            onUpdateDollPatch={updateDollPatch}
+            onUpdateSoulPatch={updateSoulPatch}
             onUpdateGroupRoom={updateGroupRoom}
             onAddJournal={addJournal}
             onToggleJournalPin={toggleJournalPinned}
             onDeleteJournal={deleteJournal}
-            onGenerateDiaryNow={() => handleGenerateDiaryForDoll(activeDoll)}
+            onGenerateDiaryNow={() => {
+              if (activeSoul) void handleGenerateDiaryForSoul(activeSoul);
+            }}
             onGoogleSignIn={handleGoogleSignIn}
             onGoogleSignOut={handleGoogleSignOut}
             onSyncGoogleCalendar={handleSyncGoogleCalendar}
@@ -539,13 +601,13 @@ export default function App() {
           />
         )}
 
-        {/* 3. Center Stage — The Immersive Chat */}
+        {/* 3. Center Stage — The Chat */}
         <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
           {workspaceTab === 'chat' && (
             <ChatView
-              activeDoll={activeDoll}
+              activeSoul={activeSoul}
               activeGroup={activeGroup}
-              dolls={state.dolls}
+              souls={state.souls}
               messages={activeMessages}
               branches={state.branches}
               memories={state.memories}
@@ -561,34 +623,42 @@ export default function App() {
               onSwitchBranch={switchToBranch}
               onRewindToMessage={rewindToMessage}
               onResetThread={resetThread}
-              onUpdateDollPatch={updateDollPatch}
+              onClearGroupMessages={clearGroupMessages}
+              onUpdateSoulPatch={updateSoulPatch}
               onUpdateGroupRoom={updateGroupRoom}
               onUpdateSettings={updateSettings}
-              onOpenDollEditor={(doll) => setEditorState({ open: true, doll })}
+              onOpenSoulEditor={(soul) => setEditorState({ open: true, soul })}
+              onCreateNewSoul={() => setEditorState({ open: true, soul: null })}
+              onOpenCommunity={() => setCommunityOpen(true)}
               onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
               onToggleInspector={() => setMobileInspectorOpen(true)}
-              onAutoConsolidate={handleConsolidateForDoll}
+              onAutoConsolidate={handleConsolidateForSoul}
+              onOutreachDispatched={handleOutreachDispatched}
             />
           )}
 
-          {workspaceTab === 'dolls' && (
-            <DollsRosterView
-              dolls={state.dolls}
+          {workspaceTab === 'souls' && (
+            <SoulsRosterView
+              souls={state.souls}
               groups={state.groups}
               journals={state.journals}
               memories={state.memories}
-              onSelectDoll={(id) => {
-                selectDoll(id);
+              onSelectSoul={(id) => {
+                selectSoul(id);
                 setWorkspaceTab('chat');
               }}
               onSelectGroup={(id) => {
                 selectGroup(id);
                 setWorkspaceTab('chat');
               }}
-              onCreateDoll={() => setEditorState({ open: true, doll: null })}
-              onEditDoll={(doll) => setEditorState({ open: true, doll })}
-              onImportDoll={(payload) => {
-                importDollWithExtras(payload);
+              onCreateSoul={() => setEditorState({ open: true, soul: null })}
+              onEditSoul={(soul) => setEditorState({ open: true, soul })}
+              onDeleteSoul={(soulId) => {
+                deleteSoul(soulId);
+                showToast('Soul deleted.');
+              }}
+              onImportSoul={(payload) => {
+                importSoulWithExtras(payload);
                 setWorkspaceTab('chat');
               }}
               onCreateGroup={() => setGroupModalOpen(true)}
@@ -599,31 +669,55 @@ export default function App() {
           )}
 
           {workspaceTab === 'memory' && (
-            <MemoryDrawer
-              doll={activeDoll}
-              messages={state.threads[activeDoll.id] || []}
-              memories={state.memories}
-              diaries={state.diaries}
-              journals={state.journals}
-              calendarEvents={state.calendarEvents}
-              isConsolidating={isConsolidating}
-              isGeneratingDiary={isGeneratingDiary}
-              onConsolidateNow={() =>
-                handleConsolidateForDoll(activeDoll, state.threads[activeDoll.id] || [])
-              }
-              onGenerateDiaryNow={() => handleGenerateDiaryForDoll(activeDoll)}
-              onDeleteDiary={deleteDiaryEntry}
-              onAddMemory={(item) => addMemories([item])}
-              onToggleMemoryPin={toggleMemoryPin}
-              onDeleteMemory={deleteMemory}
-              onAddJournal={addJournal}
-              onToggleJournalPin={toggleJournalPinned}
-              onDeleteJournal={deleteJournal}
-              onAddCalendarEvent={addCalendarEvent}
-              onDeleteCalendarEvent={deleteCalendarEvent}
-              onUpdateDollPatch={updateDollPatch}
-              onUpdateMindMap={updateMindMap}
-            />
+            activeSoul ? (
+              <MemoryDrawer
+                soul={activeSoul}
+                messages={state.threads[activeSoul.id] || []}
+                memories={state.memories}
+                diaries={state.diaries}
+                journals={state.journals}
+                calendarEvents={state.calendarEvents}
+                isConsolidating={isConsolidating}
+                isGeneratingDiary={isGeneratingDiary}
+                onConsolidateNow={() =>
+                  void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || [])
+                }
+                onResetMindMap={() => {
+                  resetMindMap(activeSoul.id);
+                  showToast(`Reset Mind Map for ${activeSoul.name}.`);
+                }}
+                onClearMemories={() => {
+                  clearSoulMemories(activeSoul.id);
+                  showToast(`Cleared memories for ${activeSoul.name}.`);
+                }}
+                onGenerateDiaryNow={() => void handleGenerateDiaryForSoul(activeSoul)}
+                onDeleteDiary={deleteDiaryEntry}
+                onAddMemory={(item) => addMemories([item])}
+                onToggleMemoryPin={toggleMemoryPin}
+                onDeleteMemory={deleteMemory}
+                onAddJournal={addJournal}
+                onToggleJournalPin={toggleJournalPinned}
+                onDeleteJournal={deleteJournal}
+                onAddCalendarEvent={addCalendarEvent}
+                onDeleteCalendarEvent={deleteCalendarEvent}
+                onUpdateSoulPatch={updateSoulPatch}
+              />
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+                <Brain className="w-10 h-10 text-[#D94A56]/70" />
+                <div className="font-display text-lg font-semibold">No Soul Selected</div>
+                <p className="text-xs text-[#6B635B] dark:text-[#9898A6] max-w-sm">
+                  Create a Soul first to view its 6-layer Mind Map, long-term memories, diary entries, and lorebooks.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setEditorState({ open: true, soul: null })}
+                  className="px-4 py-2.5 rounded-xl bg-[#D94A56] text-white text-xs font-semibold"
+                >
+                  Create a Soul
+                </button>
+              </div>
+            )
           )}
 
           {workspaceTab === 'studio' && (
@@ -632,6 +726,7 @@ export default function App() {
               activePersona={activePersona}
               shortcuts={state.shortcuts}
               settings={state.settings}
+              activeSoul={activeSoul}
               onSelectPersona={selectPersona}
               onAddPersona={addPersona}
               onUpdatePersona={updatePersona}
@@ -639,32 +734,39 @@ export default function App() {
               onAddShortcut={addShortcut}
               onDeleteShortcut={deleteShortcut}
               onUpdateSettings={updateSettings}
+              onOpenSoulFromNotification={openSoulFromNotification}
             />
           )}
         </main>
 
-        {/* 4. Right Sidebar — The Multimodal & Memory Hub (Collapses completely in Focused & Immersive) */}
+        {/* 4. Right Sidebar — Soul Inspector & Mind Map Hub */}
         {showSidePanels && (
           <aside className="hidden lg:block w-84 shrink-0 border-l border-[#E6E1DA] dark:border-[#272730]">
             <MemoryHubSidebar
-              doll={activeDoll}
+              soul={activeSoul}
               messages={activeMessages}
               memories={state.memories}
               journals={state.journals}
               personas={state.personas}
               activePersona={activePersona}
               isConsolidating={isConsolidating}
-              onConsolidateNow={() =>
-                handleConsolidateForDoll(activeDoll, state.threads[activeDoll.id] || [])
-              }
+              onConsolidateNow={() => {
+                if (activeSoul) {
+                  void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || []);
+                }
+              }}
+              onResetMindMap={(soulId) => {
+                resetMindMap(soulId);
+                showToast('Mind Map reset.');
+              }}
               onAddMemory={(item) => addMemories([item])}
               onToggleMemoryPin={toggleMemoryPin}
               onDeleteMemory={deleteMemory}
-              onUpdateDollPatch={updateDollPatch}
+              onUpdateSoulPatch={updateSoulPatch}
               onSelectPersona={selectPersona}
               onOpenAvatarStudio={() => setAvatarStudioOpen(true)}
               onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
-              onOpenDollEditor={(doll) => setEditorState({ open: true, doll })}
+              onOpenSoulEditor={(soul) => setEditorState({ open: true, soul })}
             />
           </aside>
         )}
@@ -678,7 +780,7 @@ export default function App() {
         {(
           [
             ['chat', 'Chats', MessageCircle],
-            ['dolls', 'Dolls', Users],
+            ['souls', 'Souls', Users],
             ['memory', 'Memory', Brain],
             ['studio', 'Studio', Settings],
           ] as const
@@ -690,9 +792,7 @@ export default function App() {
               type="button"
               onClick={() => setWorkspaceTab(key)}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                active
-                  ? 'text-[#D94A56]'
-                  : 'text-[#6B635B] dark:text-[#9898A6]'
+                active ? 'text-[#D94A56]' : 'text-[#6B635B] dark:text-[#9898A6]'
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -707,25 +807,31 @@ export default function App() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Memory and Media Inspector"
+          aria-label="Soul Inspector and Mind Map"
           className="lg:hidden fixed inset-0 z-50 bg-black/70 flex items-end"
         >
           <div className="w-full h-[85dvh] rounded-t-3xl overflow-hidden bg-[#FAF8F5] dark:bg-[#16161B] border-t border-[#E6E1DA] dark:border-[#272730]">
             <MemoryHubSidebar
-              doll={activeDoll}
+              soul={activeSoul}
               messages={activeMessages}
               memories={state.memories}
               journals={state.journals}
               personas={state.personas}
               activePersona={activePersona}
               isConsolidating={isConsolidating}
-              onConsolidateNow={() =>
-                handleConsolidateForDoll(activeDoll, state.threads[activeDoll.id] || [])
-              }
+              onConsolidateNow={() => {
+                if (activeSoul) {
+                  void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || []);
+                }
+              }}
+              onResetMindMap={(soulId) => {
+                resetMindMap(soulId);
+                showToast('Mind Map reset.');
+              }}
               onAddMemory={(item) => addMemories([item])}
               onToggleMemoryPin={toggleMemoryPin}
               onDeleteMemory={deleteMemory}
-              onUpdateDollPatch={updateDollPatch}
+              onUpdateSoulPatch={updateSoulPatch}
               onSelectPersona={selectPersona}
               onOpenAvatarStudio={() => {
                 setMobileInspectorOpen(false);
@@ -735,9 +841,9 @@ export default function App() {
                 setMobileInspectorOpen(false);
                 setCallState({ open: true, withVideo });
               }}
-              onOpenDollEditor={(doll) => {
+              onOpenSoulEditor={(soul) => {
                 setMobileInspectorOpen(false);
-                setEditorState({ open: true, doll });
+                setEditorState({ open: true, soul });
               }}
               onCloseMobile={() => setMobileInspectorOpen(false)}
             />
@@ -747,22 +853,25 @@ export default function App() {
 
       {/* Core Studio Drawers & Live Experiences */}
       {editorState.open && (
-        <DollEditorModal
-          initialDoll={editorState.doll}
+        <SoulEditorModal
+          initialSoul={editorState.soul}
           journals={state.journals}
           memories={state.memories}
-          onSave={(dollInput) => {
-            saveDoll(dollInput);
+          onSave={(soulInput) => {
+            saveSoul(soulInput);
             setWorkspaceTab('chat');
           }}
-          onDelete={state.dolls.length > 1 ? deleteDoll : undefined}
-          onClose={() => setEditorState({ open: false, doll: null })}
+          onDelete={(soulId) => {
+            deleteSoul(soulId);
+            showToast('Soul deleted.');
+          }}
+          onClose={() => setEditorState({ open: false, soul: null })}
         />
       )}
 
       {groupModalOpen && (
         <GroupCreateModal
-          dolls={state.dolls}
+          souls={state.souls}
           onCreate={(room) => {
             createGroupRoom(room);
             setWorkspaceTab('chat');
@@ -771,24 +880,26 @@ export default function App() {
         />
       )}
 
-      <CallModal
-        open={callState.open}
-        initialVideo={callState.withVideo}
-        doll={activeDoll}
-        userName={activePersona.name}
-        onClose={() => setCallState({ open: false, withVideo: false })}
-      />
+      {activeSoul && (
+        <CallModal
+          open={callState.open}
+          initialVideo={callState.withVideo}
+          soul={activeSoul}
+          userName={activePersona.name}
+          onClose={() => setCallState({ open: false, withVideo: false })}
+        />
+      )}
 
       <CommunityHubModal
         open={communityOpen}
-        userDolls={state.dolls}
+        userSouls={state.souls}
         authorName={activePersona.name}
-        onImportDoll={(doll) => {
-          importDollWithExtras({ doll });
+        onImportSoul={(soul) => {
+          importSoulWithExtras({ soul });
           setWorkspaceTab('chat');
         }}
         onImportFullCard={(payload) => {
-          importDollWithExtras(payload);
+          importSoulWithExtras(payload);
           setWorkspaceTab('chat');
         }}
         onClose={() => setCommunityOpen(false)}
@@ -798,22 +909,22 @@ export default function App() {
         open={inviteRoomState.open}
         initialRoomCode={inviteRoomState.code}
         userName={activePersona.name}
-        dolls={state.dolls}
+        souls={state.souls}
         onClose={() => setInviteRoomState({ open: false, code: '' })}
       />
 
       <VoiceLabModal
         open={voiceLabOpen}
-        dolls={state.dolls}
-        activeDoll={activeDoll}
-        onUpdateDollPatch={updateDollPatch}
+        souls={state.souls}
+        activeSoul={activeSoul}
+        onUpdateSoulPatch={updateSoulPatch}
         onClose={() => setVoiceLabOpen(false)}
       />
 
       <AvatarStudioModal
         open={avatarStudioOpen}
-        doll={activeDoll}
-        onUpdateDollPatch={updateDollPatch}
+        soul={activeSoul}
+        onUpdateSoulPatch={updateSoulPatch}
         onClose={() => setAvatarStudioOpen(false)}
       />
 
@@ -828,11 +939,13 @@ export default function App() {
       <SystemSettingsModal
         open={systemSettingsOpen}
         state={state}
+        activeSoul={activeSoul}
         onUpdateSettings={updateSettings}
         onRestoreBackup={(next) => {
           replaceEntireState(next);
-          showToast('Restored full Dollhouse database.');
+          showToast('Restored full Soul Engine database.');
         }}
+        onOpenSoulFromNotification={openSoulFromNotification}
         onClose={() => setSystemSettingsOpen(false)}
       />
 
@@ -846,7 +959,7 @@ export default function App() {
       {!isOnline && (
         <div className="fixed bottom-16 lg:bottom-4 left-4 z-40 rounded-xl bg-amber-600 text-white px-3.5 py-2 text-xs font-medium flex items-center gap-2 shadow-lg">
           <WifiOff className="w-3.5 h-3.5" />
-          Offline Mode — Local Dolls & Memories remain accessible.
+          Offline Mode — Local Souls & Memories remain accessible.
         </div>
       )}
 

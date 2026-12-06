@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { VRM } from '@pixiv/three-vrm';
-import type { AvatarConfig, ExpressionState, OutfitPreset } from '../types/doll';
+import type { AvatarConfig, ExpressionState, OutfitPreset } from '../types/soul';
 
 export type VrmMaterialSlot = 'hair' | 'skin' | 'eye' | 'outfit' | 'accessory' | 'other';
 

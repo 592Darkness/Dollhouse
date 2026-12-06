@@ -1,5 +1,4 @@
 import type {
-  Doll,
   ExpressionState,
   GeminiModelId,
   MemoryCategory,
@@ -7,16 +6,18 @@ import type {
   MindMapState,
   OutfitPreset,
   RoomPreset,
+  Soul,
   ThinkingMode,
   VoiceName,
-} from '../types/doll';
+} from '../types/soul';
+import type { MindMapPatch } from '../utils/mindMapEngine';
 
 export interface GroundingSource {
   title: string;
   uri: string;
 }
 
-export async function streamDollReply(params: {
+export async function streamSoulReply(params: {
   model: GeminiModelId;
   thinkingMode: ThinkingMode;
   systemInstruction: string;
@@ -97,8 +98,8 @@ export async function streamDollReply(params: {
   return { text: fullText, sources };
 }
 
-export async function consolidateDollMemories(params: {
-  dollName: string;
+export async function consolidateSoulMemories(params: {
+  soulName: string;
   userName: string;
   recentTranscript: string;
   existingMemories: string[];
@@ -114,7 +115,7 @@ export async function consolidateDollMemories(params: {
   }>;
   cascadedSummary?: string;
   learnedContext: string;
-  mindMap: { currentMood: string; currentGoal: string; dynamicWithUser: string };
+  mindMapPatch: MindMapPatch;
 }> {
   const res = await fetch('/api/memory/consolidate', {
     method: 'POST',
@@ -143,13 +144,13 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
 }
 
 export async function generateDailyDiary(params: {
-  dollName: string;
+  soulName: string;
   userName: string;
   backstory: string;
   mindMap: MindMapState;
   recentTranscript: string;
 }): Promise<{ title: string; entry: string; mood: string }> {
-  const res = await fetch('/api/doll/diary', {
+  const res = await fetch('/api/soul/diary', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -161,12 +162,12 @@ export async function generateDailyDiary(params: {
   return data;
 }
 
-export async function fetchDollReaction(params: {
-  dollName: string;
+export async function fetchSoulReaction(params: {
+  soulName: string;
   traits: string[];
   userText: string;
 }): Promise<{ emoji: string; expression: ExpressionState }> {
-  const res = await fetch('/api/doll/react', {
+  const res = await fetch('/api/soul/react', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -175,7 +176,7 @@ export async function fetchDollReaction(params: {
 }
 
 export async function fetchProactiveThoughtOrOutreach(params: {
-  dollName: string;
+  soulName: string;
   userName: string;
   mood: string;
   directive?: string;
@@ -183,7 +184,7 @@ export async function fetchProactiveThoughtOrOutreach(params: {
   mode: 'thought' | 'outreach';
   recentTranscript?: string;
 }): Promise<{ thought?: string; message?: string }> {
-  const res = await fetch('/api/doll/thought', {
+  const res = await fetch('/api/soul/thought', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -196,7 +197,7 @@ export async function fetchProactiveThoughtOrOutreach(params: {
 }
 
 export async function choreographSelfieScene(params: {
-  dollName: string;
+  soulName: string;
   mode: 'selfie' | 'autoselfie' | 'wand' | 'couple' | 'video';
   wandPrompt?: string;
   currentOutfit: OutfitPreset;
@@ -210,7 +211,7 @@ export async function choreographSelfieScene(params: {
   cameraAngle: 'front' | 'three-quarter' | 'closeup';
   pose: 'wave' | 'nod' | 'tilt' | 'smile';
 }> {
-  const res = await fetch('/api/doll/selfie-scene', {
+  const res = await fetch('/api/soul/selfie-scene', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -222,7 +223,7 @@ export async function choreographSelfieScene(params: {
   return data;
 }
 
-export async function synthesizeDollVoice(params: {
+export async function synthesizeSoulVoice(params: {
   text: string;
   voiceName: string;
   voiceStyle: string;
@@ -276,30 +277,37 @@ export async function transcribeVoiceNote(audioBase64: string, mimeType: string)
   return data.text || '';
 }
 
-export async function assistDollArchitect(concept: string) {
-  const res = await fetch('/api/doll/assist', {
+export async function assistSoulArchitect(concept: string) {
+  const res = await fetch('/api/soul/assist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode: 'architect', concept }),
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Could not generate Doll profile.');
+    throw new Error(data.error || 'Could not generate Soul profile.');
   }
   return data;
 }
 
-export async function pickNextGroupSpeaker(
-  candidates: Array<{ id: string; name: string; tagline: string }>,
-  recentTranscript: string
-): Promise<string> {
-  const res = await fetch('/api/group/next-speaker', {
+export async function orchestrateGroupTurn(params: {
+  roomTitle: string;
+  roomDirective: string;
+  candidates: Array<{ id: string; name: string; tagline: string; turnsSinceUser: number }>;
+  recentTranscript: string;
+}): Promise<{ speakerIds: string[] }> {
+  const res = await fetch('/api/group/orchestrate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ candidates, recentTranscript }),
+    body: JSON.stringify(params),
   });
-  const data = await res.json();
-  return data.nextDollId || candidates[0]?.id || '';
+  if (!res.ok) {
+    return { speakerIds: params.candidates[0] ? [params.candidates[0].id] : [] };
+  }
+  const data = (await res.json()) as { speakerIds?: string[] };
+  return {
+    speakerIds: Array.isArray(data.speakerIds) ? data.speakerIds : [],
+  };
 }
 
 export interface CommunityFeedItem {
@@ -308,33 +316,36 @@ export interface CommunityFeedItem {
   author: string;
   likes: number;
   downloads: number;
-  doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>;
+  soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
 }
 
-export async function fetchCommunityDolls(q = '', category = 'All'): Promise<CommunityFeedItem[]> {
+export async function fetchCommunitySouls(q = '', category = 'All'): Promise<CommunityFeedItem[]> {
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (category && category !== 'All') params.set('category', category);
-  const res = await fetch(`/api/community/dolls?${params.toString()}`);
+  const res = await fetch(`/api/community/souls?${params.toString()}`);
   const data = await res.json();
   return data.items || [];
 }
 
-export async function publishDollToCommunity(
+export async function publishSoulToCommunity(
   author: string,
-  doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>
+  soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>
 ): Promise<CommunityFeedItem> {
-  const res = await fetch('/api/community/dolls', {
+  const res = await fetch('/api/community/souls', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ author, doll }),
+    body: JSON.stringify({ author, soul }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to publish Doll.');
+  if (!res.ok) throw new Error(data.error || 'Failed to publish Soul.');
   return data.item;
 }
 
-export async function createInviteRoom(title: string, hostName: string): Promise<{ code: string; title: string }> {
+export async function createInviteRoom(
+  title: string,
+  hostName: string
+): Promise<{ code: string; title: string }> {
   const res = await fetch('/api/rooms', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

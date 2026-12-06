@@ -12,15 +12,21 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'sw-notifications.js',
+        ],
         manifest: {
           id: '/',
-          name: 'Dollhouse — AI Companion Studio',
-          short_name: 'Dollhouse',
+          name: 'Soul Engine — AI Companion Studio',
+          short_name: 'Soul Engine',
           description:
-            'Fine-tuned AI Dolls with persistent memory, keyword journals, voice messages, and group rooms.',
-          theme_color: '#111010',
-          background_color: '#111010',
+            'Fine-tuned AI Souls with 6-layer Mind Maps, persistent memory, keyword journals, voice messages, and group chats.',
+          theme_color: '#0E0E11',
+          background_color: '#0E0E11',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -46,6 +52,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           runtimeCaching: [
@@ -81,7 +88,7 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
+          type: 'classic',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

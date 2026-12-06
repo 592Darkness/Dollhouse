@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AvatarConfig, ExpressionState, RoomPreset } from '../types/doll';
+import type { AvatarConfig, ExpressionState, RoomPreset } from '../types/soul';
 import {
   OUTFIT_MATERIAL_SPECS,
   computeBlinkValue,

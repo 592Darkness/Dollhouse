@@ -8,11 +8,13 @@ import {
   ExternalLink,
   Film,
   GitBranch,
+  Globe,
   ImagePlus,
   Layers,
   MessageSquarePlus,
   Mic,
   MicOff,
+  MoreVertical,
   PanelRightOpen,
   Phone,
   Plus,
@@ -20,10 +22,12 @@ import {
   Reply,
   RotateCcw,
   Send,
+  Sliders,
   Smile,
   Sparkles,
   Square,
   Trash2,
+  Upload,
   Video,
   Volume2,
   VolumeX,
@@ -37,15 +41,15 @@ import type {
   ChatMessage,
   ChatShortcut,
   DisplayPreset,
-  Doll,
   GroupRoom,
   JournalEntry,
   MemoryItem,
+  Soul,
   UserPersona,
-} from '../types/doll';
+} from '../types/soul';
 import {
-  buildDollSystemInstruction,
   buildGeminiContents,
+  buildSoulSystemInstruction,
   buildTimeAwarenessContext,
   extractUrls,
   getActiveMessageText,
@@ -55,25 +59,35 @@ import {
   retrieveRelevantMemories,
 } from '../utils/memoryEngine';
 import {
+  MAX_AUTONOMOUS_TURNS_PER_SOUL,
+  canSoulSpeakAutonomously,
+  countAutonomousTurnsSinceUser,
+  getEligibleAutonomousSouls,
+  pickNextRoundRobinSoul,
+  resolveDirectTargetSouls,
+} from '../utils/groupOrchestrator';
+import {
   choreographSelfieScene,
   embedTexts,
-  fetchDollReaction,
   fetchProactiveThoughtOrOutreach,
+  fetchSoulReaction,
   fetchUrlPreview,
-  pickNextGroupSpeaker,
-  streamDollReply,
-  synthesizeDollVoice,
+  orchestrateGroupTurn,
+  streamSoulReply,
+  synthesizeSoulVoice,
   transcribeVoiceNote,
 } from '../services/geminiClient';
-import { uid } from '../hooks/useDollhouseStore';
-import { DollAvatar } from './DollAvatar';
+import { uid } from '../hooks/useSoulEngineStore';
+import { ConfirmModal } from './ConfirmModal';
+import { HelpTip } from './HelpTip';
 import { Live2DSprite } from './Live2DSprite';
+import { SoulAvatar } from './SoulAvatar';
 import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
 interface ChatViewProps {
-  activeDoll: Doll;
+  activeSoul: Soul | null;
   activeGroup: GroupRoom | null;
-  dolls: Doll[];
+  souls: Soul[];
   messages: ChatMessage[];
   branches: ChatBranch[];
   memories: MemoryItem[];
@@ -83,32 +97,36 @@ interface ChatViewProps {
   shortcuts: ChatShortcut[];
   settings: AppSettings;
   onAppendMessage: (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     message: ChatMessage
   ) => void;
   onUpdateMessage: (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string,
     updater: (msg: ChatMessage) => ChatMessage
   ) => void;
   onDeleteMessage: (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string
   ) => void;
-  onCreateBranch: (dollId: string, messageId: string, title?: string) => void;
+  onCreateBranch: (soulId: string, messageId: string, title?: string) => void;
   onSwitchBranch: (branchId: string) => void;
   onRewindToMessage: (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string
   ) => void;
-  onResetThread: (dollId: string) => void;
-  onUpdateDollPatch: (dollId: string, patch: Partial<Doll>) => void;
+  onResetThread: (soulId: string) => void;
+  onClearGroupMessages: (groupId: string) => void;
+  onUpdateSoulPatch: (soulId: string, patch: Partial<Soul>) => void;
   onUpdateGroupRoom: (groupId: string, patch: Partial<GroupRoom>) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
-  onOpenDollEditor: (doll: Doll) => void;
+  onOpenSoulEditor: (soul: Soul) => void;
+  onCreateNewSoul: () => void;
+  onOpenCommunity: () => void;
   onOpenCall: (withVideo: boolean) => void;
   onToggleInspector: () => void;
-  onAutoConsolidate: (doll: Doll, recentMessages: ChatMessage[]) => void;
+  onAutoConsolidate: (soul: Soul, recentMessages: ChatMessage[]) => void;
+  onOutreachDispatched?: (soul: Soul, previewText: string, messageId: string) => void;
 }
 
 const REACTION_CHOICES = ['❤️', '😂', '😮', '🔥', '👍', '🥺'];
@@ -121,9 +139,9 @@ const BUILTIN_SLASH_COMMANDS = [
 ];
 
 export const ChatView: React.FC<ChatViewProps> = ({
-  activeDoll,
+  activeSoul,
   activeGroup,
-  dolls,
+  souls,
   messages,
   branches,
   memories,
@@ -138,19 +156,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onCreateBranch,
   onSwitchBranch,
   onResetThread,
-  onUpdateDollPatch,
+  onClearGroupMessages,
+  onUpdateSoulPatch,
   onUpdateGroupRoom,
   onUpdateSettings,
-  onOpenDollEditor,
+  onOpenSoulEditor,
+  onCreateNewSoul,
+  onOpenCommunity,
   onOpenCall,
   onToggleInspector,
   onAutoConsolidate,
+  onOutreachDispatched,
 }) => {
   const [draft, setDraft] = useState('');
   const [oocMode, setOocMode] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [wandPromptOpen, setWandPromptOpen] = useState(false);
   const [wandPrompt, setWandPrompt] = useState('');
   const [coupleCapturePending, setCoupleCapturePending] = useState(false);
@@ -159,7 +183,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
-  const [streamingSpeaker, setStreamingSpeaker] = useState<Doll | null>(null);
+  const [streamingSpeaker, setStreamingSpeaker] = useState<Soul | null>(null);
   const [isCapturingSelfie, setIsCapturingSelfie] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -179,29 +203,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const coupleInputRef = useRef<HTMLInputElement | null>(null);
   const threeRef = useRef<ThreeAvatarHandle | null>(null);
   const studioCaptureRef = useRef<ThreeAvatarHandle | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
 
-  const target = useMemo(
-    () =>
-      activeGroup
-        ? ({ type: 'group', groupId: activeGroup.id } as const)
-        : ({ type: 'doll', dollId: activeDoll.id } as const),
-    [activeGroup, activeDoll.id]
-  );
+  const target = useMemo(() => {
+    if (activeGroup) return { type: 'group', groupId: activeGroup.id } as const;
+    if (activeSoul) return { type: 'soul', soulId: activeSoul.id } as const;
+    return null;
+  }, [activeGroup, activeSoul]);
 
-  const dollsById = useMemo(() => {
-    const map: Record<string, Doll> = {};
-    for (const d of dolls) map[d.id] = d;
+  const soulsById = useMemo(() => {
+    const map: Record<string, Soul> = {};
+    for (const s of souls) map[s.id] = s;
     return map;
-  }, [dolls]);
+  }, [souls]);
 
-  const groupDolls = useMemo(() => {
+  const groupSouls = useMemo(() => {
     if (!activeGroup) return [];
-    return activeGroup.dollIds.map((id) => dollsById[id]).filter(Boolean);
-  }, [activeGroup, dollsById]);
+    return activeGroup.soulIds.map((id) => soulsById[id]).filter(Boolean);
+  }, [activeGroup, soulsById]);
 
-  const dollBranches = useMemo(
-    () => (activeGroup ? [] : branches.filter((b) => b.dollId === activeDoll.id)),
-    [branches, activeDoll.id, activeGroup]
+  const soulBranches = useMemo(
+    () => (activeGroup || !activeSoul ? [] : branches.filter((b) => b.soulId === activeSoul.id)),
+    [branches, activeSoul, activeGroup]
   );
 
   const slashSuggestions = useMemo(() => {
@@ -209,10 +232,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const q = draft.toLowerCase();
     const combined = [
       ...BUILTIN_SLASH_COMMANDS.map((c) => ({ ...c, prompt: '' })),
-      ...shortcuts.map((s) => ({ command: s.command, label: s.label, hint: s.prompt, prompt: s.prompt })),
+      ...shortcuts.map((s) => ({
+        command: s.command,
+        label: s.label,
+        hint: s.prompt,
+        prompt: s.prompt,
+      })),
     ];
     return combined.filter((item) => item.command.toLowerCase().startsWith(q));
   }, [draft, shortcuts]);
+
+  const mentionSuggestions = useMemo(() => {
+    if (!activeGroup || groupSouls.length === 0) return [];
+    const match = draft.match(/(?:^|\s)@([^\s]*)$/);
+    if (!match) return [];
+    const q = match[1].toLowerCase();
+    return groupSouls.filter((s) => s.name.toLowerCase().includes(q));
+  }, [draft, activeGroup, groupSouls]);
 
   useEffect(() => {
     scrollAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -223,22 +259,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setEditingId(null);
     setReplyTo(null);
     setThoughtBubble(null);
-  }, [activeDoll.id, activeGroup?.id]);
+    setMenuOpen(false);
+    setAttachOpen(false);
+  }, [activeSoul?.id, activeGroup?.id]);
 
-  // Autonomous "Act on its own" proactive scheduler respecting quiet hours + outreach preferences
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [menuOpen]);
+
+  // Autonomous "Act on its own" proactive scheduler respecting quiet hours + PWA notifications
   useEffect(() => {
     if (
       activeGroup ||
-      !activeDoll.proactive.actOnItsOwn ||
-      !activeDoll.proactive.frequencyMinutes
+      !activeSoul ||
+      !target ||
+      !activeSoul.proactive.actOnItsOwn ||
+      !activeSoul.proactive.frequencyMinutes
     ) {
       return;
     }
 
-    const ms = Math.max(1, activeDoll.proactive.frequencyMinutes) * 60000;
+    const ms = Math.max(1, activeSoul.proactive.frequencyMinutes) * 60000;
     const timer = window.setInterval(async () => {
       if (isStreaming || isCapturingSelfie) return;
-      if (isWithinQuietHours(activeDoll.proactive.quietStart, activeDoll.proactive.quietEnd)) {
+      if (isWithinQuietHours(activeSoul.proactive.quietStart, activeSoul.proactive.quietEnd)) {
         return;
       }
       try {
@@ -248,22 +299,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
           .join('\n');
         const timeCtx = buildTimeAwarenessContext({
           lastMessageAt: messages[messages.length - 1]?.createdAt,
-          sleepStart: activeDoll.proactive.sleepStart,
-          wakeTime: activeDoll.proactive.wakeTime,
-          calendarEvents: calendarEvents.filter((c) => c.dollId === activeDoll.id),
+          sleepStart: activeSoul.proactive.sleepStart,
+          wakeTime: activeSoul.proactive.wakeTime,
+          calendarEvents: calendarEvents.filter((c) => c.soulId === activeSoul.id),
         });
 
         const roll = Math.random();
-        if (activeDoll.proactive.allowSelfies && roll < 0.25) {
+        if (activeSoul.proactive.allowSelfies && roll < 0.25) {
           await handleSelfieAction('autoselfie');
           return;
         }
 
         const res = await fetchProactiveThoughtOrOutreach({
-          dollName: activeDoll.name,
+          soulName: activeSoul.name,
           userName: persona.name,
-          mood: activeDoll.mindMap.currentMood,
-          directive: activeDoll.proactive.directive,
+          mood: activeSoul.mindMap.emotionalTrajectory || 'Calm',
+          directive: activeSoul.proactive.directive,
           timeSummary: timeCtx.summaryLine,
           mode: 'outreach',
           recentTranscript,
@@ -271,28 +322,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         if (res.message) {
           let audioUrl: string | undefined;
-          if (activeDoll.proactive.allowVoiceNotes && roll >= 0.25 && roll < 0.5) {
+          if (activeSoul.proactive.allowVoiceNotes && roll >= 0.25 && roll < 0.5) {
             try {
-              audioUrl = await synthesizeDollVoice({
+              audioUrl = await synthesizeSoulVoice({
                 text: res.message,
-                voiceName: activeDoll.voiceName,
-                voiceStyle: activeDoll.voiceStyle,
+                voiceName: activeSoul.voiceName,
+                voiceStyle: activeSoul.voiceStyle,
                 emotive: true,
-                clonedVoiceProfile: activeDoll.clonedVoiceProfile,
+                clonedVoiceProfile: activeSoul.clonedVoiceProfile,
               });
             } catch {
               // fallback cleanly to text
             }
           }
+          const msgId = uid('msg');
           onAppendMessage(target, {
-            id: uid('msg'),
-            role: 'doll',
-            speakerDollId: activeDoll.id,
+            id: msgId,
+            role: 'soul',
+            speakerSoulId: activeSoul.id,
             variants: [res.message],
             activeVariantIndex: 0,
             createdAt: Date.now(),
             ...(audioUrl ? { audioUrl } : {}),
           });
+          onOutreachDispatched?.(activeSoul, res.message, msgId);
         }
       } catch {
         // silent background check-in skip on transient error
@@ -302,23 +355,66 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => window.clearInterval(timer);
   }, [
     activeGroup,
-    activeDoll.id,
-    activeDoll.proactive.actOnItsOwn,
-    activeDoll.proactive.frequencyMinutes,
-    activeDoll.proactive.quietStart,
-    activeDoll.proactive.quietEnd,
-    activeDoll.proactive.allowSelfies,
-    activeDoll.proactive.allowVoiceNotes,
+    activeSoul?.id,
+    activeSoul?.proactive.actOnItsOwn,
+    activeSoul?.proactive.frequencyMinutes,
+    activeSoul?.proactive.quietStart,
+    activeSoul?.proactive.quietEnd,
+    activeSoul?.proactive.allowSelfies,
+    activeSoul?.proactive.allowVoiceNotes,
     isStreaming,
     isCapturingSelfie,
   ]);
 
-  const generateResponseForDoll = async (
-    speaker: Doll,
+  // Empty Workspace State (0 Souls & 0 Active Groups)
+  if (!activeSoul && !activeGroup) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full px-6 text-center bg-[#FAF8F5] dark:bg-[#0E0E11] text-[#1A1715] dark:text-[#F2F2F5]">
+        <div className="max-w-lg space-y-5">
+          <div className="mx-auto h-14 w-14 rounded-2xl bg-[#D94A56]/15 border border-[#D94A56]/30 flex items-center justify-center text-[#D94A56]">
+            <Sparkles className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-semibold tracking-tight">
+              Welcome to Soul Engine
+            </h1>
+            <p className="text-sm text-[#6B635B] dark:text-[#9898A6] leading-relaxed">
+              Your workspace starts completely clean. Build a fine-tuned Soul from scratch,
+              start with a template, or import a character card to begin texting.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onCreateNewSoul}
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#D94A56] text-white text-sm font-semibold whitespace-nowrap flex items-center justify-center gap-2 hover:bg-[#C33B47] transition-colors"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              Open Guided Soul Studio
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCommunity}
+              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] text-sm font-medium whitespace-nowrap flex items-center justify-center gap-2 hover:border-[#D94A56]"
+            >
+              <Upload className="w-4 h-4 text-[#D94A56] shrink-0" />
+              Import Card / Community
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const fallbackSoul = activeSoul || groupSouls[0] || souls[0];
+
+  const generateResponseForSoul = async (
+    speaker: Soul,
     historyMessages: ChatMessage[],
     queryHint: string,
     options?: { regenerateMessageId?: string; oocDirective?: string }
-  ) => {
+  ): Promise<ChatMessage | null> => {
+    if (!target) return null;
     setErrorMsg(null);
     setIsStreaming(true);
     setStreamingText('');
@@ -338,7 +434,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       let queryEmbedding: number[] | undefined;
       const hasEmbeddings = memories.some(
-        (m) => m.dollId === speaker.id && m.embedding && m.embedding.length > 0
+        (m) => m.soulId === speaker.id && m.embedding && m.embedding.length > 0
       );
       if (hasEmbeddings && queryHint.trim()) {
         try {
@@ -357,11 +453,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         8
       );
 
-      const speakerEvents = calendarEvents.filter((c) => c.dollId === speaker.id);
+      const speakerEvents = calendarEvents.filter((c) => c.soulId === speaker.id);
       const lastMsgAt = historyMessages[historyMessages.length - 1]?.createdAt;
 
-      const systemInstruction = buildDollSystemInstruction({
-        doll: speaker,
+      const systemInstruction = buildSoulSystemInstruction({
+        soul: speaker,
         persona,
         settings,
         activeJournals,
@@ -375,7 +471,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               roomBackstory: activeGroup.backstory,
               roomDirective: activeGroup.directive,
               roomScenario: activeGroup.scenario,
-              otherDolls: groupDolls.filter((d) => d.id !== speaker.id),
+              otherSouls: groupSouls.filter((s) => s.id !== speaker.id),
             }
           : undefined,
       });
@@ -383,11 +479,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const contents = buildGeminiContents(
         historyMessages,
         speaker.id,
-        dollsById,
+        soulsById,
         settings.contextWindowMessages
       );
 
-      const { text: finalReply, sources } = await streamDollReply({
+      const { text: finalReply, sources } = await streamSoulReply({
         model: settings.model,
         thinkingMode: settings.thinkingMode,
         systemInstruction,
@@ -407,7 +503,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
 
       const nextExpr = inferExpressionFromText(cleanReply);
-      onUpdateDollPatch(speaker.id, {
+      onUpdateSoulPatch(speaker.id, {
         avatarConfig: { ...speaker.avatarConfig, expression: nextExpr },
       });
 
@@ -418,30 +514,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
           activeVariantIndex: msg.variants.length,
           sources: sources.length > 0 ? sources : msg.sources,
         }));
-      } else {
-        const replyMsg: ChatMessage = {
-          id: uid('msg'),
-          role: 'doll',
-          speakerDollId: speaker.id,
-          variants: [cleanReply],
-          activeVariantIndex: 0,
-          createdAt: Date.now(),
-          ...(sources.length > 0 ? { sources } : {}),
-        };
-        onAppendMessage(target, replyMsg);
-
-        if (
-          !activeGroup &&
-          settings.autoConsolidateEvery > 0 &&
-          (historyMessages.length + 1) % settings.autoConsolidateEvery === 0
-        ) {
-          onAutoConsolidate(speaker, [...historyMessages, replyMsg]);
-        }
+        return null;
       }
+
+      const replyMsg: ChatMessage = {
+        id: uid('msg'),
+        role: 'soul',
+        speakerSoulId: speaker.id,
+        variants: [cleanReply],
+        activeVariantIndex: 0,
+        createdAt: Date.now(),
+        ...(sources.length > 0 ? { sources } : {}),
+      };
+      onAppendMessage(target, replyMsg);
+
+      if (
+        !activeGroup &&
+        settings.autoConsolidateEvery > 0 &&
+        (historyMessages.length + 1) % settings.autoConsolidateEvery === 0
+      ) {
+        onAutoConsolidate(speaker, [...historyMessages, replyMsg]);
+      }
+
+      return replyMsg;
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         setErrorMsg((err as Error).message || 'Failed to generate reply.');
       }
+      return null;
     } finally {
       setIsStreaming(false);
       setStreamingText('');
@@ -452,24 +552,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSend = async () => {
     const rawText = draft.trim();
-    if ((!rawText && !pendingImageUrl) || isStreaming) return;
+    if (!target || (!rawText && !pendingImageUrl) || isStreaming) return;
 
     // Built-in Slash Commands (/selfie, /video, /note, /ooc)
-    if (rawText === '/selfie' && !activeGroup) {
+    if (rawText === '/selfie' && !activeGroup && activeSoul) {
       setDraft('');
       await handleSelfieAction('selfie');
       return;
     }
-    if (rawText === '/video' && !activeGroup) {
+    if (rawText === '/video' && !activeGroup && activeSoul) {
       setDraft('');
       await handleSelfieAction('video');
       return;
     }
-    if (rawText.startsWith('/note ')) {
+    if (rawText.startsWith('/note ') && activeSoul) {
       const noteText = rawText.slice(6).trim();
       if (noteText) {
-        onUpdateDollPatch(activeDoll.id, {
-          sharedNotes: activeDoll.sharedNotes ? `${activeDoll.sharedNotes}\n${noteText}` : noteText,
+        onUpdateSoulPatch(activeSoul.id, {
+          sharedNotes: activeSoul.sharedNotes ? `${activeSoul.sharedNotes}\n${noteText}` : noteText,
         });
         setDraft('');
         onAppendMessage(target, {
@@ -490,7 +590,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const text = matchedShortcut ? matchedShortcut.prompt : rawText;
 
     const isSlashOOC = text.startsWith('/ooc ');
-    if ((oocMode || isSlashOOC) && text) {
+    if ((oocMode || isSlashOOC) && text && fallbackSoul) {
       const cleanOoc = isSlashOOC ? text.slice(5).trim() : text;
       const oocMsg: ChatMessage = {
         id: uid('msg'),
@@ -503,7 +603,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       onAppendMessage(target, oocMsg);
       setDraft('');
       setOocMode(false);
-      await generateResponseForDoll(activeDoll, messages, cleanOoc, { oocDirective: cleanOoc });
+      await generateResponseForSoul(fallbackSoul, messages, cleanOoc, { oocDirective: cleanOoc });
       return;
     }
 
@@ -517,12 +617,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
       ...(replyTo ? { replyToId: replyTo.id } : {}),
     };
 
+    const replyToSnapshot = replyTo;
     setDraft('');
     setPendingImageUrl(null);
     setReplyTo(null);
     onAppendMessage(target, userMsg);
 
-    // Fetch live Cheerio URL preview cards asynchronously if URLs are present
     const urls = extractUrls(text);
     if (urls.length > 0) {
       Promise.all(urls.slice(0, 2).map((u) => fetchUrlPreview(u).catch(() => null))).then(
@@ -538,44 +638,96 @@ export const ChatView: React.FC<ChatViewProps> = ({
       );
     }
 
-    const nextHistory = [...messages, userMsg];
+    let runningHistory = [...messages, userMsg];
 
     if (activeGroup) {
-      if (groupDolls.length === 0) {
-        setErrorMsg('Add at least one Doll to this group chat.');
+      if (groupSouls.length === 0) {
+        setErrorMsg('Add at least one Soul to this group chat.');
         return;
       }
       if (activeGroup.turnMode === 'manual') return;
 
-      let speaker: Doll | undefined;
-      if (activeGroup.focusDollId && dollsById[activeGroup.focusDollId]) {
-        speaker = dollsById[activeGroup.focusDollId];
-      } else if (activeGroup.turnMode === 'round-robin') {
-        const lastSpeakerId = [...messages].reverse().find((m) => m.role === 'doll')?.speakerDollId;
-        const lastIdx = groupDolls.findIndex((d) => d.id === lastSpeakerId);
-        speaker = groupDolls[(lastIdx + 1) % groupDolls.length];
-      } else {
-        const transcript = nextHistory
-          .slice(-6)
-          .map((m) => {
-            const who =
-              m.role === 'user' ? persona.name : dollsById[m.speakerDollId || '']?.name || 'Doll';
-            return `${who}: ${getActiveMessageText(m)}`;
-          })
-          .join('\n');
-        const nextId = await pickNextGroupSpeaker(
-          groupDolls.map((d) => ({ id: d.id, name: d.name, tagline: d.tagline })),
-          transcript
-        );
-        speaker = dollsById[nextId] || groupDolls[0];
+      const directTargets = resolveDirectTargetSouls({
+        text,
+        replyToId: replyToSnapshot?.id,
+        room: activeGroup,
+        members: groupSouls,
+      });
+
+      if (directTargets.length > 0) {
+        for (let i = 0; i < directTargets.length; i++) {
+          const targetSoul = directTargets[i];
+          if (!canSoulSpeakAutonomously(runningHistory, targetSoul.id)) continue;
+          if (i > 0) await new Promise((r) => setTimeout(r, 650));
+          const reply = await generateResponseForSoul(targetSoul, runningHistory, text);
+          if (reply) runningHistory = [...runningHistory, reply];
+        }
+        return;
       }
 
-      await generateResponseForDoll(speaker, nextHistory, text);
-    } else {
+      if (activeGroup.turnMode === 'round-robin') {
+        const eligible = getEligibleAutonomousSouls(
+          { ...activeGroup, messages: runningHistory },
+          souls,
+          MAX_AUTONOMOUS_TURNS_PER_SOUL
+        );
+        const speaker = pickNextRoundRobinSoul(runningHistory, eligible);
+        if (speaker) {
+          await generateResponseForSoul(speaker, runningHistory, text);
+        }
+        return;
+      }
+
+      // Smart Auto-Orchestrator (up to 2 organic consecutive turns, capped at 3 per Soul since last user msg)
+      const eligible = getEligibleAutonomousSouls(
+        { ...activeGroup, messages: runningHistory },
+        souls,
+        MAX_AUTONOMOUS_TURNS_PER_SOUL
+      );
+      if (eligible.length === 0) return;
+
+      const transcript = runningHistory
+        .slice(-8)
+        .map((m) => {
+          const who =
+            m.role === 'user' ? persona.name : soulsById[m.speakerSoulId || '']?.name || 'Soul';
+          return `${who}: ${getActiveMessageText(m)}`;
+        })
+        .join('\n');
+
+      const { speakerIds } = await orchestrateGroupTurn({
+        roomTitle: activeGroup.title,
+        roomDirective: activeGroup.directive,
+        candidates: eligible.map((s) => ({
+          id: s.id,
+          name: s.name,
+          tagline: s.tagline,
+          turnsSinceUser: countAutonomousTurnsSinceUser(runningHistory, s.id),
+        })),
+        recentTranscript: transcript,
+      });
+
+      const chosen = speakerIds
+        .map((id) => soulsById[id])
+        .filter((s): s is Soul => Boolean(s))
+        .slice(0, 2);
+
+      const finalSpeakers = chosen.length > 0 ? chosen : [eligible[0]];
+      for (let i = 0; i < finalSpeakers.length; i++) {
+        const sp = finalSpeakers[i];
+        if (!canSoulSpeakAutonomously(runningHistory, sp.id)) continue;
+        if (i > 0) await new Promise((r) => setTimeout(r, 750));
+        const reply = await generateResponseForSoul(sp, runningHistory, text);
+        if (reply) runningHistory = [...runningHistory, reply];
+      }
+      return;
+    }
+
+    if (activeSoul) {
       if (text) {
-        fetchDollReaction({
-          dollName: activeDoll.name,
-          traits: activeDoll.traits.map((t) => t.label),
+        fetchSoulReaction({
+          soulName: activeSoul.name,
+          traits: activeSoul.traits.map((t) => t.label),
           userText: text,
         })
           .then((res) => {
@@ -589,45 +741,48 @@ export const ChatView: React.FC<ChatViewProps> = ({
           .catch(() => {});
       }
 
-      await generateResponseForDoll(activeDoll, nextHistory, text);
+      await generateResponseForSoul(activeSoul, runningHistory, text);
     }
   };
 
   const handleRegenerate = async (msg: ChatMessage) => {
-    if (isStreaming) return;
+    if (isStreaming || !fallbackSoul) return;
     const idx = messages.findIndex((m) => m.id === msg.id);
     if (idx < 0) return;
     const preceding = messages.slice(0, idx);
-    const speaker = (msg.speakerDollId && dollsById[msg.speakerDollId]) || activeDoll;
+    const speaker = (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
     const lastUser = [...preceding].reverse().find((m) => m.role === 'user' && !m.isOOC);
-    await generateResponseForDoll(
+    await generateResponseForSoul(
       speaker,
       preceding,
-      lastUser ? getActiveMessageText(lastUser) : activeDoll.tagline,
+      lastUser ? getActiveMessageText(lastUser) : speaker.tagline,
       { regenerateMessageId: msg.id }
     );
   };
 
   const handleProactive = async (mode: 'thought' | 'outreach') => {
-    if (isStreaming || activeGroup) return;
+    if (isStreaming || activeGroup || !activeSoul || !target) return;
     setErrorMsg(null);
+    setMenuOpen(false);
+    setAttachOpen(false);
+
     const recentTranscript = messages
       .slice(-4)
       .map((m) => getActiveMessageText(m))
       .join('\n');
     const timeCtx = buildTimeAwarenessContext({
       lastMessageAt: messages[messages.length - 1]?.createdAt,
-      sleepStart: activeDoll.proactive.sleepStart,
-      wakeTime: activeDoll.proactive.wakeTime,
-      calendarEvents: calendarEvents.filter((c) => c.dollId === activeDoll.id),
+      sleepStart: activeSoul.proactive.sleepStart,
+      wakeTime: activeSoul.proactive.wakeTime,
+      calendarEvents: calendarEvents.filter((c) => c.soulId === activeSoul.id),
     });
 
     if (mode === 'thought') {
       try {
         const res = await fetchProactiveThoughtOrOutreach({
-          dollName: activeDoll.name,
+          soulName: activeSoul.name,
           userName: persona.name,
-          mood: activeDoll.mindMap.currentMood,
+          mood: activeSoul.mindMap.emotionalTrajectory || 'Calm',
           timeSummary: timeCtx.summaryLine,
           mode: 'thought',
         });
@@ -639,22 +794,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
 
     setIsStreaming(true);
-    setStreamingSpeaker(activeDoll);
+    setStreamingSpeaker(activeSoul);
     try {
       const res = await fetchProactiveThoughtOrOutreach({
-        dollName: activeDoll.name,
+        soulName: activeSoul.name,
         userName: persona.name,
-        mood: activeDoll.mindMap.currentMood,
-        directive: activeDoll.proactive.directive,
+        mood: activeSoul.mindMap.emotionalTrajectory || 'Calm',
+        directive: activeSoul.proactive.directive,
         timeSummary: timeCtx.summaryLine,
         mode: 'outreach',
         recentTranscript,
       });
       if (res.message) {
+        const msgId = uid('msg');
         onAppendMessage(target, {
-          id: uid('msg'),
-          role: 'doll',
-          speakerDollId: activeDoll.id,
+          id: msgId,
+          role: 'soul',
+          speakerSoulId: activeSoul.id,
           variants: [res.message],
           activeVariantIndex: 0,
           createdAt: Date.now(),
@@ -673,6 +829,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     customWandPrompt?: string,
     userPhotoUrl?: string
   ) => {
+    if (!activeSoul || !target) return;
     setAttachOpen(false);
     setWandPromptOpen(false);
     setIsCapturingSelfie(true);
@@ -683,17 +840,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
         .map((m) => getActiveMessageText(m))
         .join('\n');
       const scene = await choreographSelfieScene({
-        dollName: activeDoll.name,
+        soulName: activeSoul.name,
         mode,
         wandPrompt: customWandPrompt,
-        currentOutfit: activeDoll.avatarConfig.outfit,
-        currentRoom: activeDoll.avatarConfig.room,
+        currentOutfit: activeSoul.avatarConfig.outfit,
+        currentRoom: activeSoul.avatarConfig.room,
         recentTranscript,
       });
 
-      onUpdateDollPatch(activeDoll.id, {
+      onUpdateSoulPatch(activeSoul.id, {
         avatarConfig: {
-          ...activeDoll.avatarConfig,
+          ...activeSoul.avatarConfig,
           expression: scene.expression,
           outfit: scene.outfit,
           room: scene.room,
@@ -711,11 +868,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
           durationMs: 2500,
           pose: scene.pose,
         });
+        const msgId = uid('msg');
+        const caption = scene.caption || 'Sent you a quick video!';
         onAppendMessage(target, {
-          id: uid('msg'),
-          role: 'doll',
-          speakerDollId: activeDoll.id,
-          variants: [scene.caption || 'Sent you a quick video!'],
+          id: msgId,
+          role: 'soul',
+          speakerSoulId: activeSoul.id,
+          variants: [caption],
           activeVariantIndex: 0,
           createdAt: Date.now(),
           videoUrl: videoUrl.startsWith('data:video') ? videoUrl : undefined,
@@ -727,15 +886,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
           pose: scene.pose,
           userPhotoUrl,
         });
+        const msgId = uid('msg');
+        const caption = scene.caption || 'Just snapped this!';
         onAppendMessage(target, {
-          id: uid('msg'),
-          role: 'doll',
-          speakerDollId: activeDoll.id,
-          variants: [scene.caption || 'Just snapped this!'],
+          id: msgId,
+          role: 'soul',
+          speakerSoulId: activeSoul.id,
+          variants: [caption],
           activeVariantIndex: 0,
           createdAt: Date.now(),
           imageUrl,
         });
+        if (mode === 'autoselfie') onOutreachDispatched?.(activeSoul, caption, msgId);
       }
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -746,31 +908,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleRequestVoiceNote = async () => {
     setAttachOpen(false);
-    if (isStreaming || activeGroup) return;
+    if (isStreaming || activeGroup || !activeSoul || !target) return;
     setErrorMsg(null);
     setLoadingTtsId('new-voicenote');
     try {
       const lastUser = [...messages].reverse().find((m) => m.role === 'user');
       const res = await fetchProactiveThoughtOrOutreach({
-        dollName: activeDoll.name,
+        soulName: activeSoul.name,
         userName: persona.name,
-        mood: activeDoll.mindMap.currentMood,
-        directive: 'Send a natural spoken WhatsApp voice note reply (<breath> and warm conversational tone).',
+        mood: activeSoul.mindMap.emotionalTrajectory || 'Warm',
+        directive:
+          'Send a natural spoken WhatsApp voice note reply with warm conversational cadence.',
         mode: 'outreach',
         recentTranscript: lastUser ? getActiveMessageText(lastUser) : 'Just checking in',
       });
       const text = res.message || `Hey ${persona.name}, just sending a quick voice note!`;
-      const audioUrl = await synthesizeDollVoice({
+      const audioUrl = await synthesizeSoulVoice({
         text,
-        voiceName: activeDoll.voiceName,
-        voiceStyle: activeDoll.voiceStyle,
+        voiceName: activeSoul.voiceName,
+        voiceStyle: activeSoul.voiceStyle,
         emotive: true,
-        clonedVoiceProfile: activeDoll.clonedVoiceProfile,
+        clonedVoiceProfile: activeSoul.clonedVoiceProfile,
       });
       onAppendMessage(target, {
         id: uid('msg'),
-        role: 'doll',
-        speakerDollId: activeDoll.id,
+        role: 'soul',
+        speakerSoulId: activeSoul.id,
         variants: [text],
         activeVariantIndex: 0,
         createdAt: Date.now(),
@@ -784,12 +947,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleSpeak = async (msg: ChatMessage) => {
+    if (!fallbackSoul) return;
     if (playingMsgId === msg.id) {
       audioRef.current?.pause();
       setPlayingMsgId(null);
       return;
     }
-    const speaker = (msg.speakerDollId && dollsById[msg.speakerDollId]) || activeDoll;
+    const speaker = (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
     const text = getActiveMessageText(msg);
     setLoadingTtsId(msg.id);
     setErrorMsg(null);
@@ -797,7 +961,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     try {
       const dataUrl =
         msg.audioUrl ||
-        (await synthesizeDollVoice({
+        (await synthesizeSoulVoice({
           text,
           voiceName: speaker.voiceName,
           voiceStyle: speaker.voiceStyle,
@@ -873,7 +1037,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       if (typeof reader.result === 'string') {
         if (coupleCapturePending) {
           setCoupleCapturePending(false);
-          handleSelfieAction('couple', undefined, reader.result);
+          void handleSelfieAction('couple', undefined, reader.result);
         } else {
           setPendingImageUrl(reader.result);
           setAttachOpen(false);
@@ -913,17 +1077,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     );
   };
 
-  const isImmersive = settings.displayPreset === 'immersive' && !activeGroup;
-  const isFocused = settings.displayPreset === 'focused' && !activeGroup;
+  const isImmersive = settings.displayPreset === 'immersive' && !activeGroup && Boolean(activeSoul);
+  const isFocused = settings.displayPreset === 'focused' && !activeGroup && Boolean(activeSoul);
 
   return (
     <div className="relative flex flex-col h-full min-h-0 bg-[#FAF8F5] dark:bg-[#0E0E11] text-[#1A1715] dark:text-[#F2F2F5]">
-      {/* Immersive 3D + AR Background Stage (zero backdrop-blur over WebGL canvas) */}
-      {isImmersive && (
+      {/* Immersive 3D + AR Background Stage */}
+      {isImmersive && activeSoul && (
         <div className="absolute inset-0 z-0 pointer-events-none opacity-85">
           <ThreeAvatarScene
             ref={threeRef}
-            config={activeDoll.avatarConfig}
+            config={activeSoul.avatarConfig}
             arMode={arMode}
             interactive={false}
             className="h-full w-full"
@@ -932,45 +1096,50 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* Offscreen on-demand 3D Studio renderer for Selfies in Balanced/Focused mode */}
-      {!isImmersive && isCapturingSelfie && (
+      {!isImmersive && isCapturingSelfie && activeSoul && (
         <div className="fixed -left-[9999px] top-0 h-[480px] w-[360px] pointer-events-none">
           <ThreeAvatarScene
             ref={studioCaptureRef}
-            config={activeDoll.avatarConfig}
+            config={activeSoul.avatarConfig}
             interactive={false}
             className="h-full w-full"
           />
         </div>
       )}
 
-      {/* Top Presence Bar (<= 54px for compact header) */}
-      <div className="relative z-10 shrink-0 h-[54px] px-2.5 sm:px-5 flex items-center justify-between gap-2 border-b border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B]">
+      {/* Clean Top Presence Header (<= 54px) */}
+      <div className="relative z-20 shrink-0 h-[54px] px-3 sm:px-5 flex items-center justify-between gap-2 border-b border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B]">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => !activeGroup && onOpenDollEditor(activeDoll)}
-            className="flex items-center gap-2 min-w-0 text-left min-h-[42px] rounded-xl pr-1"
-            aria-label={activeGroup ? `Group ${activeGroup.title}` : `Edit ${activeDoll.name}`}
+            onClick={() => !activeGroup && activeSoul && onOpenSoulEditor(activeSoul)}
+            className="flex items-center gap-2.5 min-w-0 text-left min-h-[42px] rounded-xl pr-1"
+            aria-label={
+              activeGroup ? `Group ${activeGroup.title}` : `Edit ${activeSoul?.name || 'Soul'}`
+            }
           >
             {activeGroup ? (
               <div className="flex -space-x-2 shrink-0">
-                {groupDolls.slice(0, 3).map((d) => (
-                  <DollAvatar key={d.id} name={d.name} src={d.avatarUrl} size="xs" />
+                {groupSouls.slice(0, 3).map((s) => (
+                  <SoulAvatar key={s.id} name={s.name} src={s.avatarUrl} size="xs" />
                 ))}
               </div>
-            ) : (
-              <DollAvatar name={activeDoll.name} src={activeDoll.avatarUrl} size="sm" />
-            )}
+            ) : activeSoul ? (
+              <SoulAvatar name={activeSoul.name} src={activeSoul.avatarUrl} size="sm" />
+            ) : null}
+
             <div className="min-w-0">
               <h2 className="font-display text-[15px] font-semibold truncate leading-tight">
-                {activeGroup ? activeGroup.title : activeDoll.name}
+                {activeGroup ? activeGroup.title : activeSoul?.name}
               </h2>
               <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
                 {activeGroup
-                  ? `${groupDolls.length} members · ${activeGroup.turnMode}`
+                  ? `${groupSouls.length} Souls · ${activeGroup.turnMode}`
                   : isStreaming
                     ? 'typing…'
-                    : `${activeDoll.mindMap.currentMood} · ${activeDoll.voiceName}`}
+                    : activeSoul
+                      ? `${activeSoul.mindMap.emotionalTrajectory || 'Calm'} · ${activeSoul.voiceName}`
+                      : ''}
               </p>
             </div>
           </button>
@@ -979,7 +1148,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="button"
               onClick={() => setThoughtBubble(null)}
-              title="Click to dismiss thought bubble"
+              title="Tap to dismiss thought bubble"
               className="hidden md:inline-flex items-center gap-1.5 max-w-xs truncate rounded-xl border border-[#D94A56]/35 bg-[#D94A56]/10 px-2.5 py-1 text-[11px] text-[#D94A56]"
             >
               <Sparkles className="w-3 h-3 shrink-0" />
@@ -988,76 +1157,168 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          {!activeGroup && (
+        <div className="flex items-center gap-1 shrink-0">
+          {!activeGroup && activeSoul && (
             <>
               <button
                 type="button"
-                onClick={cycleDisplayPreset}
-                aria-label="Switch background display preset"
-                title={`Layout: ${settings.displayPreset} (Balanced / Focused / Immersive)`}
-                className="min-h-[38px] px-2.5 flex items-center justify-center gap-1 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[11px] font-semibold hover:border-[#D94A56]"
-              >
-                <Layers className="w-3.5 h-3.5 text-[#D94A56]" />
-                <span className="hidden sm:inline capitalize">{settings.displayPreset}</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => onOpenCall(false)}
-                aria-label={`Voice call ${activeDoll.name}`}
-                title="Live Audio Call"
-                className="min-h-[38px] min-w-[36px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+                aria-label={`Voice call ${activeSoul.name}`}
+                title="Gemini Live Audio Call"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Phone className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => onOpenCall(true)}
-                aria-label={`Video call ${activeDoll.name}`}
-                title="Live 3D Video Call"
-                className="min-h-[38px] min-w-[36px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+                aria-label={`Video call ${activeSoul.name}`}
+                title="Gemini Live 3D Video Call"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Video className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (settings.displayPreset !== 'immersive') {
-                    onUpdateSettings({ displayPreset: 'immersive' });
-                    setArMode(true);
-                  } else {
-                    setArMode((a) => !a);
-                  }
-                }}
-                aria-label="Toggle AR mode"
-                title="AR Overlay Mode"
-                className={`min-h-[38px] px-2 flex items-center justify-center rounded-xl text-[11px] font-semibold ${
-                  arMode && isImmersive
-                    ? 'bg-[#D94A56] text-white'
-                    : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]'
-                }`}
-              >
-                AR
-              </button>
-              <button
-                type="button"
-                onClick={() => onResetThread(activeDoll.id)}
-                disabled={isStreaming}
-                aria-label={`Reset conversation with ${activeDoll.name}`}
-                title="Reset thread"
-                className="min-h-[38px] min-w-[36px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] disabled:opacity-40"
-              >
-                <RotateCcw className="w-4 h-4" />
               </button>
             </>
           )}
 
+          {/* Overflow Thread & Controls Menu (declutters secondary toggles cleanly) */}
+          <div ref={menuWrapRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Thread options and controls"
+              aria-expanded={menuOpen}
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {menuOpen && (
+              <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] shadow-2xl p-2 space-y-1 text-xs z-50">
+                {!activeGroup && activeSoul && (
+                  <>
+                    <div className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cycleDisplayPreset();
+                        }}
+                        className="flex-1 text-left flex items-center gap-2 font-medium"
+                      >
+                        <Layers className="w-3.5 h-3.5 text-[#D94A56]" />
+                        <span>
+                          Stage: <span className="capitalize">{settings.displayPreset}</span>
+                        </span>
+                      </button>
+                      <HelpTip
+                        title="Stage Presets"
+                        body="Balanced shows full sidebars; Focused hides sidebars with a Live2D badge; Immersive renders the full 3D room behind chat."
+                        align="right"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (settings.displayPreset !== 'immersive') {
+                          onUpdateSettings({ displayPreset: 'immersive' });
+                          setArMode(true);
+                        } else {
+                          setArMode((a) => !a);
+                        }
+                        setMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5"
+                    >
+                      <span className="flex items-center gap-2 font-medium">
+                        <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
+                        {arMode && isImmersive ? 'Disable AR Stage' : 'Enable AR Stage'}
+                      </span>
+                    </button>
+
+                    <div className="px-3 py-2 rounded-xl flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5">
+                      <label className="flex items-center gap-2 cursor-pointer flex-1 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={activeSoul.proactive.actOnItsOwn}
+                          onChange={(e) =>
+                            onUpdateSoulPatch(activeSoul.id, {
+                              proactive: {
+                                ...activeSoul.proactive,
+                                actOnItsOwn: e.target.checked,
+                                frequencyMinutes:
+                                  e.target.checked && activeSoul.proactive.frequencyMinutes === 0
+                                    ? 15
+                                    : activeSoul.proactive.frequencyMinutes,
+                              },
+                            })
+                          }
+                          className="accent-[#D94A56]"
+                        />
+                        <span>Act on its own</span>
+                      </label>
+                      <HelpTip
+                        title="Act On Its Own"
+                        body="Allows this Soul to initiate check-in texts, voice notes, or selfies on its schedule outside Quiet Hours."
+                        align="right"
+                      />
+                    </div>
+
+                    <div className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5">
+                      <button
+                        type="button"
+                        onClick={() => handleProactive('thought')}
+                        disabled={isStreaming}
+                        className="flex-1 text-left flex items-center gap-2 font-medium disabled:opacity-40"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
+                        <span>Peek Thought Bubble</span>
+                      </button>
+                      <HelpTip
+                        title="Thought Bubble"
+                        body="See what your Soul is quietly thinking right now without triggering a new message."
+                        align="right"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenSoulEditor(activeSoul);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                    >
+                      <Sliders className="w-3.5 h-3.5 text-[#D94A56]" />
+                      Fine-Tune {activeSoul.name}
+                    </button>
+
+                    <div className="my-1 h-px bg-[#E6E1DA] dark:bg-[#272730]" />
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setConfirmClearOpen(true);
+                  }}
+                  disabled={isStreaming}
+                  className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium text-red-500 hover:bg-red-500/10 disabled:opacity-40"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Clear Chat History
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={onToggleInspector}
-            aria-label="Open memory and context inspector"
-            title="Memory, Diary & Schedule"
-            className="lg:hidden min-h-[38px] min-w-[36px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]"
+            aria-label="Open Soul Inspector"
+            title="Mind Map, Memory & Context"
+            className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]"
           >
             <PanelRightOpen className="w-4 h-4" />
           </button>
@@ -1065,21 +1326,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       {/* Focused Live2D Corner Stage */}
-      {isFocused && (
+      {isFocused && activeSoul && (
         <div className="relative z-10 mx-auto mt-2 px-4 w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] py-2 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
             <Live2DSprite
-              name={activeDoll.name}
-              config={activeDoll.avatarConfig}
+              name={activeSoul.name}
+              config={activeSoul.avatarConfig}
               speakingLevel={playingMsgId ? 0.5 : 0}
               className="h-14 w-12 shrink-0"
             />
             <div className="min-w-0">
               <div className="text-xs font-semibold truncate">
-                {activeDoll.name} · {activeDoll.avatarConfig.expression}
+                {activeSoul.name} · {activeSoul.avatarConfig.expression}
               </div>
               <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
-                {activeDoll.mindMap.currentGoal}
+                {activeSoul.mindMap.activeGoals[0] || activeSoul.tagline}
               </div>
             </div>
           </div>
@@ -1095,23 +1356,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* Mobile Thought Bubble & Saved Branches Strip */}
-      {(thoughtBubble || dollBranches.length > 0) && (
+      {(thoughtBubble || soulBranches.length > 0) && (
         <div className="relative z-10 px-4 pt-2 max-w-2xl mx-auto w-full flex flex-col gap-1.5">
-          {thoughtBubble && (
+          {thoughtBubble && activeSoul && (
             <div className="md:hidden rounded-2xl border border-[#D94A56]/35 bg-white dark:bg-[#16161B] px-3.5 py-2 text-xs flex items-center justify-between gap-2">
               <span>
-                <strong className="text-[#D94A56]">{activeDoll.name}:</strong> {thoughtBubble}
+                <strong className="text-[#D94A56]">{activeSoul.name}:</strong> {thoughtBubble}
               </span>
-              <button type="button" onClick={() => setThoughtBubble(null)} aria-label="Dismiss thought">
+              <button
+                type="button"
+                onClick={() => setThoughtBubble(null)}
+                aria-label="Dismiss thought"
+              >
                 <X className="w-3.5 h-3.5 opacity-60" />
               </button>
             </div>
           )}
-          {dollBranches.length > 0 && (
+          {soulBranches.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
               <GitBranch className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
               <span className="text-[#9898A6] shrink-0">Branches:</span>
-              {dollBranches.map((b) => (
+              {soulBranches.map((b) => (
                 <button
                   key={b.id}
                   type="button"
@@ -1131,23 +1396,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {activeGroup && (
           <div className="mx-auto max-w-2xl rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] p-3 text-xs space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <span className="font-semibold">{activeGroup.title}:</span>{' '}
                 <span className="text-[#6B635B] dark:text-[#9898A6]">{activeGroup.scenario}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <select
-                  value={activeGroup.focusDollId || ''}
+                  value={activeGroup.focusSoulId || ''}
                   onChange={(e) =>
-                    onUpdateGroupRoom(activeGroup.id, { focusDollId: e.target.value || null })
+                    onUpdateGroupRoom(activeGroup.id, { focusSoulId: e.target.value || null })
                   }
                   aria-label="Group focus mode"
                   className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-2 py-1 text-[11px]"
                 >
                   <option value="">Focus: Balanced</option>
-                  {groupDolls.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      Focus: {d.name}
+                  {groupSouls.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Focus: {s.name}
                     </option>
                   ))}
                 </select>
@@ -1170,9 +1435,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         )}
 
+        {messages.length === 0 && (
+          <div className="max-w-md mx-auto py-10 text-center text-xs text-[#6B635B] dark:text-[#9898A6]">
+            {activeGroup
+              ? `No messages in ${activeGroup.title} yet. Say hi or @mention a Soul below.`
+              : `Start texting ${activeSoul?.name}. Every conversation builds memories and evolves their Mind Map.`}
+          </div>
+        )}
+
         {messages.map((msg, idx) => {
           const isUser = msg.role === 'user';
-          const speaker = (msg.speakerDollId && dollsById[msg.speakerDollId]) || activeDoll;
+          const speaker = (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
           const activeText = getActiveMessageText(msg);
           const isEditing = editingId === msg.id;
           const quotedMsg = msg.replyToId
@@ -1203,9 +1476,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   isUser ? 'justify-end' : 'justify-start'
                 }`}
               >
-                {!isUser && (
+                {!isUser && speaker && (
                   <div className="pt-0.5 shrink-0">
-                    <DollAvatar name={speaker.name} src={speaker.avatarUrl} size="sm" />
+                    <SoulAvatar name={speaker.name} src={speaker.avatarUrl} size="sm" />
                   </div>
                 )}
 
@@ -1223,7 +1496,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           : 'bg-white dark:bg-[#1C1C22] text-[#1A1715] dark:text-[#F2F2F5] border border-[#E6E1DA] dark:border-[#272730] rounded-bl-sm'
                     }`}
                   >
-                    {!isUser && activeGroup && (
+                    {!isUser && activeGroup && speaker && (
                       <div className="text-[11px] font-semibold text-[#D94A56] mb-0.5">
                         {speaker.name}
                       </div>
@@ -1243,11 +1516,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           alt="Chat attachment"
                           className="max-h-72 w-full rounded-xl object-cover"
                         />
-                        {!isUser && !activeGroup && (
+                        {!isUser && !activeGroup && activeSoul && (
                           <button
                             type="button"
                             onClick={() => {
-                              setWandPrompt(`Restyle look in ${activeDoll.avatarConfig.room}`);
+                              setWandPrompt(`Restyle look in ${activeSoul.avatarConfig.room}`);
                               setWandPromptOpen(true);
                             }}
                             title="Selfie Wand: Restyle or reshoot pose"
@@ -1296,7 +1569,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              if (editDraft.trim()) {
+                              if (editDraft.trim() && target) {
                                 onUpdateMessage(target, msg.id, (m) => ({
                                   ...m,
                                   variants: m.variants.map((v, idx2) =>
@@ -1316,7 +1589,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       renderWhatsAppText(activeText)
                     )}
 
-                    {/* Live URL Reading Cards (Cheerio Extracted) */}
                     {msg.urlPreviews && msg.urlPreviews.length > 0 && (
                       <div className="mt-2 space-y-1.5">
                         {msg.urlPreviews.map((preview, pIdx) => (
@@ -1344,7 +1616,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
                     )}
 
-                    {/* Grounding citations */}
                     {msg.sources && msg.sources.length > 0 && (
                       <div className="mt-2 pt-1.5 border-t border-black/10 dark:border-white/10 flex flex-wrap gap-1.5">
                         {msg.sources.map((src, sIdx) => (
@@ -1361,7 +1632,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
                     )}
 
-                    {/* Timestamp & Double Check */}
                     <div
                       className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-mono-tabular ${
                         isUser ? 'text-white/75' : 'text-[#6B635B] dark:text-[#9898A6]'
@@ -1376,7 +1646,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       {isUser && <CheckCheck className="w-3 h-3" />}
                     </div>
 
-                    {/* Emoji Reactions Pill Row */}
                     {msg.reactions && msg.reactions.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1">
                         {msg.reactions.map((emoji, rIdx) => (
@@ -1391,9 +1660,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     )}
                   </div>
 
-                  {/* Message Action Toolbar */}
-                  {!isEditing && (
-                    <div className="mt-1 flex flex-wrap items-center gap-0.5 px-1 text-xs text-[#6B635B] dark:text-[#9898A6]">
+                  {/* Message Action Toolbar (subtle, reveals on hover/touch) */}
+                  {!isEditing && target && (
+                    <div className="mt-1 flex flex-wrap items-center gap-0.5 px-1 text-xs text-[#6B635B] dark:text-[#9898A6] opacity-80 group-hover:opacity-100 transition-opacity">
                       {!isUser && msg.variants.length > 1 && (
                         <div className="flex items-center gap-0.5 mr-1">
                           <button
@@ -1451,7 +1720,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <Reply className="w-3.5 h-3.5" />
                       </button>
 
-                      {!isUser && (
+                      {!isUser && speaker && (
                         <>
                           <button
                             type="button"
@@ -1491,10 +1760,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
 
-                      {!activeGroup && (
+                      {!activeGroup && activeSoul && (
                         <button
                           type="button"
-                          onClick={() => onCreateBranch(activeDoll.id, msg.id)}
+                          onClick={() => onCreateBranch(activeSoul.id, msg.id)}
                           aria-label="Fork new branch from here"
                           title="Fork chat branch from here"
                           className="p-1.5 rounded-lg hover:bg-white/5"
@@ -1540,11 +1809,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
           );
         })}
 
-        {(isStreaming || isCapturingSelfie) && (streamingSpeaker || isCapturingSelfie) && (
+        {(isStreaming || isCapturingSelfie) && (streamingSpeaker || fallbackSoul) && (
           <div className="flex gap-2.5 max-w-2xl mx-auto justify-start">
-            <DollAvatar
-              name={(streamingSpeaker || activeDoll).name}
-              src={(streamingSpeaker || activeDoll).avatarUrl}
+            <SoulAvatar
+              name={(streamingSpeaker || fallbackSoul).name}
+              src={(streamingSpeaker || fallbackSoul).avatarUrl}
               size="sm"
             />
             <div className="rounded-2xl rounded-bl-sm px-4 py-2.5 bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#272730]">
@@ -1580,27 +1849,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div ref={scrollAnchorRef} />
       </div>
 
-      {/* Group Manual Speaker Cue */}
-      {activeGroup && groupDolls.length > 0 && (
+      {/* Group Manual Speaker Cue (compact when manual mode or cueing a specific Soul) */}
+      {activeGroup && groupSouls.length > 0 && activeGroup.turnMode === 'manual' && (
         <div className="relative z-10 shrink-0 px-3 sm:px-6 py-1.5 border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] flex items-center gap-2 overflow-x-auto">
           <span className="text-[11px] text-[#9898A6] shrink-0">Cue next:</span>
-          {groupDolls.map((doll) => (
+          {groupSouls.map((soul) => (
             <button
-              key={doll.id}
+              key={soul.id}
               type="button"
-              onClick={() => generateResponseForDoll(doll, messages, activeGroup.scenario)}
+              onClick={() => void generateResponseForSoul(soul, messages, activeGroup.scenario)}
               disabled={isStreaming}
               className="px-2.5 py-1 rounded-xl text-xs font-medium border border-[#272730] bg-[#1C1C22] text-[#F2F2F5] hover:border-[#D94A56] shrink-0 disabled:opacity-40"
             >
-              {doll.name}
+              {soul.name}
             </button>
           ))}
         </div>
       )}
 
-      {/* Smart Composer Dock */}
-      <div className="relative z-10 shrink-0 px-3 sm:px-6 py-2 border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] space-y-1.5">
-        {/* Slash Autocomplete Menu */}
+      {/* Sleek Decluttered Composer */}
+      <div className="relative z-10 shrink-0 px-3 sm:px-6 py-2.5 border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] space-y-2">
+        {/* Slash Command Autocomplete */}
         {slashSuggestions.length > 0 && (
           <div className="max-w-2xl mx-auto rounded-xl border border-[#272730] bg-[#0E0E11] p-1.5 space-y-0.5 text-xs shadow-lg">
             {slashSuggestions.map((item) => (
@@ -1629,169 +1898,183 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         )}
 
-        {/* Composer Control Bar: Act on Its Own + Thought Bubbles + OOC + Custom Shortcuts */}
-        <div className="max-w-2xl mx-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {!activeGroup && (
-            <label
-              title="Allow Doll to send unprompted check-ins, voice notes, or selfies outside quiet hours"
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                activeDoll.proactive.actOnItsOwn
-                  ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#D94A56]'
-                  : 'border-[#E6E1DA] dark:border-[#272730] text-[#6B635B] dark:text-[#9898A6]'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={activeDoll.proactive.actOnItsOwn}
-                onChange={(e) =>
-                  onUpdateDollPatch(activeDoll.id, {
-                    proactive: {
-                      ...activeDoll.proactive,
-                      actOnItsOwn: e.target.checked,
-                      frequencyMinutes:
-                        e.target.checked && activeDoll.proactive.frequencyMinutes === 0
-                          ? 15
-                          : activeDoll.proactive.frequencyMinutes,
-                    },
-                  })
+        {/* @Mention Autocomplete inside Group Chats */}
+        {mentionSuggestions.length > 0 && (
+          <div className="max-w-2xl mx-auto rounded-xl border border-[#272730] bg-[#0E0E11] p-1.5 flex flex-wrap gap-1.5 text-xs shadow-lg">
+            {mentionSuggestions.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() =>
+                  setDraft((prev) => prev.replace(/@([^\s]*)$/, `@${s.name} `))
                 }
-                className="sr-only"
-              />
-              <span>{activeDoll.proactive.actOnItsOwn ? 'Act on its own ON' : 'Act on its own'}</span>
-            </label>
-          )}
+                className="px-2.5 py-1 rounded-lg bg-[#1C1C22] hover:border-[#D94A56] border border-[#272730] flex items-center gap-1.5 text-[#F2F2F5]"
+              >
+                <SoulAvatar name={s.name} src={s.avatarUrl} size="xs" />
+                <span>@{s.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
-          {!activeGroup && (
-            <button
-              type="button"
-              onClick={() => handleProactive('thought')}
-              disabled={isStreaming}
-              className="px-2.5 py-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] text-[11px] font-medium text-[#6B635B] dark:text-[#9898A6] hover:border-[#D94A56] flex items-center gap-1 shrink-0"
-            >
-              <Sparkles className="w-3 h-3 text-[#D94A56]" />
-              Thought Bubble
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setOocMode((m) => !m)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors ${
-              oocMode
-                ? 'bg-amber-600 text-white'
-                : 'border border-[#E6E1DA] dark:border-[#272730] text-[#6B635B] dark:text-[#9898A6]'
-            }`}
-          >
-            {oocMode ? 'OOC ON' : '/ooc'}
-          </button>
-
-          {shortcuts.map((sc) => (
-            <button
-              key={sc.id}
-              type="button"
-              onClick={() => setDraft(sc.prompt)}
-              className="px-2.5 py-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[11px] font-medium whitespace-nowrap shrink-0 hover:border-[#D94A56]"
-            >
-              {sc.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Reply / Image preview bar */}
-        {(replyTo || pendingImageUrl) && (
+        {/* Active mode indicators (only rendered when active) */}
+        {(oocMode || replyTo || pendingImageUrl) && (
           <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 rounded-xl border border-[#272730] bg-[#0E0E11] px-3 py-1.5 text-xs">
-            {replyTo && (
-              <span className="truncate text-[#9898A6]">
-                Replying to: {getActiveMessageText(replyTo)}
-              </span>
-            )}
-            {pendingImageUrl && (
-              <div className="flex items-center gap-2">
-                <img src={pendingImageUrl} alt="Upload preview" className="h-9 w-9 rounded-lg object-cover" />
-                <span>Photo ready (Image Vision)</span>
-              </div>
-            )}
+            <div className="flex items-center gap-2 min-w-0">
+              {oocMode && (
+                <span className="px-2 py-0.5 rounded bg-amber-600 text-white font-semibold shrink-0">
+                  OOC Direction
+                </span>
+              )}
+              {replyTo && (
+                <span className="truncate text-[#9898A6]">
+                  Replying to: {getActiveMessageText(replyTo)}
+                </span>
+              )}
+              {pendingImageUrl && (
+                <div className="flex items-center gap-2">
+                  <img
+                    src={pendingImageUrl}
+                    alt="Upload preview"
+                    className="h-8 w-8 rounded-lg object-cover"
+                  />
+                  <span>Photo ready (Vision)</span>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
+                setOocMode(false);
                 setReplyTo(null);
                 setPendingImageUrl(null);
               }}
-              aria-label="Clear attachment"
+              aria-label="Clear mode or attachment"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4 text-[#9898A6]" />
             </button>
           </div>
         )}
 
-        {/* Selfie / Media Attachment Tray */}
-        {attachOpen && !activeGroup && (
-          <div className="max-w-2xl mx-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 rounded-2xl border border-[#272730] bg-[#0E0E11] p-2.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setCoupleCapturePending(false);
-                photoInputRef.current?.click();
-              }}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-            >
-              <ImagePlus className="w-4 h-4 text-[#D94A56]" />
-              <span>Send Photo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelfieAction('selfie')}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-            >
-              <Camera className="w-4 h-4 text-[#D94A56]" />
-              <span>AI Selfie</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelfieAction('autoselfie')}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-            >
-              <Sparkles className="w-4 h-4 text-[#D94A56]" />
-              <span>Autoselfie</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAttachOpen(false);
-                setWandPromptOpen(true);
-              }}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-            >
-              <Wand2 className="w-4 h-4 text-[#D94A56]" />
-              <span>Selfie Wand</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCoupleCapturePending(true);
-                coupleInputRef.current?.click();
-              }}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-            >
-              <MessageSquarePlus className="w-4 h-4 text-[#D94A56]" />
-              <span>Couple Selfie</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelfieAction('video')}
-              className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-            >
-              <Film className="w-4 h-4 text-[#D94A56]" />
-              <span>Video Selfie</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleRequestVoiceNote}
-              className="col-span-full flex items-center justify-center gap-2 p-2 rounded-xl bg-[#D94A56]/15 text-[#D94A56] font-semibold"
-            >
-              <Volume2 className="w-4 h-4" />
-              <span>Request Emotive Voice Note</span>
-            </button>
+        {/* Consolidated "+" Quick Actions & Media Tray */}
+        {attachOpen && (
+          <div className="max-w-2xl mx-auto rounded-2xl border border-[#272730] bg-[#0E0E11] p-3 space-y-2.5 text-xs shadow-xl">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCoupleCapturePending(false);
+                  photoInputRef.current?.click();
+                }}
+                className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+              >
+                <ImagePlus className="w-4 h-4 text-[#D94A56]" />
+                <span>Send Photo</span>
+              </button>
+
+              {!activeGroup && activeSoul && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSelfieAction('selfie')}
+                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+                  >
+                    <Camera className="w-4 h-4 text-[#D94A56]" />
+                    <span>AI Selfie</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSelfieAction('autoselfie')}
+                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#D94A56]" />
+                    <span>Autoselfie</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      setWandPromptOpen(true);
+                    }}
+                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+                  >
+                    <Wand2 className="w-4 h-4 text-[#D94A56]" />
+                    <span>Selfie Wand</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCoupleCapturePending(true);
+                      coupleInputRef.current?.click();
+                    }}
+                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+                  >
+                    <MessageSquarePlus className="w-4 h-4 text-[#D94A56]" />
+                    <span>Couple Selfie</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSelfieAction('video')}
+                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+                  >
+                    <Film className="w-4 h-4 text-[#D94A56]" />
+                    <span>Video Selfie</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-[#272730] flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setOocMode((m) => !m);
+                  setAttachOpen(false);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg font-medium border ${
+                  oocMode
+                    ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                    : 'border-[#272730] bg-[#16161B] text-[#D6D6DF]'
+                }`}
+              >
+                OOC Scene Cue
+              </button>
+
+              {!activeGroup && activeSoul && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestVoiceNote()}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#D94A56] font-semibold flex items-center gap-1.5"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    Voice Note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleProactive('thought')}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#D6D6DF] flex items-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
+                    Thought Bubble
+                  </button>
+                </>
+              )}
+
+              {shortcuts.map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => {
+                    setDraft(sc.prompt);
+                    setAttachOpen(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#D6D6DF] hover:border-[#D94A56]"
+                >
+                  {sc.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -1806,7 +2089,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             />
             <button
               type="button"
-              onClick={() => handleSelfieAction('wand', wandPrompt)}
+              onClick={() => void handleSelfieAction('wand', wandPrompt)}
               className="px-3.5 rounded-xl bg-[#D94A56] text-white text-xs font-semibold"
             >
               Snap
@@ -1836,22 +2119,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
           className="hidden"
         />
 
-        {/* Main Input Row */}
+        {/* Minimal WhatsApp/iMessage Composer Row */}
         <div className="max-w-2xl mx-auto flex items-end gap-2">
-          {!activeGroup && (
-            <button
-              type="button"
-              onClick={() => setAttachOpen((o) => !o)}
-              aria-label="Open photo and selfie actions"
-              className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[#6B635B] dark:text-[#9898A6] flex items-center justify-center hover:text-[#D94A56]"
-            >
-              <Plus className={`w-5 h-5 transition-transform ${attachOpen ? 'rotate-45' : ''}`} />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setAttachOpen((o) => !o)}
+            aria-label="Open media, selfies, and quick actions"
+            className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[#6B635B] dark:text-[#9898A6] flex items-center justify-center hover:text-[#D94A56]"
+          >
+            <Plus className={`w-5 h-5 transition-transform ${attachOpen ? 'rotate-45' : ''}`} />
+          </button>
 
           <button
             type="button"
-            onClick={toggleVoiceRecording}
+            onClick={() => void toggleVoiceRecording()}
             disabled={isTranscribing || isStreaming}
             aria-label={isRecording ? 'Stop recording voice note' : 'Record voice note'}
             className={`min-h-[44px] min-w-[44px] shrink-0 rounded-2xl flex items-center justify-center border transition-colors ${
@@ -1874,7 +2155,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  handleSend();
+                  void handleSend();
                 }
               }}
               rows={1}
@@ -1884,8 +2165,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   : isTranscribing
                     ? 'Transcribing voice note…'
                     : activeGroup
-                      ? `Text ${activeGroup.title}…`
-                      : `Text ${activeDoll.name}… (/help)`
+                      ? `Text ${activeGroup.title}… (@ /)`
+                      : `Text ${activeSoul?.name || 'Soul'}… (/ cmd)`
               }
               aria-label="Message input"
               className="w-full min-h-[44px] max-h-32 resize-none rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3.5 py-2.5 text-sm sm:text-[15px] leading-[22px] placeholder:truncate focus:outline-none focus:ring-2 focus:ring-[#D94A56]"
@@ -1904,7 +2185,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ) : (
             <button
               type="button"
-              onClick={handleSend}
+              onClick={() => void handleSend()}
               disabled={!draft.trim() && !pendingImageUrl}
               aria-label="Send message"
               className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl bg-[#C85A44] dark:bg-[#D94A56] text-white flex items-center justify-center disabled:opacity-40"
@@ -1914,6 +2195,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Confirm Clear Chat History */}
+      <ConfirmModal
+        open={confirmClearOpen}
+        title={activeGroup ? `Clear ${activeGroup.title}?` : `Clear chat with ${activeSoul?.name}?`}
+        description="This removes visible messages in this thread. Long-term memories and the Mind Map remain intact unless cleared separately."
+        confirmLabel="Clear Chat"
+        tone="warning"
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          if (activeGroup) {
+            onClearGroupMessages(activeGroup.id);
+          } else if (activeSoul) {
+            onResetThread(activeSoul.id);
+          }
+        }}
+      />
     </div>
   );
 };

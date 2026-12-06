@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Globe, Heart, Plus, Search, Share2, Sparkles, Upload, X } from 'lucide-react';
-import type { Doll } from '../types/doll';
+import type { Soul } from '../types/soul';
 import {
-  fetchCommunityDolls,
-  publishDollToCommunity,
+  fetchCommunitySouls,
+  publishSoulToCommunity,
   type CommunityFeedItem,
 } from '../services/geminiClient';
 import { importCharacterCardFile, type parseImportedCard } from '../utils/cardFormat';
-import { DollAvatar } from './DollAvatar';
+import { SoulAvatar } from './SoulAvatar';
 
 interface CommunityHubModalProps {
   open: boolean;
-  userDolls: Doll[];
+  userSouls: Soul[];
   authorName: string;
-  onImportDoll: (doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onImportSoul: (soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>) => void;
   onImportFullCard?: (payload: ReturnType<typeof parseImportedCard>) => void;
   onClose: () => void;
 }
@@ -22,9 +22,9 @@ const CATEGORIES = ['All', 'Creative', 'Lifestyle', 'Productivity', 'Learning', 
 
 export function CommunityHubModal({
   open,
-  userDolls,
+  userSouls,
   authorName,
-  onImportDoll,
+  onImportSoul,
   onImportFullCard,
   onClose,
 }: CommunityHubModalProps) {
@@ -32,16 +32,22 @@ export function CommunityHubModal({
   const [category, setCategory] = useState('All');
   const [items, setItems] = useState<CommunityFeedItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [shareDollId, setShareDollId] = useState(userDolls[0]?.id || '');
+  const [shareSoulId, setShareSoulId] = useState(userSouls[0]?.id || '');
   const [publishing, setPublishing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const cardInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (userSouls.length > 0 && !userSouls.some((s) => s.id === shareSoulId)) {
+      setShareSoulId(userSouls[0].id);
+    }
+  }, [userSouls, shareSoulId]);
+
+  useEffect(() => {
     if (!open) return;
     let active = true;
     setLoading(true);
-    fetchCommunityDolls(query, category)
+    fetchCommunitySouls(query, category)
       .then((res) => {
         if (active) setItems(res);
       })
@@ -56,13 +62,13 @@ export function CommunityHubModal({
   if (!open) return null;
 
   const handlePublish = async () => {
-    const target = userDolls.find((d) => d.id === shareDollId);
+    const target = userSouls.find((s) => s.id === shareSoulId);
     if (!target) return;
     setPublishing(true);
     setNotice(null);
     try {
       const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = target;
-      const published = await publishDollToCommunity(
+      const published = await publishSoulToCommunity(
         `@${authorName.toLowerCase().replace(/\s+/g, '_')}`,
         rest
       );
@@ -84,7 +90,7 @@ export function CommunityHubModal({
       if (onImportFullCard) {
         onImportFullCard(parsed);
       } else {
-        onImportDoll(parsed.doll);
+        onImportSoul(parsed.soul);
       }
       onClose();
     } catch (err) {
@@ -109,7 +115,7 @@ export function CommunityHubModal({
               Community Feed & V2 Card Importer
             </h2>
             <p className="text-xs text-[#6B635B] dark:text-[#9898A6]">
-              Discover featured Dolls, publish creations, or import V2 JSON / PNG cards
+              Discover community Souls, publish yours, or import .soul.json / V2 PNG cards
             </p>
           </div>
           <button
@@ -131,7 +137,7 @@ export function CommunityHubModal({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search featured Dolls by name, interest, or vibe..."
+                placeholder="Search published Souls by name, interest, or vibe..."
                 className="w-full min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] pl-9 pr-3 text-xs"
               />
             </div>
@@ -152,27 +158,31 @@ export function CommunityHubModal({
                 onChange={handleCardImport}
                 className="hidden"
               />
-              <select
-                value={shareDollId}
-                onChange={(e) => setShareDollId(e.target.value)}
-                aria-label="Select Doll to share"
-                className="min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] px-2.5 text-xs"
-              >
-                {userDolls.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handlePublish}
-                disabled={publishing || !shareDollId}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[#D94A56] text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                {publishing ? 'Sharing...' : 'Publish'}
-              </button>
+              {userSouls.length > 0 && (
+                <>
+                  <select
+                    value={shareSoulId}
+                    onChange={(e) => setShareSoulId(e.target.value)}
+                    aria-label="Select Soul to share"
+                    className="min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] px-2.5 text-xs"
+                  >
+                    {userSouls.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handlePublish}
+                    disabled={publishing || !shareSoulId}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#D94A56] text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {publishing ? 'Sharing...' : 'Publish'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -200,11 +210,12 @@ export function CommunityHubModal({
         <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {loading ? (
             <div className="col-span-full py-10 text-center text-xs text-[#9898A6]">
-              Loading community Dolls...
+              Loading community Souls...
             </div>
           ) : items.length === 0 ? (
-            <div className="col-span-full py-10 text-center text-xs text-[#9898A6]">
-              No matching Dolls found. Try another search or import a PNG/JSON card.
+            <div className="col-span-full py-12 text-center text-xs text-[#9898A6] space-y-2">
+              <p className="font-medium text-[#D6D6DF]">No published Souls in this feed yet.</p>
+              <p>Publish one of your own Souls above or import any .soul.json / V2 PNG card.</p>
             </div>
           ) : (
             items.map((item) => (
@@ -213,11 +224,11 @@ export function CommunityHubModal({
                 className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start gap-3">
-                  <DollAvatar name={item.doll.name} src={item.doll.avatarUrl} size="md" />
+                  <SoulAvatar name={item.soul.name} src={item.soul.avatarUrl} size="md" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-display text-base font-semibold truncate">
-                        {item.doll.name}
+                        {item.soul.name}
                       </h3>
                       {item.featured && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#D94A56] shrink-0">
@@ -227,10 +238,10 @@ export function CommunityHubModal({
                       )}
                     </div>
                     <p className="text-xs text-[#6B635B] dark:text-[#9898A6] truncate">
-                      {item.doll.tagline} · {item.author}
+                      {item.soul.tagline} · {item.author}
                     </p>
                     <p className="mt-2 text-xs text-[#4A433D] dark:text-[#C5C5D2] line-clamp-2 leading-relaxed">
-                      {item.doll.backstory}
+                      {item.soul.backstory}
                     </p>
                   </div>
                 </div>
@@ -246,7 +257,7 @@ export function CommunityHubModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onImportDoll(item.doll);
+                      onImportSoul(item.soul);
                       onClose();
                     }}
                     className="min-h-[36px] px-3.5 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center gap-1"

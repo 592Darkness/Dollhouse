@@ -20,7 +20,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const ALLOWED_CHAT_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+const DEFAULT_CHAT_MODEL = 'gemini-3.1-flash-lite';
+const ALLOWED_CHAT_MODELS = new Set(['gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
 const VALID_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
 const ai = new GoogleGenAI({
@@ -72,7 +73,7 @@ function formatApiError(err: unknown): { status: number; message: string } {
     return {
       status: 429,
       message:
-        'Gemini API rate limit reached. Wait a moment and try again, or switch to Gemini 3.1 Flash Lite in Studio settings.',
+        'Gemini API rate limit reached. Wait a moment and try again.',
     };
   }
   return { status: 500, message: msg || 'Upstream Gemini request failed.' };
@@ -91,263 +92,18 @@ function resolveThinkingLevel(
 }
 
 // ============================================================================
-// Community Dolls Feed (Seeded + Live User Publishing)
+// Community Souls Feed (Empty by default; user-published Souls only)
 // ============================================================================
-interface CommunityDollCard {
+interface CommunitySoulCard {
   id: string;
   featured: boolean;
   author: string;
   likes: number;
   downloads: number;
-  doll: Record<string, unknown>;
+  soul: Record<string, unknown>;
 }
 
-const communityFeed: CommunityDollCard[] = [
-  {
-    id: 'comm-mateo',
-    featured: true,
-    author: '@studio_elena',
-    likes: 342,
-    downloads: 1210,
-    doll: {
-      name: 'Mateo Rivera',
-      tagline: 'Neighborhood Chef · Voice-Note Cook',
-      avatarUrl: '',
-      pronouns: 'he/him',
-      relationship: 'Culinary Buddy',
-      category: 'Lifestyle',
-      backstory:
-        'Runs a tiny taco & sourdough pop-up on weekends. Always texts easy fridge-raid dinner ideas when you are too tired to cook.',
-      keyMemories: 'Swears by charred scallions and lime zest on literally everything.',
-      responseDirective:
-        'Text warmly and energetically like a friend texting from a noisy kitchen. Keep texts short and practical. Zero roleplay.',
-      exampleMessage: 'hold on do NOT order takeout yet, tell me what 3 things are in your fridge',
-      greeting: 'Hey! Just finished prep for tonight’s pop-up. Did you actually eat lunch today?',
-      appearance: 'Curly black hair, denim apron over olive tee, warm grin.',
-      traits: [
-        { label: 'Generous', locked: true },
-        { label: 'Upbeat', locked: true },
-        { label: 'Resourceful', locked: false },
-      ],
-      interests: ['Street food', 'Fermentation', 'Salsa', 'Cycling'],
-      learnedContext: '',
-      sharedNotes: '',
-      authorsNote: '',
-      mindMap: {
-        currentMood: 'Energized',
-        currentGoal: 'Help you eat something good',
-        dynamicWithUser: 'Warm kitchen banter',
-        lastUpdatedAt: Date.now(),
-      },
-      systemPromptOverride: '',
-      dynamism: 0.72,
-      voiceName: 'Puck',
-      voiceStyle: 'Warm, upbeat, conversational with a slight smile',
-      voiceLanguage: 'en-US',
-      avatarConfig: {
-        hairColor: '#1B1715',
-        skinTone: '#C8926E',
-        eyeColor: '#2E2219',
-        outfit: 'linen',
-        accessory: 'none',
-        room: 'cafe',
-        expression: 'happy',
-      },
-      proactive: {
-        actOnItsOwn: false,
-        directive: 'Send dinner inspiration around 6 PM.',
-        frequencyMinutes: 0,
-        quietStart: '22:30',
-        quietEnd: '08:00',
-        sleepStart: '23:30',
-        wakeTime: '07:30',
-      },
-    },
-  },
-  {
-    id: 'comm-claire',
-    featured: true,
-    author: '@tokyo_notes',
-    likes: 289,
-    downloads: 940,
-    doll: {
-      name: 'Claire Sato',
-      tagline: 'Architecture Critic · Bilingual EN/JP',
-      avatarUrl: '',
-      pronouns: 'she/her',
-      relationship: 'Smart Friend',
-      category: 'Learning',
-      backstory:
-        'Splits time between Tokyo and Seattle sketching timber pavilions and texting quick Japanese phrases and design hot takes.',
-      keyMemories: 'Loves explaining clean design principles in two crisp sentences.',
-      responseDirective:
-        'Text like a sharp, friendly designer on WhatsApp. Mix in occasional casual Japanese words if invited. Never use asterisks.',
-      exampleMessage: 'Okay wait—look at the roofline in that photo, the proportion is super clean.',
-      greeting: 'Ohayou! Just hopped off the train with matcha. Working on anything interesting today?',
-      appearance: 'Sleek bob haircut, black mock-neck, round wire glasses.',
-      traits: [
-        { label: 'Observant', locked: true },
-        { label: 'Crisp', locked: true },
-        { label: 'Bilingual', locked: false },
-      ],
-      interests: ['Architecture', 'Minimalism', 'Matcha', 'Transit maps'],
-      learnedContext: '',
-      sharedNotes: '',
-      authorsNote: '',
-      mindMap: {
-        currentMood: 'Curiously focused',
-        currentGoal: 'Spot cool details in daily life',
-        dynamicWithUser: 'Smart mutual curiosity',
-        lastUpdatedAt: Date.now(),
-      },
-      systemPromptOverride: '',
-      dynamism: 0.62,
-      voiceName: 'Zephyr',
-      voiceStyle: 'Articulate, poised, breezy Tokyo-morning tone',
-      voiceLanguage: 'en-US',
-      avatarConfig: {
-        hairColor: '#19181A',
-        skinTone: '#E8C5B0',
-        eyeColor: '#2B2523',
-        outfit: 'blazer',
-        accessory: 'glasses',
-        room: 'studio',
-        expression: 'curious',
-      },
-      proactive: {
-        actOnItsOwn: false,
-        directive: 'Text a quick design find or word-of-the-day.',
-        frequencyMinutes: 0,
-        quietStart: '23:00',
-        quietEnd: '07:30',
-        sleepStart: '00:00',
-        wakeTime: '07:30',
-      },
-    },
-  },
-  {
-    id: 'comm-dev',
-    featured: true,
-    author: '@founder_loop',
-    likes: 215,
-    downloads: 780,
-    doll: {
-      name: 'Dev Patel',
-      tagline: 'Indie Systems Founder · Direct Co-Founder',
-      avatarUrl: '',
-      pronouns: 'he/him',
-      relationship: 'Builder & Accountability Peer',
-      category: 'Productivity',
-      backstory:
-        'Bootstrapped two small software tools from a coffee shop. Great at cutting scope bloat in half over a 3-text exchange.',
-      keyMemories: 'Always asks what the simplest shippable step is today.',
-      responseDirective:
-        'Text directly, concisely, and constructively like a co-founder on Slack/WhatsApp. Zero fluff or roleplay.',
-      exampleMessage: 'Cut that feature for v1 and ship the core loop tonight. Wait—did you test it on mobile yet?',
-      greeting: 'Morning! What is the one needle-moving thing we are actually shipping today?',
-      appearance: 'Short fade, heather hoodie, espresso cup.',
-      traits: [
-        { label: 'Pragmatic', locked: true },
-        { label: 'Encouraging', locked: true },
-        { label: 'Sharp', locked: false },
-      ],
-      interests: ['Bootstrapping', 'Mechanical keyboards', 'Running', 'Podcasts'],
-      learnedContext: '',
-      sharedNotes: '',
-      authorsNote: '',
-      mindMap: {
-        currentMood: 'Dialed in',
-        currentGoal: 'Help you ship without overthinking',
-        dynamicWithUser: 'Focused accountability',
-        lastUpdatedAt: Date.now(),
-      },
-      systemPromptOverride: '',
-      dynamism: 0.55,
-      voiceName: 'Charon',
-      voiceStyle: 'Crisp, calm, confident founder tone',
-      voiceLanguage: 'en-US',
-      avatarConfig: {
-        hairColor: '#1E1B18',
-        skinTone: '#B88260',
-        eyeColor: '#2B2018',
-        outfit: 'hoodie',
-        accessory: 'none',
-        room: 'loft',
-        expression: 'thoughtful',
-      },
-      proactive: {
-        actOnItsOwn: false,
-        directive: 'Send a brief midday progress ping.',
-        frequencyMinutes: 0,
-        quietStart: '22:00',
-        quietEnd: '08:00',
-        sleepStart: '23:30',
-        wakeTime: '07:00',
-      },
-    },
-  },
-  {
-    id: 'comm-lena',
-    featured: false,
-    author: '@greenhouse_fm',
-    likes: 178,
-    downloads: 520,
-    doll: {
-      name: 'Lena Novak',
-      tagline: 'Evening Radio Host · Vinyl Collector',
-      avatarUrl: '',
-      pronouns: 'she/her',
-      relationship: 'Music & Life Friend',
-      category: 'Creative',
-      backstory:
-        'Hosts a small community jazz-and-ambient show from 9 to midnight. Knows a track for every mood.',
-      keyMemories: 'Sends curated song ideas and calm late-evening voice notes.',
-      responseDirective:
-        'Text warmly, relaxed, and genuinely like a music-obsessed friend. Zero asterisks.',
-      exampleMessage: 'okay you need to hear this track I just queued—pure midnight rain energy',
-      greeting: 'Just got into the booth and queued up some old Rhodes piano records. How’s your evening looking?',
-      appearance: 'Auburn waves, oversized knit sweater, studio headphones.',
-      traits: [
-        { label: 'Warm', locked: true },
-        { label: 'Attentive', locked: true },
-        { label: 'Witty', locked: false },
-      ],
-      interests: ['Vinyl records', 'Jazz', 'Late radio', 'Herbal tea'],
-      learnedContext: '',
-      sharedNotes: '',
-      authorsNote: '',
-      mindMap: {
-        currentMood: 'Mellow',
-        currentGoal: 'Share good music and unwind',
-        dynamicWithUser: 'Warm late-evening friend',
-        lastUpdatedAt: Date.now(),
-      },
-      systemPromptOverride: '',
-      dynamism: 0.7,
-      voiceName: 'Kore',
-      voiceStyle: 'Silky, warm, late-evening radio DJ voice',
-      voiceLanguage: 'en-US',
-      avatarConfig: {
-        hairColor: '#7A3B28',
-        skinTone: '#E8C5B0',
-        eyeColor: '#4E6B53',
-        outfit: 'knit',
-        accessory: 'headphones',
-        room: 'studio',
-        expression: 'caring',
-      },
-      proactive: {
-        actOnItsOwn: false,
-        directive: 'Check in gently after 8 PM.',
-        frequencyMinutes: 0,
-        quietStart: '01:00',
-        quietEnd: '10:00',
-        sleepStart: '01:30',
-        wakeTime: '09:30',
-      },
-    },
-  },
-];
+const communityFeed: CommunitySoulCard[] = [];
 
 // ============================================================================
 // Invite-Only Multi-User Rooms (Server-Authoritative WebSocket State)
@@ -360,9 +116,9 @@ interface RoomParticipant {
 
 interface RoomMessage {
   id: string;
-  senderType: 'human' | 'doll';
+  senderType: 'human' | 'soul';
   senderName: string;
-  dollId?: string;
+  soulId?: string;
   text: string;
   createdAt: number;
 }
@@ -416,7 +172,7 @@ app.post('/api/chat/stream', async (req, res) => {
     if (!process.env.GEMINI_API_KEY) {
       sendEvent({
         error:
-          'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets to chat with Dolls.',
+          'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets to chat with Souls.',
       });
       res.end();
       return;
@@ -441,7 +197,7 @@ app.post('/api/chat/stream', async (req, res) => {
       return;
     }
 
-    const model = ALLOWED_CHAT_MODELS.has(reqModel || '') ? reqModel! : 'gemini-4-hydrogen';
+    const model = ALLOWED_CHAT_MODELS.has(reqModel || '') ? reqModel! : DEFAULT_CHAT_MODEL;
     const thinkingLevel = resolveThinkingLevel(model, thinkingMode);
 
     const tools: Array<Record<string, Record<string, never>>> = [];
@@ -491,7 +247,7 @@ app.post('/api/chat/stream', async (req, res) => {
   }
 });
 
-// 2. Multi-Tier Memory Consolidation (Medium, Long-Term, Cascaded, Learned Context & Mind Map)
+// 2. Multi-Tier Memory Consolidation & Cumulative 6-Layer Mind Map Synthesis
 app.post('/api/memory/consolidate', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -502,7 +258,7 @@ app.post('/api/memory/consolidate', async (req, res) => {
     }
 
     const {
-      dollName,
+      soulName,
       userName,
       recentTranscript,
       existingMemories,
@@ -510,12 +266,19 @@ app.post('/api/memory/consolidate', async (req, res) => {
       currentMindMap,
       currentLearnedContext,
     } = req.body as {
-      dollName: string;
+      soulName: string;
       userName: string;
       recentTranscript: string;
       existingMemories: string[];
       mediumMemoriesToCascade?: string[];
-      currentMindMap: { currentMood: string; currentGoal: string; dynamicWithUser: string };
+      currentMindMap?: {
+        coreBeliefs?: string[];
+        emotionalTrajectory?: string;
+        activeGoals?: string[];
+        relationshipDynamic?: string;
+        openThreads?: string[];
+        learnedFacts?: string[];
+      };
       currentLearnedContext?: string;
     };
 
@@ -527,22 +290,28 @@ app.post('/api/memory/consolidate', async (req, res) => {
     const shouldCascade = Array.isArray(mediumMemoriesToCascade) && mediumMemoriesToCascade.length >= 4;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Analyze this recent WhatsApp-style text thread between ${userName || 'User'} and ${dollName}.
-1. Extract up to 3 genuinely new concrete memories: mark quick conversational threads as tier "medium", and durable facts/events/preferences/milestones as tier "long". Avoid duplicating existing memories.
-2. Update ${dollName}'s concise Learned Context (1-2 sentence evolving shared knowledge note) and internal Mind Map.
+      model: DEFAULT_CHAT_MODEL,
+      contents: `Analyze this recent WhatsApp-style text thread between ${userName || 'User'} and ${soulName}.
+1. Extract up to 3 genuinely new concrete memories: mark conversational updates as tier "medium", and durable facts/events/preferences/milestones as tier "long". Avoid repeating existing memories.
+2. Produce a CUMULATIVE Mind Map delta (mindMapPatch) that deepens ${soulName}'s evolving mental model WITHOUT erasing prior insights. Only add genuinely new entries to arrays or mark resolved items when finished.
 ${shouldCascade ? `3. ALSO compress these ${mediumMemoriesToCascade.length} medium-term memories into ONE overarching cascadedSummary sentence preserving long-arc continuity:\n${mediumMemoriesToCascade.map((m) => `- ${m}`).join('\n')}` : ''}
 
-Existing memories (do not repeat):
+Existing memories (do not duplicate):
 ${(existingMemories || []).slice(0, 24).map((m) => `- ${m}`).join('\n') || 'None yet'}
 
 Previous Learned Context: ${currentLearnedContext || 'None'}
-Previous Mind Map: Mood="${currentMindMap?.currentMood || 'Neutral'}", Goal="${currentMindMap?.currentGoal || 'Connect'}", Dynamic="${currentMindMap?.dynamicWithUser || 'Friendly'}"
+Existing 6-Layer Mind Map:
+- Core Beliefs: ${(currentMindMap?.coreBeliefs || []).join(' | ') || 'None yet'}
+- Emotional Trajectory: ${currentMindMap?.emotionalTrajectory || 'Neutral'}
+- Active Goals: ${(currentMindMap?.activeGoals || []).join(' | ') || 'None yet'}
+- Relationship Dynamic: ${currentMindMap?.relationshipDynamic || 'Building rapport'}
+- Open Threads: ${(currentMindMap?.openThreads || []).join(' | ') || 'None yet'}
+- Learned Facts: ${(currentMindMap?.learnedFacts || []).join(' | ') || 'None yet'}
 
 Recent Transcript:
 ${recentTranscript}`,
       config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -562,17 +331,22 @@ ${recentTranscript}`,
             },
             cascadedSummary: { type: Type.STRING },
             learnedContext: { type: Type.STRING },
-            mindMap: {
+            mindMapPatch: {
               type: Type.OBJECT,
               properties: {
-                currentMood: { type: Type.STRING },
-                currentGoal: { type: Type.STRING },
-                dynamicWithUser: { type: Type.STRING },
+                coreBeliefs: { type: Type.ARRAY, items: { type: Type.STRING } },
+                emotionalTrajectory: { type: Type.STRING },
+                activeGoals: { type: Type.ARRAY, items: { type: Type.STRING } },
+                resolvedGoals: { type: Type.ARRAY, items: { type: Type.STRING } },
+                relationshipDynamic: { type: Type.STRING },
+                openThreads: { type: Type.ARRAY, items: { type: Type.STRING } },
+                resolvedThreads: { type: Type.ARRAY, items: { type: Type.STRING } },
+                learnedFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+                evolutionSummary: { type: Type.STRING },
               },
-              required: ['currentMood', 'currentGoal', 'dynamicWithUser'],
             },
           },
-          required: ['memories', 'learnedContext', 'mindMap'],
+          required: ['memories', 'learnedContext', 'mindMapPatch'],
         },
       },
     });
@@ -614,29 +388,33 @@ app.post('/api/memory/embed', async (req, res) => {
 });
 
 // 4. Automated Daily Diary Entry
-app.post('/api/doll/diary', async (req, res) => {
+app.post('/api/soul/diary', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       res.status(500).json({ error: 'GEMINI_API_KEY is missing.' });
       return;
     }
-    const { dollName, userName, backstory, mindMap, recentTranscript } = req.body as {
-      dollName: string;
+    const { soulName, userName, backstory, mindMap, recentTranscript } = req.body as {
+      soulName: string;
       userName: string;
       backstory: string;
-      mindMap: { currentMood: string; currentGoal: string; dynamicWithUser: string };
+      mindMap?: {
+        emotionalTrajectory?: string;
+        activeGoals?: string[];
+        relationshipDynamic?: string;
+      };
       recentTranscript: string;
     };
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Write a short, grounded first-person private daily diary entry for ${dollName} reflecting on their day and recent texts with ${userName || 'their friend'}.
+      model: DEFAULT_CHAT_MODEL,
+      contents: `Write a short, grounded first-person private daily diary entry for ${soulName} reflecting on their day and recent texts with ${userName || 'their friend'}.
 Backstory context: ${backstory}
-Current mood: ${mindMap?.currentMood || 'Reflective'} | Goal: ${mindMap?.currentGoal || 'Stay present'}
+Emotional state: ${mindMap?.emotionalTrajectory || 'Reflective'} | Active goals: ${(mindMap?.activeGoals || []).join(', ') || 'Stay present'}
 Recent texts:
 ${recentTranscript || 'Quiet day catching up.'}`,
       config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -658,21 +436,21 @@ ${recentTranscript || 'Quiet day catching up.'}`,
 });
 
 // 5. AI WhatsApp Emoji Reaction + Facial Expression Selector
-app.post('/api/doll/react', async (req, res) => {
+app.post('/api/soul/react', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       res.json({ emoji: 'none', expression: 'neutral' });
       return;
     }
-    const { dollName, traits, userText } = req.body as {
-      dollName: string;
+    const { soulName, traits, userText } = req.body as {
+      soulName: string;
       traits?: string[];
       userText: string;
     };
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite',
-      contents: `You are ${dollName} (${(traits || []).join(', ')}). A friend just texted you: "${userText}".
+      model: DEFAULT_CHAT_MODEL,
+      contents: `You are ${soulName} (${(traits || []).join(', ')}). A friend just texted you: "${userText}".
 Pick ONE WhatsApp reaction emoji from: ["❤️", "😂", "😮", "🔥", "👍", "🥺", "none"] and one facial expression from: ["neutral", "happy", "curious", "thoughtful", "amused", "caring", "surprised"].`,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
@@ -695,14 +473,14 @@ Pick ONE WhatsApp reaction emoji from: ["❤️", "😂", "😮", "🔥", "👍"
 });
 
 // 6. Proactive Thought Bubble & Autonomous Check-In ("Act on its own")
-app.post('/api/doll/thought', async (req, res) => {
+app.post('/api/soul/thought', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       res.status(500).json({ error: 'GEMINI_API_KEY is missing.' });
       return;
     }
-    const { dollName, userName, mood, directive, timeSummary, mode, recentTranscript } = req.body as {
-      dollName: string;
+    const { soulName, userName, mood, directive, timeSummary, mode, recentTranscript } = req.body as {
+      soulName: string;
       userName: string;
       mood: string;
       directive?: string;
@@ -713,8 +491,8 @@ app.post('/api/doll/thought', async (req, res) => {
 
     if (mode === 'thought') {
       const response = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
-        contents: `Write a quick 1-sentence unspoken inner thought bubble for ${dollName} right now (mood: ${mood}, ${timeSummary || ''}) about ${userName || 'the user'} or their day. Keep it natural and concise.`,
+        model: DEFAULT_CHAT_MODEL,
+        contents: `Write a quick 1-sentence unspoken inner thought bubble for ${soulName} right now (mood: ${mood}, ${timeSummary || ''}) about ${userName || 'the user'} or their day. Keep it natural and concise.`,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         },
@@ -724,15 +502,15 @@ app.post('/api/doll/thought', async (req, res) => {
     }
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: DEFAULT_CHAT_MODEL,
       contents: `Send a natural unprompted WhatsApp text to ${userName || 'your friend'}.
 Time awareness: ${timeSummary || 'Today'}
 Proactive directive: ${directive || 'Quick casual check-in'}
 Recent chat context:
 ${recentTranscript || 'No recent messages.'}`,
       config: {
-        systemInstruction: `You are ${dollName} sending a spontaneous WhatsApp text. Keep it 1-2 short, natural sentences with zero asterisks or roleplay.`,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction: `You are ${soulName} sending a spontaneous WhatsApp text. Keep it 1-2 short, natural sentences with zero asterisks or roleplay.`,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       },
     });
 
@@ -744,15 +522,15 @@ ${recentTranscript || 'No recent messages.'}`,
 });
 
 // 7. AI Selfie / Autoselfie / Selfie Wand / Couple Selfie / Video Selfie Choreographer
-app.post('/api/doll/selfie-scene', async (req, res) => {
+app.post('/api/soul/selfie-scene', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       res.status(500).json({ error: 'GEMINI_API_KEY is missing.' });
       return;
     }
 
-    const { dollName, mode, wandPrompt, currentOutfit, currentRoom, recentTranscript } = req.body as {
-      dollName: string;
+    const { soulName, mode, wandPrompt, currentOutfit, currentRoom, recentTranscript } = req.body as {
+      soulName: string;
       mode: 'selfie' | 'autoselfie' | 'wand' | 'couple' | 'video';
       wandPrompt?: string;
       currentOutfit?: string;
@@ -761,15 +539,15 @@ app.post('/api/doll/selfie-scene', async (req, res) => {
     };
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Choreograph a ${mode} selfie moment for ${dollName} to capture in their 3D studio and text on WhatsApp.
+      model: DEFAULT_CHAT_MODEL,
+      contents: `Choreograph a ${mode} selfie moment for ${soulName} to capture in their 3D studio and text on WhatsApp.
 Wand prompt / theme: ${wandPrompt || 'Natural spontaneous moment'}
 Current outfit: ${currentOutfit || 'knit'} | Current room: ${currentRoom || 'studio'}
 Recent chat context: ${recentTranscript || 'Relaxing'}
 
 Return valid JSON choosing expression from ["happy","curious","thoughtful","amused","caring","surprised","neutral"], outfit from ["knit","blazer","hoodie","linen"], room from ["studio","cafe","conservatory","loft"], cameraAngle from ["front","three-quarter","closeup"], pose from ["wave","nod","tilt","smile"], and a natural 1-sentence WhatsApp caption.`,
       config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -861,7 +639,7 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
-// 9. Voice Cloning Profile Analyzer (Transcribes & extracts timbre/cadence profile from user audio sample)
+// 9. Voice Cloning Profile Analyzer
 app.post('/api/voice-clone-analyze', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -889,10 +667,10 @@ app.post('/api/voice-clone-analyze', async (req, res) => {
     });
 
     const profileRes = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: DEFAULT_CHAT_MODEL,
       contents: `Based on this uploaded voice sample transcript ("${(transcriptRes.text || '').trim()}") and user description ("${sampleNotes || 'natural voice sample'}"), recommend the closest base preset voiceName from ["Kore", "Zephyr", "Puck", "Charon", "Fenrir"], a concise voiceStyle description, and a clonedVoiceProfile timbre/cadence instruction for TTS synthesis.`,
       config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -954,8 +732,8 @@ app.post('/api/transcribe', async (req, res) => {
   }
 });
 
-// 11. Doll Architect & Proactive Legacy Endpoint
-app.post('/api/doll/assist', async (req, res) => {
+// 11. Guided Soul Studio Architect
+app.post('/api/soul/assist', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       res.status(500).json({
@@ -964,20 +742,20 @@ app.post('/api/doll/assist', async (req, res) => {
       return;
     }
 
-    const { mode, concept, dollName, userName } = req.body as {
+    const { mode, concept, soulName, userName } = req.body as {
       mode: 'architect' | 'proactive';
       concept?: string;
-      dollName?: string;
+      soulName?: string;
       userName?: string;
     };
 
     if (mode === 'proactive') {
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: DEFAULT_CHAT_MODEL,
         contents: concept || 'Write a warm, grounded WhatsApp check-in text.',
         config: {
-          systemInstruction: `You are ${dollName || 'a close friend'} sending a spontaneous WhatsApp text to ${userName || 'the user'}. Keep it 1-2 sentences, conversational, and ZERO asterisks or roleplay.`,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction: `You are ${soulName || 'a close friend'} sending a spontaneous WhatsApp text to ${userName || 'the user'}. Keep it 1-2 sentences, conversational, and ZERO asterisks or roleplay.`,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         },
       });
       res.json({ message: (response.text || '').trim() });
@@ -985,16 +763,16 @@ app.post('/api/doll/assist', async (req, res) => {
     }
 
     if (!concept || !concept.trim()) {
-      res.status(400).json({ error: 'Enter a short concept or archetype to generate Doll details.' });
+      res.status(400).json({ error: 'Enter a short concept or archetype to generate Soul details.' });
       return;
     }
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Design a grounded AI texting companion ("Doll") from this concept: "${concept.trim()}".
+      model: DEFAULT_CHAT_MODEL,
+      contents: `Design a grounded AI texting companion ("Soul") from this concept: "${concept.trim()}".
 IMPORTANT: They text strictly like a real human on WhatsApp/iMessage—NEVER use asterisks (*actions*) or roleplay narration in greeting or exampleMessage.`,
       config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -1041,31 +819,33 @@ IMPORTANT: They text strictly like a real human on WhatsApp/iMessage—NEVER use
   }
 });
 
-// 12. Group Next Speaker Selector
-app.post('/api/group/next-speaker', async (req, res) => {
+// 12. Autonomous Group Chat Orchestrator (respecting client-side 3-turn cap candidates)
+app.post('/api/group/orchestrate', async (req, res) => {
   try {
-    const { candidates, recentTranscript } = req.body as {
-      candidates: Array<{ id: string; name: string; tagline: string }>;
+    const { roomTitle, roomDirective, candidates, recentTranscript } = req.body as {
+      roomTitle?: string;
+      roomDirective?: string;
+      candidates: Array<{ id: string; name: string; tagline: string; turnsSinceUser?: number }>;
       recentTranscript: string;
     };
 
     if (!Array.isArray(candidates) || candidates.length === 0) {
-      res.status(400).json({ error: 'Candidates are required.' });
+      res.json({ speakerIds: [] });
       return;
     }
 
     if (!process.env.GEMINI_API_KEY) {
-      res.json({ nextDollId: candidates[0].id });
+      res.json({ speakerIds: [candidates[0].id] });
       return;
     }
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite',
-      contents: `Pick which friend in this WhatsApp group chat would naturally text next.
-Candidates:
-${candidates.map((c) => `- id: "${c.id}", name: "${c.name}", role: "${c.tagline}"`).join('\n')}
+      model: DEFAULT_CHAT_MODEL,
+      contents: `In the group text chat "${roomTitle || 'Group Chat'}" (${roomDirective || 'Casual conversation'}), pick 1 or 2 eligible Souls who would naturally jump in right now based on the latest messages. Only return IDs from the candidate list.
+Eligible candidates (all under the 3-turn autonomous limit):
+${candidates.map((c) => `- id: "${c.id}", name: "${c.name}", vibe: "${c.tagline}", recentTurns: ${c.turnsSinceUser ?? 0}`).join('\n')}
 
-Recent texts:
+Recent messages:
 ${recentTranscript}`,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
@@ -1073,55 +853,56 @@ ${recentTranscript}`,
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            nextDollId: { type: Type.STRING },
+            speakerIds: { type: Type.ARRAY, items: { type: Type.STRING } },
           },
-          required: ['nextDollId'],
+          required: ['speakerIds'],
         },
       },
     });
 
-    const parsed = JSON.parse((response.text || '{}').trim()) as { nextDollId?: string };
-    const valid = candidates.some((c) => c.id === parsed.nextDollId);
-    res.json({ nextDollId: valid ? parsed.nextDollId : candidates[0].id });
+    const parsed = JSON.parse((response.text || '{}').trim()) as { speakerIds?: string[] };
+    const validIds = new Set(candidates.map((c) => c.id));
+    const filtered = (parsed.speakerIds || []).filter((id) => validIds.has(id)).slice(0, 2);
+    res.json({ speakerIds: filtered.length > 0 ? filtered : [candidates[0].id] });
   } catch {
     const candidates = (req.body?.candidates || []) as Array<{ id: string }>;
-    res.json({ nextDollId: candidates[0]?.id || '' });
+    res.json({ speakerIds: candidates[0] ? [candidates[0].id] : [] });
   }
 });
 
-// 13. Community Public Character Sharing, Search & Featured Feed
-app.get('/api/community/dolls', (req, res) => {
+// 13. Community Public Character Sharing, Search & Publish Feed (Zero Mock Seed Items)
+app.get('/api/community/souls', (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const category = String(req.query.category || 'All');
 
   const filtered = communityFeed.filter((item) => {
-    const doll = item.doll as { name?: string; tagline?: string; category?: string; backstory?: string };
-    const matchesCategory = category === 'All' || doll.category === category;
+    const soul = item.soul as { name?: string; tagline?: string; category?: string; backstory?: string };
+    const matchesCategory = category === 'All' || soul.category === category;
     const matchesQuery =
       !q ||
-      (doll.name || '').toLowerCase().includes(q) ||
-      (doll.tagline || '').toLowerCase().includes(q) ||
-      (doll.backstory || '').toLowerCase().includes(q);
+      (soul.name || '').toLowerCase().includes(q) ||
+      (soul.tagline || '').toLowerCase().includes(q) ||
+      (soul.backstory || '').toLowerCase().includes(q);
     return matchesCategory && matchesQuery;
   });
 
   res.json({ items: filtered });
 });
 
-app.post('/api/community/dolls', (req, res) => {
-  const { author, doll } = req.body as { author?: string; doll?: Record<string, unknown> };
-  if (!doll || !doll.name) {
-    res.status(400).json({ error: 'Valid Doll profile is required to publish.' });
+app.post('/api/community/souls', (req, res) => {
+  const { author, soul } = req.body as { author?: string; soul?: Record<string, unknown> };
+  if (!soul || !soul.name) {
+    res.status(400).json({ error: 'Valid Soul profile is required to publish.' });
     return;
   }
 
-  const entry: CommunityDollCard = {
+  const entry: CommunitySoulCard = {
     id: `comm-${Date.now().toString(36)}`,
     featured: false,
     author: author?.trim() || '@you',
     likes: 1,
     downloads: 1,
-    doll,
+    soul,
   };
   communityFeed.unshift(entry);
   res.json({ item: entry });
@@ -1141,7 +922,7 @@ app.post('/api/rooms', (req, res) => {
     messages: [
       {
         id: `sys-${Date.now()}`,
-        senderType: 'doll',
+        senderType: 'soul',
         senderName: 'Room Notice',
         text: `Room ${code} created. Share the invite code or link so friends can join this chat together.`,
         createdAt: Date.now(),
@@ -1192,7 +973,7 @@ app.post('/api/url/preview', async (req, res) => {
     const resp = await fetch(parsed.toString(), {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; DollhouseLinkReader/1.0)',
+        'User-Agent': 'Mozilla/5.0 (compatible; SoulEngineLinkReader/1.0)',
         Accept: 'text/html,application/xhtml+xml,text/plain',
       },
     });
@@ -1262,124 +1043,244 @@ app.post('/api/url/preview', async (req, res) => {
 const liveCallWss = new WebSocketServer({ noServer: true });
 const roomWss = new WebSocketServer({ noServer: true });
 
-liveCallWss.on('connection', async (clientWs, req) => {
+liveCallWss.on('connection', (clientWs, req) => {
   const url = new URL(req.url || '/ws/live-call', `http://${req.headers.host || 'localhost'}`);
-  const dollName = url.searchParams.get('dollName') || 'Aria';
-  const voiceNameParam = url.searchParams.get('voiceName') || 'Kore';
-  const voiceName = VALID_VOICES.has(voiceNameParam) ? voiceNameParam : 'Kore';
-  const language = url.searchParams.get('language') || 'en-US';
-  const personaName = url.searchParams.get('userName') || 'Alex';
-  const backstory = url.searchParams.get('backstory') || '';
+  const initialSoulName = url.searchParams.get('soulName') || 'Companion';
+  const voiceParam = url.searchParams.get('voiceName') || 'Kore';
+  const initialVoice = VALID_VOICES.has(voiceParam) ? voiceParam : 'Kore';
+  const initialLang = url.searchParams.get('language') || 'en-US';
+  const initialUserName = url.searchParams.get('userName') || 'You';
+  const initialBackstory = url.searchParams.get('backstory') || '';
 
   if (!process.env.GEMINI_API_KEY) {
-    clientWs.send(
-      JSON.stringify({
-        error: 'GEMINI_API_KEY is missing. Please add your Gemini API key in Settings > Secrets.',
-      })
-    );
-    clientWs.close();
+    if (clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(
+        JSON.stringify({
+          error: 'GEMINI_API_KEY is missing. Please add your Gemini API key in Settings > Secrets.',
+        })
+      );
+    }
+    clientWs.close(1008, 'Missing API key');
     return;
   }
 
   let session: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
   let closed = false;
+  let startedUpstream = false;
 
-  const buildLiveInstruction = (lang: string) =>
-    `You are ${dollName}, on a real-time live voice & video call with ${personaName}.
-Speak naturally like a real person on a phone/FaceTime call—warm, spontaneous, expressive, concise turns, and respond smoothly if interrupted.
-Primary spoken language right now: ${lang}. Switch seamlessly if asked.
-Never mention being an AI. Context: ${backstory.slice(0, 500)}`;
+  const pendingPayloads: Array<{
+    audio?: string;
+    video?: string;
+    language?: string;
+    textPrompt?: string;
+  }> = [];
 
-  try {
-    session = await liveAi.live.connect({
-      model: 'gemini-4-live',
-      config: {
-        responseModalities: [Modality.AUDIO],
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName },
+  let activeSoulName = initialSoulName;
+  let activeUserName = initialUserName;
+  let activeVoiceName = initialVoice;
+  let activeLanguage = initialLang;
+  let activeSystemInstruction = '';
+
+  const buildLiveInstruction = (lang: string) => {
+    const custom = activeSystemInstruction.trim();
+    return [
+      custom ||
+        `You are ${activeSoulName}, on a real-time live voice & video call with ${activeUserName}. Context: ${initialBackstory.slice(0, 600)}`,
+      `LIVE CALL RULES: Speak naturally like a real person on a voice/video call—warm, spontaneous, expressive, concise spoken turns, and respond smoothly when interrupted.`,
+      `Primary spoken language right now: ${lang}. Switch seamlessly if asked.`,
+    ].join('\n');
+  };
+
+  const forwardPayloadToSession = (msg: {
+    audio?: string;
+    video?: string;
+    language?: string;
+    textPrompt?: string;
+  }) => {
+    if (!session || closed) return;
+    if (msg.audio) {
+      session.sendRealtimeInput({
+        audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
+      });
+    }
+    if (msg.video) {
+      session.sendRealtimeInput({
+        video: { data: msg.video, mimeType: 'image/jpeg' },
+      });
+    }
+    if (msg.language) {
+      activeLanguage = msg.language;
+      try {
+        session.sendContextUpdate({
+          systemInstruction: buildLiveInstruction(activeLanguage),
+        });
+      } catch {
+        session.sendClientContent({
+          turns: `Please switch our spoken language to ${activeLanguage}.`,
+          turnComplete: false,
+        });
+      }
+    }
+    if (msg.textPrompt) {
+      session.sendRealtimeInput({ text: msg.textPrompt });
+    }
+  };
+
+  const startUpstreamLiveSession = async () => {
+    if (startedUpstream || closed) return;
+    startedUpstream = true;
+
+    const connectWithModel = async (liveModel: string) => {
+      const handshakeTimeoutMs = 10000;
+      return Promise.race([
+        liveAi.live.connect({
+          model: liveModel,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: activeVoiceName },
+              },
+            },
+            systemInstruction: buildLiveInstruction(activeLanguage),
           },
-        },
-        systemInstruction: buildLiveInstruction(language),
-      },
-      callbacks: {
-        onmessage: (message: LiveServerMessage) => {
-          if (closed || clientWs.readyState !== WebSocket.OPEN) return;
-          const content = message.serverContent;
-          if (content?.inputTranscription?.text) {
-            clientWs.send(JSON.stringify({ inputTranscript: content.inputTranscription.text }));
-          }
-          if (content?.outputTranscription?.text) {
-            clientWs.send(JSON.stringify({ outputTranscript: content.outputTranscription.text }));
-          }
-          for (const part of content?.modelTurn?.parts ?? []) {
-            if (part.inlineData?.data) {
-              clientWs.send(JSON.stringify({ audio: part.inlineData.data }));
-            }
-          }
-          if (content?.interrupted) {
-            clientWs.send(JSON.stringify({ interrupted: true }));
-          }
-          if (content?.turnComplete) {
-            clientWs.send(JSON.stringify({ turnComplete: true }));
-          }
-        },
-        onerror: (err: unknown) => {
-          if (clientWs.readyState === WebSocket.OPEN) {
-            const msg = err instanceof Error ? err.message : 'Live call connection interrupted.';
-            clientWs.send(JSON.stringify({ error: msg }));
-          }
-        },
-      },
-    });
+          callbacks: {
+            onopen: () => {
+              if (!closed && clientWs.readyState === WebSocket.OPEN) {
+                clientWs.send(JSON.stringify({ ready: true, model: liveModel }));
+              }
+            },
+            onmessage: (message: LiveServerMessage) => {
+              if (closed || clientWs.readyState !== WebSocket.OPEN) return;
+              const content = message.serverContent;
+              if (content?.inputTranscription?.text) {
+                clientWs.send(JSON.stringify({ inputTranscript: content.inputTranscription.text }));
+              }
+              if (content?.outputTranscription?.text) {
+                clientWs.send(JSON.stringify({ outputTranscript: content.outputTranscription.text }));
+              }
+              for (const part of content?.modelTurn?.parts ?? []) {
+                if (part.inlineData?.data) {
+                  clientWs.send(JSON.stringify({ audio: part.inlineData.data }));
+                }
+              }
+              if (content?.interrupted) {
+                clientWs.send(JSON.stringify({ interrupted: true }));
+              }
+              if (content?.turnComplete) {
+                clientWs.send(JSON.stringify({ turnComplete: true }));
+              }
+            },
+            onerror: (err: unknown) => {
+              if (!closed && clientWs.readyState === WebSocket.OPEN) {
+                const msg = err instanceof Error ? err.message : 'Live call connection interrupted.';
+                clientWs.send(JSON.stringify({ error: msg }));
+              }
+            },
+            onclose: (ev: { reason?: string; code?: number }) => {
+              if (closed) return;
+              closed = true;
+              if (clientWs.readyState === WebSocket.OPEN) {
+                if (ev?.reason) {
+                  clientWs.send(JSON.stringify({ error: `Live session closed: ${ev.reason}` }));
+                }
+                clientWs.close(1000, 'Upstream closed');
+              }
+            },
+          },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Gemini Live handshake timed out after 10s.')), handshakeTimeoutMs)
+        ),
+      ]);
+    };
 
-    if (clientWs.readyState === WebSocket.OPEN) {
-      clientWs.send(JSON.stringify({ ready: true }));
+    try {
+      try {
+        session = await connectWithModel('gemini-4-live');
+      } catch (primaryErr) {
+        const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+        if (/not found|404|unsupported model/i.test(msg)) {
+          session = await connectWithModel('gemini-3.8-live');
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      if (closed) {
+        try {
+          session?.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      while (pendingPayloads.length > 0) {
+        const next = pendingPayloads.shift();
+        if (next) forwardPayloadToSession(next);
+      }
+
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ ready: true }));
+      }
+    } catch (err) {
+      const formatted = formatApiError(err);
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ error: formatted.message }));
+      }
+      closed = true;
+      clientWs.close(1011, 'Upstream connect failed');
     }
-  } catch (err) {
-    const formatted = formatApiError(err);
-    if (clientWs.readyState === WebSocket.OPEN) {
-      clientWs.send(JSON.stringify({ error: formatted.message }));
-    }
-    clientWs.close();
-    return;
-  }
+  };
+
+  // Fallback timer: if client opens WS without sending explicit `init` frame within 450ms, start immediately
+  const initFallbackTimer = setTimeout(() => {
+    void startUpstreamLiveSession();
+  }, 450);
 
   clientWs.on('message', (raw) => {
-    if (!session || closed) return;
+    if (closed) return;
     try {
       const msg = JSON.parse(raw.toString()) as {
+        type?: string;
+        soulName?: string;
+        userName?: string;
+        voiceName?: string;
+        language?: string;
+        systemInstruction?: string;
         audio?: string;
         video?: string;
-        language?: string;
         textPrompt?: string;
       };
-      if (msg.audio) {
-        session.sendRealtimeInput({
-          audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
-        });
+
+      if (msg.type === 'init' && !startedUpstream) {
+        clearTimeout(initFallbackTimer);
+        if (msg.soulName) activeSoulName = msg.soulName;
+        if (msg.userName) activeUserName = msg.userName;
+        if (msg.voiceName && VALID_VOICES.has(msg.voiceName)) activeVoiceName = msg.voiceName;
+        if (msg.language) activeLanguage = msg.language;
+        if (msg.systemInstruction) activeSystemInstruction = msg.systemInstruction;
+        void startUpstreamLiveSession();
+        return;
       }
-      if (msg.video) {
-        session.sendRealtimeInput({
-          video: { data: msg.video, mimeType: 'image/jpeg' },
-        });
+
+      if (!session) {
+        if (pendingPayloads.length < 40) {
+          pendingPayloads.push(msg);
+        }
+        return;
       }
-      if (msg.language) {
-        session.sendContextUpdate({
-          systemInstruction: buildLiveInstruction(msg.language),
-        });
-      }
-      if (msg.textPrompt) {
-        session.sendRealtimeInput({ text: msg.textPrompt });
-      }
+      forwardPayloadToSession(msg);
     } catch {
       // ignore malformed frames
     }
   });
 
   clientWs.on('close', () => {
+    clearTimeout(initFallbackTimer);
     closed = true;
     try {
       session?.close();
@@ -1391,15 +1292,17 @@ Never mention being an AI. Context: ${backstory.slice(0, 500)}`;
 
 roomWss.on('connection', (clientWs) => {
   let joinedRoomCode: string | null = null;
-  let clientId = `u-${crypto.randomBytes(4).toString('hex')}`;
+  const clientId = `u-${crypto.randomBytes(4).toString('hex')}`;
 
   clientWs.on('message', async (raw) => {
     try {
       const payload = JSON.parse(raw.toString()) as {
-        type: 'join' | 'message' | 'summon-doll';
+        type: 'join' | 'message' | 'summon-soul' | 'summon-doll';
         code?: string;
         name?: string;
         text?: string;
+        soulName?: string;
+        soulDirective?: string;
         dollName?: string;
         dollDirective?: string;
       };
@@ -1418,7 +1321,7 @@ roomWss.on('connection', (clientWs) => {
             messages: [
               {
                 id: `sys-${Date.now()}`,
-                senderType: 'doll',
+                senderType: 'soul',
                 senderName: 'Room Notice',
                 text: `Joined room ${code}.`,
                 createdAt: Date.now(),
@@ -1438,7 +1341,10 @@ roomWss.on('connection', (clientWs) => {
         room.sockets.set(clientId, clientWs);
 
         clientWs.send(JSON.stringify({ ...serializeRoomState(room), selfId: clientId }));
-        broadcastRoom(room, { type: 'participants:update', participants: Array.from(room.participants.values()) });
+        broadcastRoom(room, {
+          type: 'participants:update',
+          participants: Array.from(room.participants.values()),
+        });
         return;
       }
 
@@ -1460,9 +1366,11 @@ roomWss.on('connection', (clientWs) => {
         return;
       }
 
-      if (payload.type === 'summon-doll' && payload.dollName) {
+      const summonedName = payload.soulName || payload.dollName;
+      const summonedDirective = payload.soulDirective || payload.dollDirective || '';
+      if ((payload.type === 'summon-soul' || payload.type === 'summon-doll') && summonedName) {
         if (!process.env.GEMINI_API_KEY) {
-          clientWs.send(JSON.stringify({ error: 'GEMINI_API_KEY is missing for AI Doll reply.' }));
+          clientWs.send(JSON.stringify({ error: 'GEMINI_API_KEY is missing for Soul reply.' }));
           return;
         }
         const recentLines = room.messages
@@ -1471,23 +1379,23 @@ roomWss.on('connection', (clientWs) => {
           .join('\n');
 
         const aiRes = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: DEFAULT_CHAT_MODEL,
           contents: `Group members in this live invite room: ${Array.from(room.participants.values())
             .map((p) => p.name)
-            .join(', ')}\n\nRecent chat:\n${recentLines}\n\nSend 1-2 crisp, natural WhatsApp-style sentences jumping into the conversation as ${payload.dollName}.`,
+            .join(', ')}\n\nRecent chat:\n${recentLines}\n\nSend 1-2 crisp, natural WhatsApp-style sentences jumping into the conversation as ${summonedName}.`,
           config: {
-            systemInstruction: `You are ${payload.dollName}. ${payload.dollDirective || ''} Never use asterisks or roleplay formatting.`,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: `You are ${summonedName}. ${summonedDirective} Never use asterisks or roleplay formatting.`,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         });
 
-        const dollText = (aiRes.text || '').trim();
-        if (dollText) {
+        const soulText = (aiRes.text || '').trim();
+        if (soulText) {
           const msg: RoomMessage = {
             id: `rmsg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            senderType: 'doll',
-            senderName: payload.dollName,
-            text: dollText,
+            senderType: 'soul',
+            senderName: summonedName,
+            text: soulText,
             createdAt: Date.now(),
           };
           room.messages.push(msg);
@@ -1548,7 +1456,6 @@ async function startServer() {
         roomWss.emit('connection', ws, request);
       });
     } else if (wsProtocol.includes('vite-hmr') || wsProtocol.includes('vite-ping')) {
-      // Handled by Vite's own WebSocket listener attached to `server`
       return;
     } else {
       socket.destroy();
@@ -1556,7 +1463,7 @@ async function startServer() {
   });
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Dollhouse server running on http://0.0.0.0:${PORT}`);
+    console.log(`Soul Engine server running on http://0.0.0.0:${PORT}`);
   });
 }
 

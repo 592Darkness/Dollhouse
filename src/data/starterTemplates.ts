@@ -1,6 +1,7 @@
-import type { Doll } from '../types/doll';
+import type { Soul } from '../types/soul';
+import { createEmptyMindMap } from '../utils/mindMapEngine';
 
-export interface DollTemplate {
+export interface SoulTemplate {
   id: string;
   label: string;
   category: string;
@@ -16,7 +17,7 @@ export interface DollTemplate {
   voiceStyle: string;
 }
 
-export const DOLL_STARTER_TEMPLATES: DollTemplate[] = [
+export const SOUL_STARTER_TEMPLATES: SoulTemplate[] = [
   {
     id: 'tpl-best-friend',
     label: 'Everyday Best Friend',
@@ -45,7 +46,7 @@ export const DOLL_STARTER_TEMPLATES: DollTemplate[] = [
     tagline: 'Focused co-working buddy',
     relationship: 'Study & Focus Partner',
     backstory:
-      'A med-school or grad-level researcher who loves structured sprints, breaks complex concepts down clearly, and keeps you off doomscrolling.',
+      'A grad-level researcher who loves structured sprints, breaks complex concepts down clearly, and keeps you off doomscrolling.',
     keyMemories: 'Tracks your weekly goals and celebrates finished milestones.',
     responseDirective:
       'Keep texts practical, encouraging, and crisp. Ask concrete follow-up questions about progress.',
@@ -145,12 +146,17 @@ export const DOLL_STARTER_TEMPLATES: DollTemplate[] = [
   },
 ];
 
-export function buildDollFromTemplate(tpl: DollTemplate): Omit<Doll, 'id' | 'createdAt' | 'updatedAt'> {
+export function buildSoulFromTemplate(tpl: SoulTemplate): Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> {
+  const mindMap = createEmptyMindMap();
+  mindMap.emotionalTrajectory = 'Relaxed and open';
+  mindMap.activeGoals = ['Get to know each other over text'];
+  mindMap.relationshipDynamic = tpl.relationship;
+
   return {
     name: '',
     tagline: tpl.tagline,
     avatarUrl: '',
-    pronouns: 'she/her',
+    pronouns: 'they/them',
     relationship: tpl.relationship,
     category: tpl.category,
     backstory: tpl.backstory,
@@ -164,12 +170,7 @@ export function buildDollFromTemplate(tpl: DollTemplate): Omit<Doll, 'id' | 'cre
     learnedContext: '',
     sharedNotes: '',
     authorsNote: '',
-    mindMap: {
-      currentMood: 'Relaxed',
-      currentGoal: 'Catch up over text',
-      dynamicWithUser: 'Warm and natural',
-      lastUpdatedAt: Date.now(),
-    },
+    mindMap,
     systemPromptOverride: '',
     dynamism: 0.65,
     voiceName: 'Kore',

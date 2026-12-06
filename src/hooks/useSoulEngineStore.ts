@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { INITIAL_DOLLHOUSE_STATE } from '../data/seedDolls';
+import { INITIAL_SOUL_ENGINE_STATE } from '../data/emptyState';
 import type {
   AppSettings,
   CalendarEvent,
@@ -7,61 +7,37 @@ import type {
   ChatMessage,
   ChatShortcut,
   DiaryEntry,
-  Doll,
-  DollhouseState,
   GroupRoom,
   JournalEntry,
   MemoryItem,
+  Soul,
+  SoulEngineState,
   UserPersona,
-} from '../types/doll';
-
-const STORAGE_KEY = 'dollhouse_studio_v2';
-
-function loadInitialState(): DollhouseState {
-  if (typeof window === 'undefined') return INITIAL_DOLLHOUSE_STATE;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_DOLLHOUSE_STATE;
-    const parsed = JSON.parse(raw) as Partial<DollhouseState>;
-    if (!Array.isArray(parsed.dolls) || parsed.dolls.length === 0) {
-      return INITIAL_DOLLHOUSE_STATE;
-    }
-    return {
-      ...INITIAL_DOLLHOUSE_STATE,
-      ...parsed,
-      settings: {
-        ...INITIAL_DOLLHOUSE_STATE.settings,
-        ...(parsed.settings || {}),
-      },
-      personas:
-        Array.isArray(parsed.personas) && parsed.personas.length > 0
-          ? parsed.personas
-          : INITIAL_DOLLHOUSE_STATE.personas,
-      shortcuts:
-        Array.isArray(parsed.shortcuts) && parsed.shortcuts.length > 0
-          ? parsed.shortcuts
-          : INITIAL_DOLLHOUSE_STATE.shortcuts,
-      diaries: Array.isArray(parsed.diaries) ? parsed.diaries : INITIAL_DOLLHOUSE_STATE.diaries,
-      calendarEvents: Array.isArray(parsed.calendarEvents)
-        ? parsed.calendarEvents
-        : INITIAL_DOLLHOUSE_STATE.calendarEvents,
-      branches: Array.isArray(parsed.branches) ? parsed.branches : [],
-    };
-  } catch {
-    return INITIAL_DOLLHOUSE_STATE;
-  }
-}
+} from '../types/soul';
+import { createEmptyMindMap, mergeCumulativeMindMap, type MindMapPatch } from '../utils/mindMapEngine';
+import {
+  SOUL_ENGINE_STORAGE_KEY,
+  cleanupLegacyIndexedDbStores,
+  loadAndMigrateSoulEngineState,
+  migrateLegacyState,
+} from '../utils/storageMigration';
 
 export function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function useDollhouseStore() {
-  const [state, setState] = useState<DollhouseState>(loadInitialState);
+export function useSoulEngineStore() {
+  const [state, setState] = useState<SoulEngineState>(() =>
+    loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE)
+  );
+
+  useEffect(() => {
+    void cleanupLegacyIndexedDbStores();
+  }, []);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(SOUL_ENGINE_STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage quota overflow
     }
@@ -80,17 +56,22 @@ export function useDollhouseStore() {
     }
   }, [state.settings.theme]);
 
-  const activeDoll = state.dolls.find((d) => d.id === state.activeDollId) || state.dolls[0];
-  const activeGroup = state.activeGroupId
+  const activeSoul: Soul | null =
+    state.souls.find((s) => s.id === state.activeSoulId) || state.souls[0] || null;
+
+  const activeGroup: GroupRoom | null = state.activeGroupId
     ? state.groups.find((g) => g.id === state.activeGroupId) || null
     : null;
-  const activePersona =
-    state.personas.find((p) => p.id === state.activePersonaId) || state.personas[0];
 
-  const selectDoll = (dollId: string) => {
+  const activePersona: UserPersona =
+    state.personas.find((p) => p.id === state.activePersonaId) ||
+    state.personas[0] ||
+    INITIAL_SOUL_ENGINE_STATE.personas[0];
+
+  const selectSoul = (soulId: string) => {
     setState((prev) => ({
       ...prev,
-      activeDollId: dollId,
+      activeSoulId: soulId,
       activeGroupId: null,
     }));
   };
@@ -102,37 +83,37 @@ export function useDollhouseStore() {
     }));
   };
 
-  const saveDoll = (
-    input: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
-  ): Doll => {
+  const saveSoul = (
+    input: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ): Soul => {
     const now = Date.now();
-    let savedDoll!: Doll;
+    let savedSoul!: Soul;
 
     setState((prev) => {
-      const existing = input.id ? prev.dolls.find((d) => d.id === input.id) : undefined;
+      const existing = input.id ? prev.souls.find((s) => s.id === input.id) : undefined;
       if (existing) {
-        savedDoll = { ...existing, ...input, id: existing.id, updatedAt: now };
+        savedSoul = { ...existing, ...input, id: existing.id, updatedAt: now };
         return {
           ...prev,
-          dolls: prev.dolls.map((d) => (d.id === existing.id ? savedDoll : d)),
+          souls: prev.souls.map((s) => (s.id === existing.id ? savedSoul : s)),
         };
       }
 
-      const newId = uid('doll');
-      savedDoll = {
+      const newId = uid('soul');
+      savedSoul = {
         ...input,
         id: newId,
         createdAt: now,
         updatedAt: now,
       };
 
-      const greetingMsg: ChatMessage[] = savedDoll.greeting.trim()
+      const greetingMsg: ChatMessage[] = savedSoul.greeting.trim()
         ? [
             {
               id: uid('msg'),
-              role: 'doll',
-              speakerDollId: newId,
-              variants: [savedDoll.greeting.trim()],
+              role: 'soul',
+              speakerSoulId: newId,
+              variants: [savedSoul.greeting.trim()],
               activeVariantIndex: 0,
               createdAt: now,
             },
@@ -141,8 +122,8 @@ export function useDollhouseStore() {
 
       return {
         ...prev,
-        dolls: [savedDoll, ...prev.dolls],
-        activeDollId: newId,
+        souls: [savedSoul, ...prev.souls],
+        activeSoulId: newId,
         activeGroupId: null,
         threads: {
           ...prev.threads,
@@ -151,54 +132,57 @@ export function useDollhouseStore() {
       };
     });
 
-    return savedDoll;
+    return savedSoul;
   };
 
-  const updateDollPatch = (dollId: string, patch: Partial<Doll>) => {
+  const updateSoulPatch = (soulId: string, patch: Partial<Soul>) => {
     setState((prev) => ({
       ...prev,
-      dolls: prev.dolls.map((d) =>
-        d.id === dollId ? { ...d, ...patch, updatedAt: Date.now() } : d
+      souls: prev.souls.map((s) =>
+        s.id === soulId ? { ...s, ...patch, updatedAt: Date.now() } : s
       ),
     }));
   };
 
-  const deleteDoll = (dollId: string) => {
+  const deleteSoul = (soulId: string) => {
     setState((prev) => {
-      if (prev.dolls.length <= 1) return prev;
-      const remaining = prev.dolls.filter((d) => d.id !== dollId);
+      const remaining = prev.souls.filter((s) => s.id !== soulId);
       const nextThreads = { ...prev.threads };
-      delete nextThreads[dollId];
+      delete nextThreads[soulId];
+      const nextActiveSoulId =
+        prev.activeSoulId === soulId ? remaining[0]?.id || '' : prev.activeSoulId;
+
       return {
         ...prev,
-        dolls: remaining,
-        activeDollId: prev.activeDollId === dollId ? remaining[0].id : prev.activeDollId,
+        souls: remaining,
+        activeSoulId: nextActiveSoulId,
         threads: nextThreads,
-        memories: prev.memories.filter((m) => m.dollId !== dollId),
-        diaries: prev.diaries.filter((d) => d.dollId !== dollId),
-        journals: prev.journals.filter((j) => j.dollId !== dollId),
-        calendarEvents: prev.calendarEvents.filter((c) => c.dollId !== dollId),
-        branches: prev.branches.filter((b) => b.dollId !== dollId),
+        memories: prev.memories.filter((m) => m.soulId !== soulId),
+        diaries: prev.diaries.filter((d) => d.soulId !== soulId),
+        journals: prev.journals.filter((j) => j.soulId !== soulId),
+        calendarEvents: prev.calendarEvents.filter((c) => c.soulId !== soulId),
+        branches: prev.branches.filter((b) => b.soulId !== soulId),
         groups: prev.groups.map((g) => ({
           ...g,
-          dollIds: g.dollIds.filter((id) => id !== dollId),
+          soulIds: g.soulIds.filter((id) => id !== soulId),
+          focusSoulId: g.focusSoulId === soulId ? null : g.focusSoulId,
         })),
       };
     });
   };
 
   const appendMessage = (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     message: ChatMessage
   ) => {
     setState((prev) => {
-      if (target.type === 'doll') {
-        const list = prev.threads[target.dollId] || [];
+      if (target.type === 'soul') {
+        const list = prev.threads[target.soulId] || [];
         return {
           ...prev,
           threads: {
             ...prev.threads,
-            [target.dollId]: [...list, message],
+            [target.soulId]: [...list, message],
           },
         };
       }
@@ -214,18 +198,18 @@ export function useDollhouseStore() {
   };
 
   const updateMessageVariant = (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string,
     updater: (msg: ChatMessage) => ChatMessage
   ) => {
     setState((prev) => {
-      if (target.type === 'doll') {
-        const list = prev.threads[target.dollId] || [];
+      if (target.type === 'soul') {
+        const list = prev.threads[target.soulId] || [];
         return {
           ...prev,
           threads: {
             ...prev.threads,
-            [target.dollId]: list.map((m) => (m.id === messageId ? updater(m) : m)),
+            [target.soulId]: list.map((m) => (m.id === messageId ? updater(m) : m)),
           },
         };
       }
@@ -244,17 +228,17 @@ export function useDollhouseStore() {
   };
 
   const deleteMessage = (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string
   ) => {
     setState((prev) => {
-      if (target.type === 'doll') {
-        const list = prev.threads[target.dollId] || [];
+      if (target.type === 'soul') {
+        const list = prev.threads[target.soulId] || [];
         return {
           ...prev,
           threads: {
             ...prev.threads,
-            [target.dollId]: list.filter((m) => m.id !== messageId),
+            [target.soulId]: list.filter((m) => m.id !== messageId),
           },
         };
       }
@@ -269,16 +253,16 @@ export function useDollhouseStore() {
     });
   };
 
-  const createBranchFromMessage = (dollId: string, messageId: string, title?: string) => {
+  const createBranchFromMessage = (soulId: string, messageId: string, title?: string) => {
     let createdId = '';
     setState((prev) => {
-      const list = prev.threads[dollId] || [];
+      const list = prev.threads[soulId] || [];
       const idx = list.findIndex((m) => m.id === messageId);
       if (idx < 0) return prev;
 
       const snapshot: ChatBranch = {
         id: uid('branch'),
-        dollId,
+        soulId,
         title: title?.trim() || `Saved thread (${list.length} msgs)`,
         messages: list,
         createdAt: Date.now(),
@@ -289,7 +273,7 @@ export function useDollhouseStore() {
         branches: [snapshot, ...prev.branches],
         threads: {
           ...prev.threads,
-          [dollId]: list.slice(0, idx + 1),
+          [soulId]: list.slice(0, idx + 1),
         },
       };
     });
@@ -300,21 +284,21 @@ export function useDollhouseStore() {
     setState((prev) => {
       const branch = prev.branches.find((b) => b.id === branchId);
       if (!branch) return prev;
-      const currentList = prev.threads[branch.dollId] || [];
+      const currentList = prev.threads[branch.soulId] || [];
       const swapBranch: ChatBranch = {
         id: uid('branch'),
-        dollId: branch.dollId,
+        soulId: branch.soulId,
         title: `Previous thread (${currentList.length} msgs)`,
         messages: currentList,
         createdAt: Date.now(),
       };
       return {
         ...prev,
-        activeDollId: branch.dollId,
+        activeSoulId: branch.soulId,
         activeGroupId: null,
         threads: {
           ...prev.threads,
-          [branch.dollId]: branch.messages,
+          [branch.soulId]: branch.messages,
         },
         branches: [swapBranch, ...prev.branches.filter((b) => b.id !== branchId)],
       };
@@ -329,11 +313,11 @@ export function useDollhouseStore() {
   };
 
   const rewindToMessage = (
-    target: { type: 'doll'; dollId: string } | { type: 'group'; groupId: string },
+    target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string
   ) => {
-    if (target.type === 'doll') {
-      createBranchFromMessage(target.dollId, messageId);
+    if (target.type === 'soul') {
+      createBranchFromMessage(target.soulId, messageId);
       return;
     }
     setState((prev) => ({
@@ -346,16 +330,16 @@ export function useDollhouseStore() {
     }));
   };
 
-  const resetThread = (dollId: string) => {
+  const resetThread = (soulId: string) => {
     setState((prev) => {
-      const doll = prev.dolls.find((d) => d.id === dollId);
-      const greetingMsg: ChatMessage[] = doll?.greeting.trim()
+      const soul = prev.souls.find((s) => s.id === soulId);
+      const greetingMsg: ChatMessage[] = soul?.greeting.trim()
         ? [
             {
               id: uid('msg'),
-              role: 'doll',
-              speakerDollId: doll.id,
-              variants: [doll.greeting.trim()],
+              role: 'soul',
+              speakerSoulId: soul.id,
+              variants: [soul.greeting.trim()],
               activeVariantIndex: 0,
               createdAt: Date.now(),
             },
@@ -365,10 +349,19 @@ export function useDollhouseStore() {
         ...prev,
         threads: {
           ...prev.threads,
-          [dollId]: greetingMsg,
+          [soulId]: greetingMsg,
         },
       };
     });
+  };
+
+  const clearGroupMessages = (groupId: string) => {
+    setState((prev) => ({
+      ...prev,
+      groups: prev.groups.map((g) =>
+        g.id === groupId ? { ...g, messages: [], updatedAt: Date.now() } : g
+      ),
+    }));
   };
 
   const addMemories = (items: Array<Omit<MemoryItem, 'id' | 'createdAt'>>) => {
@@ -399,20 +392,41 @@ export function useDollhouseStore() {
     }));
   };
 
-  const updateMindMap = (
-    dollId: string,
-    mindMap: { currentMood: string; currentGoal: string; dynamicWithUser: string }
-  ) => {
+  const clearSoulMemories = (soulId: string) => {
     setState((prev) => ({
       ...prev,
-      dolls: prev.dolls.map((d) =>
-        d.id === dollId
+      memories: prev.memories.filter((m) => m.soulId !== soulId),
+    }));
+  };
+
+  const updateMindMap = (soulId: string, patch: MindMapPatch) => {
+    const now = Date.now();
+    setState((prev) => ({
+      ...prev,
+      souls: prev.souls.map((s) =>
+        s.id === soulId
           ? {
-              ...d,
-              mindMap: { ...mindMap, lastUpdatedAt: Date.now() },
-              updatedAt: Date.now(),
+              ...s,
+              mindMap: mergeCumulativeMindMap(s.mindMap, patch, now),
+              updatedAt: now,
             }
-          : d
+          : s
+      ),
+    }));
+  };
+
+  const resetMindMap = (soulId: string) => {
+    const now = Date.now();
+    setState((prev) => ({
+      ...prev,
+      souls: prev.souls.map((s) =>
+        s.id === soulId
+          ? {
+              ...s,
+              mindMap: createEmptyMindMap(now),
+              updatedAt: now,
+            }
+          : s
       ),
     }));
   };
@@ -468,10 +482,10 @@ export function useDollhouseStore() {
     }));
   };
 
-  const upsertGoogleCalendarEvents = (dollId: string, googleEvents: CalendarEvent[]) => {
+  const upsertGoogleCalendarEvents = (soulId: string, googleEvents: CalendarEvent[]) => {
     setState((prev) => {
       const preserved = prev.calendarEvents.filter(
-        (ev) => !(ev.dollId === dollId && ev.source === 'google')
+        (ev) => !(ev.soulId === soulId && ev.source === 'google')
       );
       return {
         ...prev,
@@ -480,20 +494,11 @@ export function useDollhouseStore() {
     });
   };
 
-  const replaceEntireState = (nextState: DollhouseState) => {
-    setState({
-      ...INITIAL_DOLLHOUSE_STATE,
-      ...nextState,
-      settings: {
-        ...INITIAL_DOLLHOUSE_STATE.settings,
-        ...(nextState.settings || {}),
-      },
-    });
+  const replaceEntireState = (nextState: unknown) => {
+    setState(migrateLegacyState(nextState, INITIAL_SOUL_ENGINE_STATE));
   };
 
-  const createGroupRoom = (
-    room: Omit<GroupRoom, 'id' | 'messages' | 'updatedAt'>
-  ) => {
+  const createGroupRoom = (room: Omit<GroupRoom, 'id' | 'messages' | 'updatedAt'>) => {
     const newRoom: GroupRoom = {
       ...room,
       id: uid('group'),
@@ -580,12 +585,12 @@ export function useDollhouseStore() {
     }));
   };
 
-  const importDollWithExtras = (payload: {
-    doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>;
-    journals?: Array<Omit<JournalEntry, 'id' | 'dollId' | 'createdAt'>>;
-    memories?: Array<Omit<MemoryItem, 'id' | 'dollId' | 'createdAt'>>;
+  const importSoulWithExtras = (payload: {
+    soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
+    journals?: Array<Omit<JournalEntry, 'id' | 'soulId' | 'createdAt'>>;
+    memories?: Array<Omit<MemoryItem, 'id' | 'soulId' | 'createdAt'>>;
   }) => {
-    const created = saveDoll(payload.doll);
+    const created = saveSoul(payload.soul);
     const now = Date.now();
     setState((prev) => ({
       ...prev,
@@ -593,7 +598,7 @@ export function useDollhouseStore() {
         ...(payload.journals || []).map((j) => ({
           ...j,
           id: uid('jour'),
-          dollId: created.id,
+          soulId: created.id,
           createdAt: now,
         })),
         ...prev.journals,
@@ -602,7 +607,7 @@ export function useDollhouseStore() {
         ...(payload.memories || []).map((m) => ({
           ...m,
           id: uid('mem'),
-          dollId: created.id,
+          soulId: created.id,
           createdAt: now,
         })),
         ...prev.memories,
@@ -613,14 +618,14 @@ export function useDollhouseStore() {
 
   return {
     state,
-    activeDoll,
+    activeSoul,
     activeGroup,
     activePersona,
-    selectDoll,
+    selectSoul,
     selectGroup,
-    saveDoll,
-    updateDollPatch,
-    deleteDoll,
+    saveSoul,
+    updateSoulPatch,
+    deleteSoul,
     appendMessage,
     updateMessageVariant,
     deleteMessage,
@@ -629,10 +634,13 @@ export function useDollhouseStore() {
     deleteBranch,
     rewindToMessage,
     resetThread,
+    clearGroupMessages,
     addMemories,
     toggleMemoryPin,
     deleteMemory,
+    clearSoulMemories,
     updateMindMap,
+    resetMindMap,
     addDiaryEntry,
     deleteDiaryEntry,
     addJournal,
@@ -652,6 +660,6 @@ export function useDollhouseStore() {
     addShortcut,
     deleteShortcut,
     updateSettings,
-    importDollWithExtras,
+    importSoulWithExtras,
   };
 }

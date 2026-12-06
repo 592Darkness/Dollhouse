@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Clock,
   Download,
@@ -6,6 +6,7 @@ import {
   Mic,
   Palette,
   Sparkles,
+  Trash2,
   Unlock,
   Upload,
   Volume2,
@@ -13,32 +14,34 @@ import {
 } from 'lucide-react';
 import type {
   AccessoryPreset,
-  Doll,
-  DollTrait,
   ExpressionState,
   JournalEntry,
   MemoryItem,
   OutfitPreset,
   RoomPreset,
+  Soul,
+  SoulTrait,
   VoiceName,
-} from '../types/doll';
-import { DOLL_STARTER_TEMPLATES, buildDollFromTemplate } from '../data/starterTemplates';
+} from '../types/soul';
+import { SOUL_STARTER_TEMPLATES, buildSoulFromTemplate } from '../data/starterTemplates';
 import {
   analyzeVoiceCloneSample,
-  assistDollArchitect,
-  synthesizeDollVoice,
+  assistSoulArchitect,
+  synthesizeSoulVoice,
 } from '../services/geminiClient';
-import { exportDollCard, renderExportPngBlob } from '../utils/cardFormat';
+import { exportSoulCard, renderExportPngBlob } from '../utils/cardFormat';
 import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
-import { DollAvatar } from './DollAvatar';
+import { ConfirmModal } from './ConfirmModal';
+import { HelpTip } from './HelpTip';
+import { SoulAvatar } from './SoulAvatar';
 import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
 
-interface DollEditorModalProps {
-  initialDoll: Doll | null;
+interface SoulEditorModalProps {
+  initialSoul: Soul | null;
   journals: JournalEntry[];
   memories: MemoryItem[];
-  onSave: (doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
-  onDelete?: (dollId: string) => void;
+  onSave: (soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  onDelete?: (soulId: string) => void;
   onClose: () => void;
 }
 
@@ -72,20 +75,20 @@ const ROOMS: Array<{ id: RoomPreset; label: string }> = [
   { id: 'loft', label: 'Book Loft' },
 ];
 
-function createBlankDoll(): Omit<Doll, 'id' | 'createdAt' | 'updatedAt'> {
-  return buildDollFromTemplate(DOLL_STARTER_TEMPLATES[0]);
+function createBlankSoul(): Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> {
+  return buildSoulFromTemplate(SOUL_STARTER_TEMPLATES[0]);
 }
 
-export const DollEditorModal: React.FC<DollEditorModalProps> = ({
-  initialDoll,
+export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
+  initialSoul,
   journals,
   memories,
   onSave,
   onDelete,
   onClose,
 }) => {
-  const [form, setForm] = useState<Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>>(() =>
-    initialDoll ? { ...initialDoll } : createBlankDoll()
+  const [form, setForm] = useState<Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>>(() =>
+    initialSoul ? { ...initialSoul } : createBlankSoul()
   );
   const [tab, setTab] = useState<EditorTab>('identity');
   const [conceptPrompt, setConceptPrompt] = useState('');
@@ -95,16 +98,17 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
   const [cloneNotes, setCloneNotes] = useState('');
   const [traitInput, setTraitInput] = useState('');
   const [interestInput, setInterestInput] = useState('');
-  const [vrmUrlInput, setVrmUrlInput] = useState(initialDoll?.avatarConfig.vrmUrl || '');
+  const [vrmUrlInput, setVrmUrlInput] = useState(initialSoul?.avatarConfig.vrmUrl || '');
   const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const vrmInputRef = React.useRef<HTMLInputElement | null>(null);
-  const uploadedBlobRef = React.useRef<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const vrmInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadedBlobRef = useRef<string | null>(null);
 
   const handleVrmFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (uploadedBlobRef.current && uploadedBlobRef.current !== initialDoll?.avatarConfig.vrmUrl) {
+    if (uploadedBlobRef.current && uploadedBlobRef.current !== initialSoul?.avatarConfig.vrmUrl) {
       URL.revokeObjectURL(uploadedBlobRef.current);
     }
     const blobUrl = URL.createObjectURL(file);
@@ -122,8 +126,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
     setIsAssisting(true);
     setErrorMsg(null);
     try {
-      const generated = await assistDollArchitect(conceptPrompt);
-      const nextTraits: DollTrait[] = Array.isArray(generated.traits)
+      const generated = await assistSoulArchitect(conceptPrompt);
+      const nextTraits: SoulTrait[] = Array.isArray(generated.traits)
         ? generated.traits.slice(0, 6).map((t: unknown, i: number) => ({
             label: String(t),
             locked: i < 2,
@@ -205,8 +209,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
       const sample =
         form.exampleMessage ||
         form.greeting ||
-        `Hey, it's ${form.name || 'your friend'}. Good to catch up today!`;
-      const audioUrl = await synthesizeDollVoice({
+        `Hey, it's ${form.name || 'your companion'}. Good to catch up today!`;
+      const audioUrl = await synthesizeSoulVoice({
         text: sample,
         voiceName: form.voiceName,
         voiceStyle: form.voiceStyle,
@@ -223,24 +227,24 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
   };
 
   const handleExportCard = () => {
-    if (!initialDoll) return;
-    const card = exportDollCard({ ...initialDoll, ...form }, journals, memories);
+    if (!initialSoul) return;
+    const card = exportSoulCard({ ...initialSoul, ...form }, journals, memories);
     const blob = new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(form.name || 'doll').toLowerCase().replace(/\s+/g, '_')}.dollhouse.json`;
+    a.download = `${(form.name || 'soul').toLowerCase().replace(/\s+/g, '_')}.soul.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const handleExportPngCard = async () => {
-    if (!initialDoll) return;
-    const blob = await renderExportPngBlob({ ...initialDoll, ...form }, journals, memories);
+    if (!initialSoul) return;
+    const blob = await renderExportPngBlob({ ...initialSoul, ...form }, journals, memories);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(form.name || 'doll').toLowerCase().replace(/\s+/g, '_')}.card.png`;
+    a.download = `${(form.name || 'soul').toLowerCase().replace(/\s+/g, '_')}.soul-card.png`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -248,18 +252,18 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
-      setErrorMsg('Please give your Doll a name.');
+      setErrorMsg('Please give your Soul a name.');
       setTab('identity');
       return;
     }
     if (!form.backstory.trim()) {
-      setErrorMsg('Add a short backstory so your Doll stays consistent.');
+      setErrorMsg('Add a short backstory so your Soul stays consistent.');
       setTab('backstory');
       return;
     }
     onSave({
       ...form,
-      id: initialDoll?.id,
+      id: initialSoul?.id,
       name: form.name.trim(),
       greeting:
         form.greeting.trim() ||
@@ -272,21 +276,21 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={initialDoll ? `Fine-tune ${initialDoll.name}` : 'Create new Doll'}
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      aria-label={initialSoul ? `Fine-tune ${initialSoul.name}` : 'Guided Soul Studio'}
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-3xl max-h-[93dvh] rounded-t-3xl sm:rounded-3xl bg-[#FAF8F5] dark:bg-[#171514] border border-[#E6E1DA] dark:border-[#2E2A27] flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-3xl max-h-[93dvh] rounded-t-3xl sm:rounded-3xl bg-[#FAF8F5] dark:bg-[#16161B] border border-[#E6E1DA] dark:border-[#272730] flex flex-col overflow-hidden shadow-2xl">
         <div className="sm:hidden w-10 h-1.5 bg-[#D4CEC6] dark:bg-[#3A3532] rounded-full mx-auto mt-2.5" />
 
         {/* Header */}
-        <div className="px-5 py-3.5 flex items-center justify-between border-b border-[#E6E1DA] dark:border-[#2A2624]">
+        <div className="px-5 py-3.5 flex items-center justify-between border-b border-[#E6E1DA] dark:border-[#272730]">
           <div className="flex items-center gap-3 min-w-0">
-            <DollAvatar name={form.name || 'New Doll'} src={form.avatarUrl} size="sm" />
+            <SoulAvatar name={form.name || 'New Soul'} src={form.avatarUrl} size="sm" />
             <div className="min-w-0">
               <h2 className="font-display text-lg font-semibold truncate">
-                {initialDoll ? `Fine-Tune ${initialDoll.name}` : 'Guided Doll Studio'}
+                {initialSoul ? `Fine-Tune ${initialSoul.name}` : 'Guided Soul Studio'}
               </h2>
-              <p className="text-xs text-[#6B635B] dark:text-[#A1988E]">
+              <p className="text-xs text-[#6B635B] dark:text-[#9898A6]">
                 Templates · Locked Traits · 3D Wardrobe · Voice Design · Quiet Hours
               </p>
             </div>
@@ -294,7 +298,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Doll editor"
+            aria-label="Close Soul studio"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5"
           >
             <X className="w-5 h-5" />
@@ -302,18 +306,18 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
         </div>
 
         {/* Guided Templates + AI Concept Auto-Builder */}
-        <div className="px-5 py-3 bg-white/60 dark:bg-[#1D1B1A] border-b border-[#E6E1DA] dark:border-[#2A2624] space-y-2.5">
-          {!initialDoll && (
+        <div className="px-5 py-3 bg-white/60 dark:bg-[#121217] border-b border-[#E6E1DA] dark:border-[#272730] space-y-2.5">
+          {!initialSoul && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <span className="text-[11px] font-semibold text-[#6B635B] dark:text-[#A1988E] shrink-0 mr-1">
+              <span className="text-[11px] font-semibold text-[#6B635B] dark:text-[#9898A6] shrink-0 mr-1">
                 Starter Templates:
               </span>
-              {DOLL_STARTER_TEMPLATES.map((tpl) => (
+              {SOUL_STARTER_TEMPLATES.map((tpl) => (
                 <button
                   key={tpl.id}
                   type="button"
-                  onClick={() => setForm(buildDollFromTemplate(tpl))}
-                  className="px-2.5 py-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] text-[11px] font-medium whitespace-nowrap shrink-0 hover:border-[#C85A44]"
+                  onClick={() => setForm(buildSoulFromTemplate(tpl))}
+                  className="px-2.5 py-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#1C1C22] text-[11px] font-medium whitespace-nowrap shrink-0 hover:border-[#D94A56]"
                 >
                   {tpl.label}
                 </button>
@@ -327,14 +331,14 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
               value={conceptPrompt}
               onChange={(e) => setConceptPrompt(e.target.value)}
               placeholder="Auto-draft from idea: e.g. 'An upbeat barista friend studying marine biology'"
-              aria-label="Concept prompt to auto-build Doll"
-              className="flex-1 min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#C85A44]"
+              aria-label="Concept prompt to auto-build Soul"
+              className="flex-1 min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#D94A56]"
             />
             <button
               type="button"
               onClick={handleArchitect}
               disabled={isAssisting || !conceptPrompt.trim()}
-              className="min-h-[40px] px-4 rounded-xl bg-[#1A1715] dark:bg-[#F4EFEA] text-white dark:text-[#111010] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
+              className="min-h-[40px] px-4 rounded-xl bg-[#1A1715] dark:bg-[#F2F2F5] text-white dark:text-[#0E0E11] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
             >
               <Sparkles className="w-3.5 h-3.5" />
               {isAssisting ? 'Drafting...' : 'Auto-Draft'}
@@ -343,7 +347,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
         </div>
 
         {/* Editor Tabs */}
-        <div className="px-5 pt-2 flex items-center gap-1 border-b border-[#E6E1DA] dark:border-[#2A2624] overflow-x-auto">
+        <div className="px-5 pt-2 flex items-center gap-1 border-b border-[#E6E1DA] dark:border-[#272730] overflow-x-auto">
           {(
             [
               ['identity', 'Identity'],
@@ -359,8 +363,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
               onClick={() => setTab(key)}
               className={`px-3.5 py-2 text-xs font-semibold rounded-t-xl whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 tab === key
-                  ? 'border-[#C85A44] text-[#C85A44] dark:border-[#E0735D] dark:text-[#E0735D]'
-                  : 'border-transparent text-[#6B635B] dark:text-[#A1988E] hover:text-[#1A1715] dark:hover:text-[#F4EFEA]'
+                  ? 'border-[#D94A56] text-[#D94A56]'
+                  : 'border-transparent text-[#6B635B] dark:text-[#9898A6] hover:text-[#1A1715] dark:hover:text-[#F2F2F5]'
               }`}
             >
               {label}
@@ -379,9 +383,9 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
           {tab === 'identity' && (
             <div className="space-y-4">
               <div className="flex items-center gap-4">
-                <DollAvatar name={form.name || 'Doll'} src={form.avatarUrl} size="lg" />
+                <SoulAvatar name={form.name || 'Soul'} src={form.avatarUrl} size="lg" />
                 <div className="flex-1 space-y-2">
-                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] text-xs font-medium cursor-pointer hover:border-[#C85A44]">
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-xs font-medium cursor-pointer hover:border-[#D94A56]">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload Portrait</span>
                     <input
@@ -397,90 +401,90 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     onChange={(e) => setForm((p) => ({ ...p, avatarUrl: e.target.value }))}
                     placeholder="Or paste portrait image URL"
                     aria-label="Portrait image URL"
-                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 py-2 text-xs"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="doll-name" className="block text-xs font-medium mb-1">
-                    Doll Name *
+                  <label htmlFor="soul-name" className="block text-xs font-medium mb-1">
+                    Soul Name *
                   </label>
                   <input
-                    id="doll-name"
+                    id="soul-name"
                     type="text"
                     required
                     value={form.name}
                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                     placeholder="e.g. Aria Vance"
-                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 text-sm"
+                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="doll-tagline" className="block text-xs font-medium mb-1">
+                  <label htmlFor="soul-tagline" className="block text-xs font-medium mb-1">
                     Role / Tagline
                   </label>
                   <input
-                    id="doll-tagline"
+                    id="soul-tagline"
                     type="text"
                     value={form.tagline}
                     onChange={(e) => setForm((p) => ({ ...p, tagline: e.target.value }))}
                     placeholder="e.g. Sound Designer · Studio Friend"
-                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 text-sm"
+                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="doll-pronouns" className="block text-xs font-medium mb-1">
+                  <label htmlFor="soul-pronouns" className="block text-xs font-medium mb-1">
                     Pronouns
                   </label>
                   <input
-                    id="doll-pronouns"
+                    id="soul-pronouns"
                     type="text"
                     value={form.pronouns}
                     onChange={(e) => setForm((p) => ({ ...p, pronouns: e.target.value }))}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 text-sm"
+                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="doll-relationship" className="block text-xs font-medium mb-1">
+                  <label htmlFor="soul-relationship" className="block text-xs font-medium mb-1">
                     Relationship
                   </label>
                   <input
-                    id="doll-relationship"
+                    id="soul-relationship"
                     type="text"
                     value={form.relationship}
                     onChange={(e) => setForm((p) => ({ ...p, relationship: e.target.value }))}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 text-sm"
+                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="doll-greeting" className="block text-xs font-medium mb-1">
+                <label htmlFor="soul-greeting" className="block text-xs font-medium mb-1">
                   First WhatsApp Greeting (Pure Texting, No Asterisks)
                 </label>
                 <textarea
-                  id="doll-greeting"
+                  id="soul-greeting"
                   rows={2}
                   value={form.greeting}
                   onChange={(e) => setForm((p) => ({ ...p, greeting: e.target.value }))}
                   placeholder="Hey! Just wrapped work—how's your day going?"
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-3 text-sm"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3 text-sm"
                 />
               </div>
 
               <div>
-                <label htmlFor="doll-example" className="block text-xs font-medium mb-1">
+                <label htmlFor="soul-example" className="block text-xs font-medium mb-1">
                   Example Text Cadence
                 </label>
                 <textarea
-                  id="doll-example"
+                  id="soul-example"
                   rows={2}
                   value={form.exampleMessage}
                   onChange={(e) => setForm((p) => ({ ...p, exampleMessage: e.target.value }))}
                   placeholder="wait did you seriously skip lunch again? go grab something real quick"
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-3 text-sm"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3 text-sm"
                 />
               </div>
             </div>
@@ -489,67 +493,79 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
           {tab === 'backstory' && (
             <div className="space-y-4">
               <div>
-                <label htmlFor="doll-backstory" className="block text-xs font-medium mb-1">
+                <label htmlFor="soul-backstory" className="block text-xs font-medium mb-1">
                   Custom Backstory *
                 </label>
                 <textarea
-                  id="doll-backstory"
+                  id="soul-backstory"
                   rows={3}
                   required
                   value={form.backstory}
                   onChange={(e) => setForm((p) => ({ ...p, backstory: e.target.value }))}
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-3 text-sm"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3 text-sm"
                 />
               </div>
 
               <div>
-                <label htmlFor="doll-key-memories" className="block text-xs font-medium mb-1">
+                <label htmlFor="soul-key-memories" className="block text-xs font-medium mb-1">
                   Key Core Memories (Always Pinned)
                 </label>
                 <textarea
-                  id="doll-key-memories"
+                  id="soul-key-memories"
                   rows={2}
                   value={form.keyMemories}
                   onChange={(e) => setForm((p) => ({ ...p, keyMemories: e.target.value }))}
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-3 text-sm"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3 text-sm"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="doll-directive" className="block text-xs font-medium mb-1">
+                  <label htmlFor="soul-directive" className="block text-xs font-medium mb-1">
                     Response Directive
                   </label>
                   <textarea
-                    id="doll-directive"
+                    id="soul-directive"
                     rows={2}
                     value={form.responseDirective}
                     onChange={(e) => setForm((p) => ({ ...p, responseDirective: e.target.value }))}
-                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-2.5 text-xs"
+                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 text-xs"
                   />
                 </div>
                 <div>
-                  <label htmlFor="doll-authors-note" className="block text-xs font-medium mb-1">
-                    Author&apos;s Note (Live Scene Direction)
-                  </label>
+                  <div className="flex items-center gap-1 mb-1">
+                    <label htmlFor="soul-authors-note" className="text-xs font-medium">
+                      Author&apos;s Note (Live Scene Direction)
+                    </label>
+                    <HelpTip
+                      title="Author's Note"
+                      body="Injected with high priority near the end of the prompt to nudge tone, pacing, or current situation without editing backstory."
+                    />
+                  </div>
                   <textarea
-                    id="doll-authors-note"
+                    id="soul-authors-note"
                     rows={2}
                     value={form.authorsNote}
                     onChange={(e) => setForm((p) => ({ ...p, authorsNote: e.target.value }))}
                     placeholder="e.g. Keep texts playful and remind them about the 4pm deadline"
-                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-2.5 text-xs"
+                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 text-xs"
                   />
                 </div>
               </div>
 
               {/* Locked Core Personality Traits */}
               <div>
-                <label htmlFor="doll-trait-add" className="block text-xs font-medium mb-1">
-                  Core Personality Traits ({form.traits.length}/6 · Tap Lock icon to make immutable)
-                </label>
+                <div className="flex items-center gap-1 mb-1">
+                  <label htmlFor="soul-trait-add" className="text-xs font-medium">
+                    Core Personality Traits ({form.traits.length}/6)
+                  </label>
+                  <HelpTip
+                    title="Locked vs Adaptive Traits"
+                    body="Locked traits stay immutable regardless of long-term drift. Unlocked traits gently adapt as your relationship evolves."
+                  />
+                </div>
                 <input
-                  id="doll-trait-add"
+                  id="soul-trait-add"
                   type="text"
                   value={traitInput}
                   onChange={(e) => setTraitInput(e.target.value)}
@@ -566,7 +582,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     }
                   }}
                   placeholder="Type trait + press Enter"
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 py-2 text-xs"
                 />
                 <div className="mt-2 flex flex-wrap gap-2 text-xs">
                   {form.traits.map((t, i) => (
@@ -574,8 +590,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                       key={i}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border ${
                         t.locked
-                          ? 'border-[#C85A44] bg-[#C85A44]/10 text-[#C85A44] dark:text-[#E0735D]'
-                          : 'border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A]'
+                          ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#D94A56]'
+                          : 'border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11]'
                       }`}
                     >
                       <button
@@ -590,7 +606,11 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         }
                         title={t.locked ? 'Locked immutable trait' : 'Adaptive trait'}
                       >
-                        {t.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3 opacity-60" />}
+                        {t.locked ? (
+                          <Lock className="w-3 h-3" />
+                        ) : (
+                          <Unlock className="w-3 h-3 opacity-60" />
+                        )}
                       </button>
                       <span>{t.label}</span>
                       <button
@@ -612,11 +632,11 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
               </div>
 
               <div>
-                <label htmlFor="doll-interest-add" className="block text-xs font-medium mb-1">
+                <label htmlFor="soul-interest-add" className="block text-xs font-medium mb-1">
                   Interests ({form.interests.length}/6)
                 </label>
                 <input
-                  id="doll-interest-add"
+                  id="soul-interest-add"
                   type="text"
                   value={interestInput}
                   onChange={(e) => setInterestInput(e.target.value)}
@@ -633,7 +653,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     }
                   }}
                   placeholder="Add interest + Enter"
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 py-2 text-xs"
                 />
                 <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                   {form.interests.map((t, i) => (
@@ -659,7 +679,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
           {tab === 'studio3d' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div className="space-y-2.5">
-                <div className="h-72 rounded-2xl overflow-hidden border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#09090d]">
+                <div className="h-72 rounded-2xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#09090d]">
                   <ThreeAvatarScene
                     config={form.avatarConfig}
                     interactive
@@ -669,10 +689,10 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                 </div>
 
                 {/* VRM Pipeline Selector & Custom Upload */}
-                <div className="rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-3 space-y-2 text-xs">
+                <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-[11px]">3D Rig (.VRM / Stylized Bust)</span>
-                    <span className="text-[10px] text-[#6B635B] dark:text-[#A1988E]">
+                    <span className="text-[10px] text-[#6B635B] dark:text-[#9898A6]">
                       {vrmStatus.state === 'loading'
                         ? 'Loading VRM...'
                         : vrmStatus.state === 'loaded'
@@ -699,7 +719,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         avatarConfig: { ...p.avatarConfig, vrmUrl: val || undefined },
                       }));
                     }}
-                    className="w-full min-h-[36px] rounded-lg border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 text-xs"
+                    className="w-full min-h-[36px] rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-2.5 text-xs"
                   >
                     {BUILTIN_VRM_PRESETS.map((preset) => (
                       <option key={preset.id} value={preset.url}>
@@ -718,7 +738,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                       onChange={(e) => setVrmUrlInput(e.target.value)}
                       placeholder="https://.../model.vrm"
                       aria-label="Custom VRM URL"
-                      className="flex-1 min-h-[34px] rounded-lg border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 text-[11px]"
+                      className="flex-1 min-h-[34px] rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-2.5 text-[11px]"
                     />
                     <button
                       type="button"
@@ -728,7 +748,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                           avatarConfig: { ...p.avatarConfig, vrmUrl: vrmUrlInput.trim() || undefined },
                         }))
                       }
-                      className="px-2.5 rounded-lg bg-[#C85A44] dark:bg-[#E0735D] text-white text-[11px] font-semibold"
+                      className="px-2.5 rounded-lg bg-[#D94A56] text-white text-[11px] font-semibold"
                     >
                       Load
                     </button>
@@ -738,7 +758,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => vrmInputRef.current?.click()}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] hover:border-[#C85A44] flex items-center gap-1.5 text-[11px] font-medium"
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] hover:border-[#D94A56] flex items-center gap-1.5 text-[11px] font-medium"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       Upload .vrm
@@ -749,7 +769,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         onClick={() => {
                           if (
                             uploadedBlobRef.current &&
-                            uploadedBlobRef.current !== initialDoll?.avatarConfig.vrmUrl
+                            uploadedBlobRef.current !== initialSoul?.avatarConfig.vrmUrl
                           ) {
                             URL.revokeObjectURL(uploadedBlobRef.current);
                             uploadedBlobRef.current = null;
@@ -760,7 +780,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                             avatarConfig: { ...p.avatarConfig, vrmUrl: undefined },
                           }));
                         }}
-                        className="text-[11px] text-[#6B635B] dark:text-[#A1988E] hover:text-[#C85A44]"
+                        className="text-[11px] text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]"
                       >
                         Reset to Bust
                       </button>
@@ -783,13 +803,13 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
 
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Palette className="w-4 h-4 text-[#C85A44]" />
+                  <Palette className="w-4 h-4 text-[#D94A56]" />
                   Wardrobe, Look & Room Customization
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   <label className="text-[11px] space-y-1">
-                    <span className="block text-[#6B635B] dark:text-[#A1988E]">Hair</span>
+                    <span className="block text-[#6B635B] dark:text-[#9898A6]">Hair</span>
                     <input
                       type="color"
                       value={form.avatarConfig.hairColor}
@@ -803,7 +823,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     />
                   </label>
                   <label className="text-[11px] space-y-1">
-                    <span className="block text-[#6B635B] dark:text-[#A1988E]">Skin</span>
+                    <span className="block text-[#6B635B] dark:text-[#9898A6]">Skin</span>
                     <input
                       type="color"
                       value={form.avatarConfig.skinTone}
@@ -817,7 +837,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     />
                   </label>
                   <label className="text-[11px] space-y-1">
-                    <span className="block text-[#6B635B] dark:text-[#A1988E]">Eyes</span>
+                    <span className="block text-[#6B635B] dark:text-[#9898A6]">Eyes</span>
                     <input
                       type="color"
                       value={form.avatarConfig.eyeColor}
@@ -833,7 +853,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-[11px] text-[#6B635B] dark:text-[#A1988E] mb-1">
+                  <span className="block text-[11px] text-[#6B635B] dark:text-[#9898A6] mb-1">
                     Wardrobe Outfit
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -849,8 +869,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         }
                         className={`px-2.5 py-1.5 rounded-xl border text-xs ${
                           form.avatarConfig.outfit === o.id
-                            ? 'border-[#C85A44] bg-[#C85A44]/10 text-[#C85A44]'
-                            : 'border-[#E6E1DA] dark:border-[#2E2A27]'
+                            ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#D94A56]'
+                            : 'border-[#E6E1DA] dark:border-[#272730]'
                         }`}
                       >
                         {o.label}
@@ -860,7 +880,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-[11px] text-[#6B635B] dark:text-[#A1988E] mb-1">
+                  <span className="block text-[11px] text-[#6B635B] dark:text-[#9898A6] mb-1">
                     Accessory
                   </span>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -876,8 +896,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         }
                         className={`px-2 py-1.5 rounded-xl border text-xs ${
                           form.avatarConfig.accessory === a.id
-                            ? 'border-[#C85A44] bg-[#C85A44]/10 text-[#C85A44]'
-                            : 'border-[#E6E1DA] dark:border-[#2E2A27]'
+                            ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#D94A56]'
+                            : 'border-[#E6E1DA] dark:border-[#272730]'
                         }`}
                       >
                         {a.label}
@@ -887,7 +907,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-[11px] text-[#6B635B] dark:text-[#A1988E] mb-1">
+                  <span className="block text-[11px] text-[#6B635B] dark:text-[#9898A6] mb-1">
                     3D Room Environment
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -903,8 +923,8 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         }
                         className={`px-2.5 py-1.5 rounded-xl border text-xs ${
                           form.avatarConfig.room === r.id
-                            ? 'border-[#C85A44] bg-[#C85A44]/10 text-[#C85A44]'
-                            : 'border-[#E6E1DA] dark:border-[#2E2A27]'
+                            ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#D94A56]'
+                            : 'border-[#E6E1DA] dark:border-[#272730]'
                         }`}
                       >
                         {r.label}
@@ -914,11 +934,14 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="doll-studio-expr" className="block text-[11px] text-[#6B635B] dark:text-[#A1988E] mb-1">
+                  <label
+                    htmlFor="soul-studio-expr"
+                    className="block text-[11px] text-[#6B635B] dark:text-[#9898A6] mb-1"
+                  >
                     Expression & Blendshape Preview
                   </label>
                   <select
-                    id="doll-studio-expr"
+                    id="soul-studio-expr"
                     value={form.avatarConfig.expression}
                     onChange={(e) =>
                       setForm((p) => ({
@@ -929,7 +952,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         },
                       }))
                     }
-                    className="w-full min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-2.5 text-xs"
+                    className="w-full min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-2.5 text-xs"
                   >
                     {(
                       ['neutral', 'happy', 'curious', 'thoughtful', 'amused', 'caring', 'surprised'] as ExpressionState[]
@@ -954,39 +977,45 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                     onClick={() => setForm((p) => ({ ...p, voiceName: v.name }))}
                     className={`p-3 rounded-xl border text-left transition-colors ${
                       form.voiceName === v.name
-                        ? 'border-[#C85A44] bg-[#C85A44]/10 dark:border-[#E0735D]'
-                        : 'border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A]'
+                        ? 'border-[#D94A56] bg-[#D94A56]/10'
+                        : 'border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11]'
                     }`}
                   >
                     <div className="text-sm font-semibold">{v.name}</div>
-                    <div className="text-xs text-[#6B635B] dark:text-[#A1988E]">{v.note}</div>
+                    <div className="text-xs text-[#6B635B] dark:text-[#9898A6]">{v.note}</div>
                   </button>
                 ))}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="doll-voice-style" className="block text-xs font-medium mb-1">
-                    Custom Voice Design (Text Description)
-                  </label>
+                  <div className="flex items-center gap-1 mb-1">
+                    <label htmlFor="soul-voice-style" className="text-xs font-medium">
+                      Custom Voice Design
+                    </label>
+                    <HelpTip
+                      title="Custom Voice Design"
+                      body="Describe cadence, pacing, and emotional warmth in natural language. Applied to both Live calls and voice messages."
+                    />
+                  </div>
                   <input
-                    id="doll-voice-style"
+                    id="soul-voice-style"
                     type="text"
                     value={form.voiceStyle}
                     onChange={(e) => setForm((p) => ({ ...p, voiceStyle: e.target.value }))}
                     placeholder="Warm, slightly raspy evening cadence..."
-                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 text-sm"
+                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="doll-voice-lang" className="block text-xs font-medium mb-1">
+                  <label htmlFor="soul-voice-lang" className="block text-xs font-medium mb-1">
                     Primary Spoken Language
                   </label>
                   <select
-                    id="doll-voice-lang"
+                    id="soul-voice-lang"
                     value={form.voiceLanguage}
                     onChange={(e) => setForm((p) => ({ ...p, voiceLanguage: e.target.value }))}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-3 text-sm"
+                    className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3 text-sm"
                   >
                     <option value="en-US">English (US)</option>
                     <option value="es-ES">Spanish</option>
@@ -999,9 +1028,9 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
               </div>
 
               {/* Voice Cloning from Audio Sample */}
-              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-4 space-y-2.5">
+              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Mic className="w-4 h-4 text-[#C85A44]" />
+                  <Mic className="w-4 h-4 text-[#D94A56]" />
                   Voice Clone Reference Analyzer
                 </div>
                 <input
@@ -1009,11 +1038,15 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                   value={cloneNotes}
                   onChange={(e) => setCloneNotes(e.target.value)}
                   placeholder="Optional timbre note (e.g. calm, brisk, soft-spoken)"
-                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-3 py-2 text-xs"
                 />
-                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] text-xs font-medium cursor-pointer hover:border-[#C85A44]">
+                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E6E1DA] dark:border-[#272730] text-xs font-medium cursor-pointer hover:border-[#D94A56]">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{isCloningVoice ? 'Analyzing voice sample...' : 'Upload Audio Sample (.mp3 / .wav / .webm)'}</span>
+                  <span>
+                    {isCloningVoice
+                      ? 'Analyzing voice sample...'
+                      : 'Upload Audio Sample (.mp3 / .wav / .webm)'}
+                  </span>
                   <input
                     type="file"
                     accept="audio/*"
@@ -1034,25 +1067,25 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                   type="button"
                   onClick={handlePreviewVoice}
                   disabled={isTestingVoice}
-                  className="px-4 py-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] text-xs font-semibold flex items-center gap-2 hover:border-[#C85A44]"
+                  className="px-4 py-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
                 >
                   <Volume2 className="w-4 h-4" />
                   {isTestingVoice ? 'Synthesizing...' : 'Preview Emotive Voice'}
                 </button>
-                {initialDoll && (
+                {initialSoul && (
                   <>
                     <button
                       type="button"
                       onClick={handleExportCard}
-                      className="px-4 py-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
+                      className="px-4 py-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
                     >
                       <Download className="w-4 h-4" />
-                      Export JSON Card
+                      Export .soul.json
                     </button>
                     <button
                       type="button"
                       onClick={handleExportPngCard}
-                      className="px-4 py-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
+                      className="px-4 py-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
                     >
                       <Download className="w-4 h-4" />
                       Export V2 PNG Card
@@ -1065,15 +1098,24 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
 
           {tab === 'proactive' && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-4 space-y-3">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold">Act On Its Own (Unprompted Texts)</div>
-                    <div className="text-xs text-[#6B635B] dark:text-[#A1988E]">
-                      Allows {form.name || 'this Doll'} to initiate follow-ups and check-ins outside quiet hours.
+                    <div className="text-sm font-semibold flex items-center gap-1.5">
+                      <label htmlFor="soul-act-on-own" className="cursor-pointer">
+                        Act On Its Own (Unprompted Texts)
+                      </label>
+                      <HelpTip
+                        title="Autonomous Check-Ins"
+                        body="Lets this Soul text, voice-note, or send selfies on its own schedule—and trigger installed-PWA notifications outside Quiet Hours."
+                      />
+                    </div>
+                    <div className="text-xs text-[#6B635B] dark:text-[#9898A6]">
+                      Allows {form.name || 'this Soul'} to initiate follow-ups and check-ins outside quiet hours.
                     </div>
                   </div>
                   <input
+                    id="soul-act-on-own"
                     type="checkbox"
                     checked={form.proactive.actOnItsOwn}
                     onChange={(e) =>
@@ -1082,9 +1124,9 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         proactive: { ...p.proactive, actOnItsOwn: e.target.checked },
                       }))
                     }
-                    className="h-5 w-5 accent-[#C85A44]"
+                    className="h-5 w-5 accent-[#D94A56] cursor-pointer"
                   />
-                </label>
+                </div>
 
                 <div>
                   <label htmlFor="proactive-dir" className="block text-xs font-medium mb-1">
@@ -1100,7 +1142,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         proactive: { ...p.proactive, directive: e.target.value },
                       }))
                     }
-                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] p-2.5 text-xs"
+                    className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] p-2.5 text-xs"
                   />
                 </div>
 
@@ -1117,24 +1159,28 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                         proactive: { ...p.proactive, frequencyMinutes: Number(e.target.value) },
                       }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-3 text-xs"
+                    className="w-full min-h-[40px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-3 text-xs"
                   >
                     <option value={0}>Manual button / on-demand only</option>
-                    <option value={1}>Every 1 minute (Live demo)</option>
+                    <option value={1}>Every 1 minute (Live check-in)</option>
                     <option value={15}>Every 15 minutes</option>
                     <option value={60}>Every 1 hour</option>
                   </select>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-4 space-y-3">
+              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Clock className="w-4 h-4 text-[#C85A44]" />
-                  Proactive Quiet Hours & Sleep/Wake Window
+                  <Clock className="w-4 h-4 text-[#D94A56]" />
+                  <span>Proactive Quiet Hours & Sleep/Wake Window</span>
+                  <HelpTip
+                    title="Quiet Hours & Sleep Window"
+                    body="No unprompted messages or OS notifications fire during Quiet Hours. Sleep/Wake adjusts the Soul's time awareness."
+                  />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                   <label className="space-y-1">
-                    <span className="text-[#6B635B] dark:text-[#A1988E]">Quiet Starts</span>
+                    <span className="text-[#6B635B] dark:text-[#9898A6]">Quiet Starts</span>
                     <input
                       type="time"
                       value={form.proactive.quietStart}
@@ -1144,11 +1190,11 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                           proactive: { ...p.proactive, quietStart: e.target.value },
                         }))
                       }
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-2.5 py-2"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[#6B635B] dark:text-[#A1988E]">Quiet Ends</span>
+                    <span className="text-[#6B635B] dark:text-[#9898A6]">Quiet Ends</span>
                     <input
                       type="time"
                       value={form.proactive.quietEnd}
@@ -1158,11 +1204,11 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                           proactive: { ...p.proactive, quietEnd: e.target.value },
                         }))
                       }
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-2.5 py-2"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[#6B635B] dark:text-[#A1988E]">Doll Sleeps</span>
+                    <span className="text-[#6B635B] dark:text-[#9898A6]">Soul Sleeps</span>
                     <input
                       type="time"
                       value={form.proactive.sleepStart}
@@ -1172,11 +1218,11 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                           proactive: { ...p.proactive, sleepStart: e.target.value },
                         }))
                       }
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-2.5 py-2"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[#6B635B] dark:text-[#A1988E]">Doll Wakes</span>
+                    <span className="text-[#6B635B] dark:text-[#9898A6]">Soul Wakes</span>
                     <input
                       type="time"
                       value={form.proactive.wakeTime}
@@ -1186,7 +1232,7 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                           proactive: { ...p.proactive, wakeTime: e.target.value },
                         }))
                       }
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-2.5 py-2"
                     />
                   </label>
                 </div>
@@ -1195,17 +1241,15 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
           )}
 
           {/* Footer Buttons */}
-          <div className="pt-3 border-t border-[#E6E1DA] dark:border-[#2A2624] flex items-center justify-between gap-3">
-            {initialDoll && onDelete ? (
+          <div className="pt-3 border-t border-[#E6E1DA] dark:border-[#272730] flex items-center justify-between gap-3">
+            {initialSoul && onDelete ? (
               <button
                 type="button"
-                onClick={() => {
-                  onDelete(initialDoll.id);
-                  onClose();
-                }}
-                className="px-3.5 py-2.5 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10"
               >
-                Delete Doll
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Soul
               </button>
             ) : (
               <div />
@@ -1215,20 +1259,36 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl text-xs font-medium border border-[#E6E1DA] dark:border-[#2E2A27]"
+                className="px-4 py-2.5 rounded-xl text-xs font-medium border border-[#E6E1DA] dark:border-[#272730]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-[#C85A44] dark:bg-[#E0735D] text-white"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-[#D94A56] text-white"
               >
-                {initialDoll ? 'Save Fine-Tuning' : 'Create Doll'}
+                {initialSoul ? 'Save Fine-Tuning' : 'Create Soul'}
               </button>
             </div>
           </div>
         </form>
       </div>
+
+      {initialSoul && onDelete && (
+        <ConfirmModal
+          open={confirmDeleteOpen}
+          title={`Delete ${initialSoul.name}?`}
+          description="This permanently deletes this Soul, its chat thread, memories, diary entries, and lorebook entries."
+          confirmLabel="Delete Soul"
+          tone="danger"
+          onCancel={() => setConfirmDeleteOpen(false)}
+          onConfirm={() => {
+            setConfirmDeleteOpen(false);
+            onDelete(initialSoul.id);
+            onClose();
+          }}
+        />
+      )}
     </div>
   );
 };

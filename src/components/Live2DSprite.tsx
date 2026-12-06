@@ -1,4 +1,4 @@
-import type { AvatarConfig, ExpressionState } from '../types/doll';
+import type { AvatarConfig, ExpressionState } from '../types/soul';
 
 interface Live2DSpriteProps {
   name: string;

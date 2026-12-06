@@ -2,12 +2,13 @@ import type {
   AppSettings,
   CalendarEvent,
   ChatMessage,
-  Doll,
   ExpressionState,
   JournalEntry,
   MemoryItem,
+  Soul,
   UserPersona,
-} from '../types/doll';
+} from '../types/soul';
+import { formatMindMapPromptBlock } from './mindMapEngine';
 
 export function getActiveMessageText(message: ChatMessage): string {
   if (!message.variants.length) return '';
@@ -182,11 +183,11 @@ export function isWithinQuietHours(quietStart: string, quietEnd: string, now = n
 export function matchJournalEntries(
   journals: JournalEntry[],
   recentText: string,
-  dollId: string,
+  soulId: string,
   maxEntries = 5
 ): JournalEntry[] {
   const haystack = recentText.toLowerCase();
-  const eligible = journals.filter((entry) => entry.dollId === dollId || entry.dollId === 'global');
+  const eligible = journals.filter((entry) => entry.soulId === soulId || entry.soulId === 'global');
 
   const pinned: JournalEntry[] = [];
   const triggered: { entry: JournalEntry; hits: number }[] = [];
@@ -218,15 +219,15 @@ export function matchJournalEntries(
  */
 export function retrieveRelevantMemories(
   memories: MemoryItem[],
-  dollId: string,
+  soulId: string,
   queryText: string,
   queryEmbedding?: number[],
   limit = 8
 ): MemoryItem[] {
-  const dollMemories = memories.filter((m) => m.dollId === dollId);
-  if (dollMemories.length === 0) return [];
+  const soulMemories = memories.filter((m) => m.soulId === soulId);
+  if (soulMemories.length === 0) return [];
 
-  const scored = dollMemories.map((memory) => {
+  const scored = soulMemories.map((memory) => {
     const semantic =
       queryEmbedding && memory.embedding && memory.embedding.length === queryEmbedding.length
         ? Math.max(0, cosineSimilarity(queryEmbedding, memory.embedding))
@@ -254,8 +255,8 @@ export function inferExpressionFromText(text: string): ExpressionState {
   return 'neutral';
 }
 
-export function buildDollSystemInstruction(params: {
-  doll: Doll;
+export function buildSoulSystemInstruction(params: {
+  soul: Soul;
   persona: UserPersona;
   settings: AppSettings;
   activeJournals: JournalEntry[];
@@ -268,11 +269,11 @@ export function buildDollSystemInstruction(params: {
     roomBackstory: string;
     roomDirective: string;
     roomScenario: string;
-    otherDolls: Doll[];
+    otherSouls: Soul[];
   };
 }): string {
   const {
-    doll,
+    soul,
     persona,
     activeJournals,
     relevantMemories,
@@ -284,53 +285,52 @@ export function buildDollSystemInstruction(params: {
   const userName = persona.name.trim() || 'You';
   const timeInfo = buildTimeAwarenessContext({
     lastMessageAt,
-    sleepStart: doll.proactive.sleepStart,
-    wakeTime: doll.proactive.wakeTime,
+    sleepStart: soul.proactive.sleepStart,
+    wakeTime: soul.proactive.wakeTime,
     calendarEvents,
   });
 
-  const lockedTraits = doll.traits.filter((t) => t.locked).map((t) => t.label);
-  const flexibleTraits = doll.traits.filter((t) => !t.locked).map((t) => t.label);
+  const lockedTraits = soul.traits.filter((t) => t.locked).map((t) => t.label);
+  const flexibleTraits = soul.traits.filter((t) => !t.locked).map((t) => t.label);
 
   const lines: string[] = [];
 
-  if (doll.systemPromptOverride.trim()) {
-    lines.push(doll.systemPromptOverride.trim());
+  if (soul.systemPromptOverride.trim()) {
+    lines.push(soul.systemPromptOverride.trim());
   }
 
   lines.push(
-    `You are ${doll.name} (${doll.pronouns || 'they/them'}), ${doll.tagline || 'a close friend'}.`,
-    `Relationship to ${userName}: ${doll.relationship || 'Close friend'}.`,
+    `You are ${soul.name} (${soul.pronouns || 'they/them'}), ${soul.tagline || 'a close friend'}.`,
+    `Relationship to ${userName}: ${soul.relationship || 'Close friend'}.`,
     'CRITICAL TEXTING RULE: You are texting in a real chat app like WhatsApp or iMessage.',
     'NEVER use asterisks (*actions*), stage directions, physical narration, or third-person roleplay prose.',
     'Write direct, authentic text messages the way a real human texts on their phone—natural cadence, occasional contractions, natural brevity or detail depending on the topic.',
     'Never refer to yourself as an AI or language model.'
   );
 
-  if (doll.backstory.trim()) {
-    lines.push(`\n[Backstory]\n${doll.backstory.trim()}`);
+  if (soul.backstory.trim()) {
+    lines.push(`\n[Backstory]\n${soul.backstory.trim()}`);
   }
 
   if (lockedTraits.length > 0 || flexibleTraits.length > 0) {
     lines.push(
-      `\n[Core Personality]\nLocked Immutable Core Traits: ${lockedTraits.join(', ') || 'None'}\nAdaptive Traits: ${flexibleTraits.join(', ') || 'Balanced'}\nInterests: ${doll.interests.join(', ') || 'Daily life'}`
+      `\n[Core Personality]\nLocked Immutable Core Traits: ${lockedTraits.join(', ') || 'None'}\nAdaptive Traits: ${flexibleTraits.join(', ') || 'Balanced'}\nInterests: ${soul.interests.join(', ') || 'Daily life'}`
     );
   }
 
-  if (doll.keyMemories.trim()) {
-    lines.push(`\n[Key Core Memories]\n${doll.keyMemories.trim()}`);
+  if (soul.keyMemories.trim()) {
+    lines.push(`\n[Key Core Memories]\n${soul.keyMemories.trim()}`);
   }
 
-  if (doll.learnedContext.trim() || doll.sharedNotes.trim()) {
+  if (soul.learnedContext.trim() || soul.sharedNotes.trim()) {
     lines.push(
-      `\n[Learned Context & Shared Notes]\nLearned Context: ${doll.learnedContext.trim() || 'None yet'}\nShared Notes: ${doll.sharedNotes.trim() || 'None'}`
+      `\n[Learned Context & Shared Notes]\nLearned Context: ${soul.learnedContext.trim() || 'None yet'}\nShared Notes: ${soul.sharedNotes.trim() || 'None'}`
     );
   }
 
-  if (doll.mindMap.currentMood || doll.mindMap.currentGoal || doll.mindMap.dynamicWithUser) {
-    lines.push(
-      `\n[Current Mind State]\nMood: ${doll.mindMap.currentMood}\nGoal: ${doll.mindMap.currentGoal}\nDynamic: ${doll.mindMap.dynamicWithUser}`
-    );
+  const mindMapBlock = formatMindMapPromptBlock(soul.mindMap);
+  if (mindMapBlock) {
+    lines.push(mindMapBlock);
   }
 
   const cascaded = relevantMemories.filter((m) => m.tier === 'cascaded');
@@ -361,25 +361,25 @@ export function buildDollSystemInstruction(params: {
 
   if (groupContext) {
     lines.push(
-      `\n[Group Chat: ${groupContext.roomTitle}]\nGroup Backstory: ${groupContext.roomBackstory || 'Shared friend group'}\nScene: ${groupContext.roomScenario || 'Group text thread'}\nGroup Directive: ${groupContext.roomDirective || 'Keep banter natural'}\nOther Dolls in chat: ${groupContext.otherDolls.map((d) => `${d.name} (${d.tagline})`).join(', ') || 'None'}\nText ONLY as ${doll.name}. Do not speak for others.`
+      `\n[Group Chat: ${groupContext.roomTitle}]\nGroup Backstory: ${groupContext.roomBackstory || 'Shared friend group'}\nScene: ${groupContext.roomScenario || 'Group text thread'}\nGroup Directive: ${groupContext.roomDirective || 'Keep banter natural'}\nOther Souls in chat: ${groupContext.otherSouls.map((s) => `${s.name} (${s.tagline})`).join(', ') || 'None'}\nText ONLY as ${soul.name}. Do not speak for others.`
     );
   }
 
-  if (doll.responseDirective.trim()) {
-    lines.push(`\n[Response Directive]\n${doll.responseDirective.trim()}`);
+  if (soul.responseDirective.trim()) {
+    lines.push(`\n[Response Directive]\n${soul.responseDirective.trim()}`);
   }
 
-  if (doll.authorsNote.trim() || oocDirective?.trim()) {
+  if (soul.authorsNote.trim() || oocDirective?.trim()) {
     lines.push(
-      `\n[Author's Note / Live OOC Direction — High Priority]\n${[doll.authorsNote.trim(), oocDirective?.trim()].filter(Boolean).join('\n')}`
+      `\n[Author's Note / Live OOC Direction — High Priority]\n${[soul.authorsNote.trim(), oocDirective?.trim()].filter(Boolean).join('\n')}`
     );
   }
 
-  if (doll.exampleMessage.trim()) {
-    lines.push(`\n[Example Texting Cadence]\n${doll.exampleMessage.trim()}`);
+  if (soul.exampleMessage.trim()) {
+    lines.push(`\n[Example Texting Cadence]\n${soul.exampleMessage.trim()}`);
   }
 
-  return lines.join('\n').replace(/\{\{user\}\}/gi, userName).replace(/\{\{char\}\}/gi, doll.name);
+  return lines.join('\n').replace(/\{\{user\}\}/gi, userName).replace(/\{\{char\}\}/gi, soul.name);
 }
 
 /**
@@ -387,8 +387,8 @@ export function buildDollSystemInstruction(params: {
  */
 export function buildGeminiContents(
   messages: ChatMessage[],
-  dollId: string,
-  dollsById: Record<string, Doll>,
+  soulId: string,
+  soulsById: Record<string, Soul>,
   windowSize: number
 ): Array<{
   role: 'user' | 'model';
@@ -406,11 +406,11 @@ export function buildGeminiContents(
     const hasInlineImg = Boolean(msg.imageUrl && msg.imageUrl.startsWith('data:'));
     if (!text && !hasInlineImg) continue;
 
-    const isTargetDoll = msg.role === 'doll' && (!msg.speakerDollId || msg.speakerDollId === dollId);
-    const geminiRole: 'user' | 'model' = isTargetDoll ? 'model' : 'user';
+    const isTargetSoul = msg.role === 'soul' && (!msg.speakerSoulId || msg.speakerSoulId === soulId);
+    const geminiRole: 'user' | 'model' = isTargetSoul ? 'model' : 'user';
     const formattedText =
-      msg.role === 'doll' && msg.speakerDollId && msg.speakerDollId !== dollId
-        ? `[${dollsById[msg.speakerDollId]?.name ?? 'Friend'}]: ${text}`
+      msg.role === 'soul' && msg.speakerSoulId && msg.speakerSoulId !== soulId
+        ? `[${soulsById[msg.speakerSoulId]?.name ?? 'Friend'}]: ${text}`
         : text;
 
     const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];

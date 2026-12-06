@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  Bell,
   Box,
   Command,
   Database,
@@ -17,15 +18,22 @@ import type {
   AccessoryPreset,
   AppSettings,
   ChatShortcut,
-  Doll,
-  DollhouseState,
   ExpressionState,
   GeminiModelId,
   OutfitPreset,
   RoomPreset,
+  Soul,
+  SoulEngineState,
   ThinkingMode,
-} from '../types/doll';
+} from '../types/soul';
+import {
+  buildSoulNotificationPayload,
+  dispatchSoulNotification,
+  getNotificationPermissionState,
+  requestBrowserNotificationPermission,
+} from '../utils/notifications';
 import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
+import { HelpTip } from './HelpTip';
 import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
 
 // ============================================================================
@@ -33,28 +41,28 @@ import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
 // ============================================================================
 export const AvatarStudioModal: React.FC<{
   open: boolean;
-  doll: Doll;
-  onUpdateDollPatch: (dollId: string, patch: Partial<Doll>) => void;
+  soul: Soul | null;
+  onUpdateSoulPatch: (soulId: string, patch: Partial<Soul>) => void;
   onClose: () => void;
-}> = ({ open, doll, onUpdateDollPatch, onClose }) => {
+}> = ({ open, soul, onUpdateSoulPatch, onClose }) => {
   const vrmFileRef = useRef<HTMLInputElement | null>(null);
   const prevBlobRef = useRef<string | null>(null);
-  const [vrmInput, setVrmInput] = useState(doll.avatarConfig.vrmUrl || '');
+  const [vrmInput, setVrmInput] = useState(soul?.avatarConfig.vrmUrl || '');
   const [arPreview, setArPreview] = useState(false);
   const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
 
-  if (!open) return null;
+  if (!open || !soul) return null;
 
-  const updateCfg = (patch: Partial<Doll['avatarConfig']>) => {
-    onUpdateDollPatch(doll.id, {
-      avatarConfig: { ...doll.avatarConfig, ...patch },
+  const updateCfg = (patch: Partial<Soul['avatarConfig']>) => {
+    onUpdateSoulPatch(soul.id, {
+      avatarConfig: { ...soul.avatarConfig, ...patch },
     });
   };
 
   const handleVrmUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (prevBlobRef.current && prevBlobRef.current !== doll.avatarConfig.vrmUrl) {
+    if (prevBlobRef.current && prevBlobRef.current !== soul.avatarConfig.vrmUrl) {
       URL.revokeObjectURL(prevBlobRef.current);
     }
     const blobUrl = URL.createObjectURL(file);
@@ -79,7 +87,7 @@ export const AvatarStudioModal: React.FC<{
             </div>
             <div>
               <h2 className="font-display text-base font-semibold">
-                3D VRM Wardrobe & Room Studio · {doll.name}
+                3D VRM Wardrobe & Room Studio · {soul.name}
               </h2>
               <p className="text-xs text-[#9898A6]">
                 Load custom .vrm avatars or customize procedural outfit, room stage, and AR
@@ -100,7 +108,7 @@ export const AvatarStudioModal: React.FC<{
           <div className="space-y-3">
             <div className="h-80 rounded-2xl border border-[#272730] bg-[#09090d] overflow-hidden relative">
               <ThreeAvatarScene
-                config={doll.avatarConfig}
+                config={soul.avatarConfig}
                 arMode={arPreview}
                 interactive
                 onVrmStatusChange={setVrmStatus}
@@ -133,8 +141,8 @@ export const AvatarStudioModal: React.FC<{
               <select
                 aria-label="Preset VRM model"
                 value={
-                  BUILTIN_VRM_PRESETS.some((p) => p.url === (doll.avatarConfig.vrmUrl || ''))
-                    ? doll.avatarConfig.vrmUrl || ''
+                  BUILTIN_VRM_PRESETS.some((p) => p.url === (soul.avatarConfig.vrmUrl || ''))
+                    ? soul.avatarConfig.vrmUrl || ''
                     : '__custom__'
                 }
                 onChange={(e) => {
@@ -150,7 +158,7 @@ export const AvatarStudioModal: React.FC<{
                     {preset.label}
                   </option>
                 ))}
-                {!BUILTIN_VRM_PRESETS.some((p) => p.url === (doll.avatarConfig.vrmUrl || '')) && (
+                {!BUILTIN_VRM_PRESETS.some((p) => p.url === (soul.avatarConfig.vrmUrl || '')) && (
                   <option value="__custom__">Custom Uploaded / URL .VRM</option>
                 )}
               </select>
@@ -179,11 +187,11 @@ export const AvatarStudioModal: React.FC<{
                   <Upload className="w-3.5 h-3.5" />
                   Upload .vrm file
                 </button>
-                {doll.avatarConfig.vrmUrl && (
+                {soul.avatarConfig.vrmUrl && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (prevBlobRef.current && prevBlobRef.current !== doll.avatarConfig.vrmUrl) {
+                      if (prevBlobRef.current && prevBlobRef.current !== soul.avatarConfig.vrmUrl) {
                         URL.revokeObjectURL(prevBlobRef.current);
                         prevBlobRef.current = null;
                       }
@@ -215,7 +223,7 @@ export const AvatarStudioModal: React.FC<{
                 <span className="block font-medium text-[#9898A6]">Hair</span>
                 <input
                   type="color"
-                  value={doll.avatarConfig.hairColor}
+                  value={soul.avatarConfig.hairColor}
                   onChange={(e) => updateCfg({ hairColor: e.target.value })}
                   className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
                 />
@@ -224,7 +232,7 @@ export const AvatarStudioModal: React.FC<{
                 <span className="block font-medium text-[#9898A6]">Skin</span>
                 <input
                   type="color"
-                  value={doll.avatarConfig.skinTone}
+                  value={soul.avatarConfig.skinTone}
                   onChange={(e) => updateCfg({ skinTone: e.target.value })}
                   className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
                 />
@@ -233,7 +241,7 @@ export const AvatarStudioModal: React.FC<{
                 <span className="block font-medium text-[#9898A6]">Eyes</span>
                 <input
                   type="color"
-                  value={doll.avatarConfig.eyeColor}
+                  value={soul.avatarConfig.eyeColor}
                   onChange={(e) => updateCfg({ eyeColor: e.target.value })}
                   className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
                 />
@@ -249,7 +257,7 @@ export const AvatarStudioModal: React.FC<{
                     type="button"
                     onClick={() => updateCfg({ outfit: o })}
                     className={`min-h-[38px] rounded-xl border capitalize font-medium ${
-                      doll.avatarConfig.outfit === o
+                      soul.avatarConfig.outfit === o
                         ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
                         : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
                     }`}
@@ -269,7 +277,7 @@ export const AvatarStudioModal: React.FC<{
                     type="button"
                     onClick={() => updateCfg({ room: r })}
                     className={`min-h-[38px] rounded-xl border capitalize font-medium ${
-                      doll.avatarConfig.room === r
+                      soul.avatarConfig.room === r
                         ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
                         : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
                     }`}
@@ -289,7 +297,7 @@ export const AvatarStudioModal: React.FC<{
                     type="button"
                     onClick={() => updateCfg({ accessory: a })}
                     className={`min-h-[38px] rounded-xl border capitalize font-medium ${
-                      doll.avatarConfig.accessory === a
+                      soul.avatarConfig.accessory === a
                         ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
                         : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
                     }`}
@@ -306,7 +314,7 @@ export const AvatarStudioModal: React.FC<{
               </label>
               <select
                 id="studio-expr"
-                value={doll.avatarConfig.expression}
+                value={soul.avatarConfig.expression}
                 onChange={(e) => updateCfg({ expression: e.target.value as ExpressionState })}
                 className="w-full min-h-[40px] rounded-xl border border-[#272730] bg-[#0E0E11] px-3 text-xs text-[#F2F2F5]"
               >
@@ -480,24 +488,76 @@ export const ShortcutsCheatSheetModal: React.FC<{
 // ============================================================================
 export const SystemSettingsModal: React.FC<{
   open: boolean;
-  state: DollhouseState;
+  state: SoulEngineState;
+  activeSoul?: Soul | null;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
-  onRestoreBackup: (next: DollhouseState) => void;
+  onRestoreBackup: (next: unknown) => void;
+  onOpenSoulFromNotification?: (soulId: string) => void;
   onClose: () => void;
-}> = ({ open, state, onUpdateSettings, onRestoreBackup, onClose }) => {
+}> = ({
+  open,
+  state,
+  activeSoul,
+  onUpdateSettings,
+  onRestoreBackup,
+  onOpenSoulFromNotification,
+  onClose,
+}) => {
   const restoreRef = useRef<HTMLInputElement | null>(null);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermissionState()
+  );
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
 
   if (!open) return null;
 
   const { settings } = state;
+
+  const handleToggleNotifications = async (enabled: boolean) => {
+    setNotifMsg(null);
+    if (!enabled) {
+      onUpdateSettings({ notificationsEnabled: false });
+      return;
+    }
+    const perm = await requestBrowserNotificationPermission();
+    setNotifPerm(perm);
+    if (perm === 'granted') {
+      onUpdateSettings({ notificationsEnabled: true });
+      setNotifMsg('Notifications enabled.');
+    } else {
+      onUpdateSettings({ notificationsEnabled: false });
+      setNotifMsg('Notification permission denied or unavailable.');
+    }
+  };
+
+  const handleTestNotification = async () => {
+    setNotifMsg(null);
+    let perm = getNotificationPermissionState();
+    if (perm === 'default') perm = await requestBrowserNotificationPermission();
+    setNotifPerm(perm);
+    if (perm !== 'granted') {
+      setNotifMsg('Please allow notifications first.');
+      return;
+    }
+    const ok = await dispatchSoulNotification(
+      buildSoulNotificationPayload({
+        soul: activeSoul || { id: '', name: 'Soul Engine', avatarUrl: '/pwa-192x192.png' },
+        previewText: activeSoul
+          ? `Hey! Tap to open our thread in Soul Engine.`
+          : `Soul Engine notifications are working.`,
+      }),
+      onOpenSoulFromNotification
+    );
+    setNotifMsg(ok ? 'Test notification sent!' : 'Notification blocked by iframe sandbox.');
+  };
 
   const handleExportBackup = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `dollhouse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `soul-engine-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     setBackupNotice('Exported full local database backup.');
@@ -507,12 +567,12 @@ export const SystemSettingsModal: React.FC<{
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const parsed = JSON.parse(await file.text()) as DollhouseState;
-      if (!Array.isArray(parsed.dolls) || !parsed.threads) {
-        throw new Error('Invalid Dollhouse backup JSON.');
+      const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
+      if (!Array.isArray(parsed.souls) && !Array.isArray(parsed.dolls)) {
+        throw new Error('Invalid Soul Engine backup JSON.');
       }
       onRestoreBackup(parsed);
-      setBackupNotice('Restored full Dollhouse database successfully.');
+      setBackupNotice('Restored Soul Engine database successfully.');
     } catch (err) {
       setBackupNotice((err as Error).message);
     } finally {
@@ -547,19 +607,25 @@ export const SystemSettingsModal: React.FC<{
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           <div className="space-y-2">
-            <div className="font-semibold text-[#9898A6]">Active Free-Tier Gemini Model</div>
+            <div className="flex items-center gap-1.5 font-semibold text-[#9898A6]">
+              <span>Active Gemini Model</span>
+              <HelpTip
+                title="Gemini 3.5 Flash Lite Default"
+                body="Gemini 3.5 Flash Lite handles texting, Mind Map synthesis, and group turns cleanly and quickly."
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {(
                 [
                   [
                     'gemini-3.1-flash-lite',
-                    'Gemini 3.1 Flash Lite (Fast)',
-                    'Ultra-fast low-latency replies & reactions',
+                    'Gemini 3.5 Flash Lite (Default)',
+                    'Ultra-fast replies, Mind Map synthesis & group banter',
                   ],
                   [
                     'gemini-4-hydrogen',
-                    'Gemini Flash (Nuanced)',
-                    'Deep memory synthesis, web search & multimodal',
+                    'Gemini Flash (Deep Mode)',
+                    'Extended thinking budget for intricate nuance',
                   ],
                 ] as Array<[GeminiModelId, string, string]>
               ).map(([id, title, desc]) => (
@@ -578,6 +644,35 @@ export const SystemSettingsModal: React.FC<{
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold flex items-center gap-1.5">
+                <Bell className="w-3.5 h-3.5 text-[#D94A56]" />
+                PWA Text Notifications
+              </span>
+              <span className="text-[10px] font-mono-tabular text-[#9898A6]">{notifPerm}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.notificationsEnabled && notifPerm === 'granted'}
+                  onChange={(e) => void handleToggleNotifications(e.target.checked)}
+                  className="accent-[#D94A56]"
+                />
+                <span>Alert on autonomous Soul texts</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleTestNotification()}
+                className="px-2.5 py-1 rounded-lg border border-[#272730] bg-[#16161B] hover:border-[#D94A56] font-semibold"
+              >
+                Test Notification
+              </button>
+            </div>
+            {notifMsg && <div className="text-[11px] text-[#D94A56]">{notifMsg}</div>}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -600,7 +695,7 @@ export const SystemSettingsModal: React.FC<{
             </div>
             <div>
               <label htmlFor="sys-consolidate" className="block font-medium text-[#9898A6] mb-1">
-                Memory Consolidation
+                Memory & Mind Consolidation
               </label>
               <select
                 id="sys-consolidate"
@@ -610,9 +705,9 @@ export const SystemSettingsModal: React.FC<{
                 }
                 className="w-full min-h-[38px] rounded-xl border border-[#272730] bg-[#0E0E11] px-2.5 text-xs"
               >
+                <option value={4}>Every 4 turns</option>
                 <option value={6}>Every 6 turns</option>
-                <option value={8}>Every 8 turns</option>
-                <option value={14}>Every 14 turns</option>
+                <option value={10}>Every 10 turns</option>
                 <option value={0}>Manual only</option>
               </select>
             </div>
@@ -678,7 +773,7 @@ export const SystemSettingsModal: React.FC<{
               Local Database Backup & Restore
             </div>
             <p className="text-[11px] text-[#9898A6]">
-              Export or restore all Dolls, threads, memories, diaries, journals, personas, and schedules.
+              Export or restore all Souls, 6-layer Mind Maps, threads, memories, diaries, journals, personas, and schedules.
             </p>
             <div className="flex flex-wrap gap-2">
               <button

@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 
-interface DollAvatarProps {
+interface SoulAvatarProps {
   name: string;
   src?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }
 
-const SIZE_CLASSES: Record<NonNullable<DollAvatarProps['size']>, string> = {
+const SIZE_CLASSES: Record<NonNullable<SoulAvatarProps['size']>, string> = {
   xs: 'h-7 w-7 text-xs',
   sm: 'h-9 w-9 text-xs',
   md: 'h-11 w-11 text-sm',
@@ -24,7 +24,7 @@ const FALLBACK_TONES = [
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return 'D';
+  if (!parts.length) return 'S';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
@@ -37,7 +37,7 @@ function pickTone(name: string): string {
   return FALLBACK_TONES[Math.abs(hash) % FALLBACK_TONES.length];
 }
 
-export const DollAvatar: React.FC<DollAvatarProps> = ({
+export const SoulAvatar: React.FC<SoulAvatarProps> = ({
   name,
   src,
   size = 'md',

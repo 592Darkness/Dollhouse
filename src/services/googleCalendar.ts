@@ -8,7 +8,7 @@ import {
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { CalendarEvent } from '../types/doll';
+import type { CalendarEvent } from '../types/soul';
 
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 
@@ -46,7 +46,7 @@ export async function signOutGoogleCalendar(): Promise<void> {
   await signOut(auth);
 }
 
-export async function fetchGoogleCalendarEvents(dollId: string): Promise<CalendarEvent[]> {
+export async function fetchGoogleCalendarEvents(soulId: string): Promise<CalendarEvent[]> {
   let token = cachedAccessToken;
   if (!token) {
     const res = await signInGoogleCalendar();
@@ -95,7 +95,7 @@ export async function fetchGoogleCalendarEvents(dollId: string): Promise<Calenda
     .filter((item) => item.start?.dateTime || item.start?.date)
     .map((item) => ({
       id: `gcal-${item.id}`,
-      dollId,
+      soulId,
       title: item.summary || 'Busy Block',
       dateTimeISO: item.start?.dateTime || new Date(`${item.start?.date}T09:00:00`).toISOString(),
       notes: item.description ? item.description.slice(0, 140) : 'Synced from Google Calendar',

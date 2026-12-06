@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Camera,
   Globe,
   Hand,
@@ -7,17 +8,24 @@ import {
   MicOff,
   Monitor,
   PhoneOff,
+  RefreshCw,
   Sparkles,
   VideoOff,
   X,
 } from 'lucide-react';
-import type { Doll } from '../types/doll';
+import type { Soul } from '../types/soul';
+import {
+  base64Pcm16ToFloat32,
+  createLiveMicWorkletUrl,
+  float32ToPcm16Base64,
+} from '../utils/liveAudio';
+import { formatMindMapPromptBlock } from '../utils/mindMapEngine';
 import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
 interface CallModalProps {
   open: boolean;
   initialVideo: boolean;
-  doll: Doll;
+  soul: Soul;
   userName: string;
   onClose: () => void;
 }
@@ -31,44 +39,19 @@ const LANGUAGES = [
   { code: 'de-DE', label: 'German' },
 ];
 
-function pcmFloat32ToBase64(float32: Float32Array): string {
-  const int16 = new Int16Array(float32.length);
-  for (let i = 0; i < float32.length; i++) {
-    const s = Math.max(-1, Math.min(1, float32[i]));
-    int16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-  }
-  const bytes = new Uint8Array(int16.buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
+const LIVE_CONNECT_TIMEOUT_MS = 12000;
 
-function base64ToFloat32Pcm(base64: string): Float32Array<ArrayBuffer> {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const int16 = new Int16Array(bytes.buffer);
-  const float32 = new Float32Array(new ArrayBuffer(int16.length * 4));
-  for (let i = 0; i < int16.length; i++) {
-    float32[i] = int16[i] / 0x8000;
-  }
-  return float32;
-}
-
-export function CallModal({ open, initialVideo, doll, userName, onClose }: CallModalProps) {
+export function CallModal({ open, initialVideo, soul, userName, onClose }: CallModalProps) {
   const [status, setStatus] = useState<'connecting' | 'live' | 'error'>('connecting');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [screenOn, setScreenOn] = useState(false);
   const [arMode, setArMode] = useState(false);
-  const [language, setLanguage] = useState(doll.voiceLanguage || 'en-US');
+  const [language, setLanguage] = useState(soul.voiceLanguage || 'en-US');
   const [userCaption, setUserCaption] = useState('');
-  const [dollCaption, setDollCaption] = useState('');
+  const [soulCaption, setSoulCaption] = useState('');
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -83,6 +66,10 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
   const nextStartTimeRef = useRef(0);
 
   useEffect(() => {
+    setLanguage(soul.voiceLanguage || 'en-US');
+  }, [soul.id, soul.voiceLanguage]);
+
+  useEffect(() => {
     if (!open) return;
 
     let cancelled = false;
@@ -90,12 +77,17 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
     let inputCtx: AudioContext | null = null;
     let outputCtx: AudioContext | null = null;
     let analyser: AnalyserNode | null = null;
+    let workletNode: AudioWorkletNode | null = null;
+    let scriptNode: ScriptProcessorNode | null = null;
+    let workletBlobUrl: string | null = null;
     let levelRaf = 0;
+    let connectTimer = 0;
+    let sessionReady = false;
 
     setStatus('connecting');
     setErrorMsg(null);
     setUserCaption('');
-    setDollCaption('');
+    setSoulCaption('');
 
     const stopQueuedPlayback = () => {
       for (const src of queuedSourcesRef.current) {
@@ -112,21 +104,51 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
       speakingLevelRef.current = 0;
     };
 
+    const failCall = (msg: string) => {
+      if (cancelled) return;
+      window.clearTimeout(connectTimer);
+      setStatus('error');
+      setErrorMsg(msg);
+    };
+
     async function bootCall() {
+      connectTimer = window.setTimeout(() => {
+        if (!sessionReady && !cancelled) {
+          wsRef.current?.close();
+          failCall(
+            'Gemini Live connection timed out after 12s. Check your connection or GEMINI_API_KEY and tap Retry.'
+          );
+        }
+      }, LIVE_CONNECT_TIMEOUT_MS);
+
       try {
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const params = new URLSearchParams({
-          dollName: doll.name,
-          voiceName: doll.voiceName,
-          language,
-          userName,
-          backstory: doll.backstory,
-        });
-        const ws = new WebSocket(`${protocol}//${window.location.host}/ws/live-call?${params.toString()}`);
-        wsRef.current = ws;
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Microphone capture is not supported in this browser.');
+        }
+
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+        } catch (micErr) {
+          const domErr = micErr as DOMException;
+          if (domErr?.name === 'NotAllowedError' || domErr?.name === 'PermissionDeniedError') {
+            throw new Error('Microphone permission denied. Please allow microphone access and tap Retry.');
+          }
+          throw new Error('Microphone unavailable. Connect a microphone and tap Retry.');
+        }
+
+        if (cancelled) return;
 
         inputCtx = new AudioContext({ sampleRate: 16000 });
         outputCtx = new AudioContext({ sampleRate: 24000 });
+        await inputCtx.resume().catch(() => {});
+        await outputCtx.resume().catch(() => {});
+
         analyser = outputCtx.createAnalyser();
         analyser.fftSize = 128;
         analyser.connect(outputCtx.destination);
@@ -142,21 +164,85 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
         };
         levelRaf = requestAnimationFrame(updateSpeakLevel);
 
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (cancelled) return;
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const params = new URLSearchParams({
+          soulName: soul.name,
+          voiceName: soul.voiceName,
+          language,
+          userName,
+        });
+        const ws = new WebSocket(`${protocol}//${window.location.host}/ws/live-call?${params.toString()}`);
+        wsRef.current = ws;
+
+        const lockedTraits = soul.traits.filter((t) => t.locked).map((t) => t.label);
+        const mindMapBlock = formatMindMapPromptBlock(soul.mindMap);
+        const systemInstruction = [
+          `You are ${soul.name} (${soul.pronouns || 'they/them'}), ${soul.tagline || 'a close companion'}.`,
+          `Speaking live with ${userName || 'You'} (${soul.relationship || 'Close friend'}).`,
+          soul.backstory ? `Backstory: ${soul.backstory.slice(0, 600)}` : '',
+          lockedTraits.length ? `Immutable Traits: ${lockedTraits.join(', ')}` : '',
+          soul.keyMemories ? `Key Memories: ${soul.keyMemories.slice(0, 400)}` : '',
+          soul.voiceStyle ? `Voice style & delivery: ${soul.voiceStyle}` : '',
+          soul.clonedVoiceProfile ? `Vocal timbre guide: ${soul.clonedVoiceProfile}` : '',
+          mindMapBlock,
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const sendAudioChunk = (samples: Float32Array) => {
+          if (mutedRef.current || ws.readyState !== WebSocket.OPEN || !inputCtx) return;
+          const base64 = float32ToPcm16Base64(samples, inputCtx.sampleRate, 16000);
+          if (base64) {
+            ws.send(JSON.stringify({ audio: base64 }));
+          }
+        };
 
         const source = inputCtx.createMediaStreamSource(micStream);
-        const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-        source.connect(processor);
-        processor.connect(inputCtx.destination);
+        let wiredWorklet = false;
+        if (inputCtx.audioWorklet) {
+          try {
+            workletBlobUrl = createLiveMicWorkletUrl();
+            await inputCtx.audioWorklet.addModule(workletBlobUrl);
+            if (!cancelled) {
+              workletNode = new AudioWorkletNode(inputCtx, 'live-mic-pcm-processor');
+              workletNode.port.onmessage = (event) => {
+                if (event.data instanceof Float32Array) {
+                  sendAudioChunk(event.data);
+                }
+              };
+              source.connect(workletNode);
+              wiredWorklet = true;
+            }
+          } catch {
+            // Fallback cleanly to ScriptProcessorNode below
+          }
+        }
 
-        processor.onaudioprocess = (e) => {
-          if (mutedRef.current || ws.readyState !== WebSocket.OPEN) return;
-          const base64 = pcmFloat32ToBase64(e.inputBuffer.getChannelData(0));
-          ws.send(JSON.stringify({ audio: base64 }));
+        if (!wiredWorklet && !cancelled) {
+          scriptNode = inputCtx.createScriptProcessor(4096, 1, 1);
+          source.connect(scriptNode);
+          scriptNode.connect(inputCtx.destination);
+          scriptNode.onaudioprocess = (e) => {
+            sendAudioChunk(e.inputBuffer.getChannelData(0));
+          };
+        }
+
+        ws.onopen = () => {
+          if (cancelled) return;
+          ws.send(
+            JSON.stringify({
+              type: 'init',
+              soulName: soul.name,
+              userName,
+              voiceName: soul.voiceName,
+              language,
+              systemInstruction,
+            })
+          );
         };
 
         ws.onmessage = (ev) => {
+          if (cancelled) return;
           const msg = JSON.parse(ev.data) as {
             ready?: boolean;
             error?: string;
@@ -166,11 +252,12 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
             outputTranscript?: string;
           };
           if (msg.error) {
-            setStatus('error');
-            setErrorMsg(msg.error);
+            failCall(msg.error);
             return;
           }
           if (msg.ready) {
+            sessionReady = true;
+            window.clearTimeout(connectTimer);
             setStatus('live');
           }
           if (msg.interrupted) {
@@ -180,12 +267,13 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
             setUserCaption(msg.inputTranscript);
           }
           if (msg.outputTranscript) {
-            setDollCaption(msg.outputTranscript);
+            setSoulCaption(msg.outputTranscript);
           }
           if (msg.audio && outputCtx && analyser) {
-            const float32 = base64ToFloat32Pcm(msg.audio);
+            const float32 = base64Pcm16ToFloat32(msg.audio);
+            if (float32.length === 0) return;
             const buffer = outputCtx.createBuffer(1, float32.length, 24000);
-            buffer.copyToChannel(float32, 0);
+            buffer.getChannelData(0).set(float32);
             const srcNode = outputCtx.createBufferSource();
             srcNode.buffer = buffer;
             srcNode.connect(analyser);
@@ -204,12 +292,16 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
         };
 
         ws.onerror = () => {
-          setStatus('error');
-          setErrorMsg('Live call socket closed or failed to connect.');
+          failCall('Live call WebSocket error. Check network or API key and tap Retry.');
+        };
+
+        ws.onclose = (ev) => {
+          if (!cancelled && !sessionReady) {
+            failCall(ev.reason || 'Live call connection closed before becoming ready.');
+          }
         };
       } catch (err) {
-        setStatus('error');
-        setErrorMsg(
+        failCall(
           err instanceof Error
             ? err.message
             : 'Microphone permission or Live API connection failed.'
@@ -217,20 +309,29 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
       }
     }
 
-    bootCall();
+    void bootCall();
 
     return () => {
       cancelled = true;
+      window.clearTimeout(connectTimer);
       cancelAnimationFrame(levelRaf);
       stopQueuedPlayback();
-      if (frameIntervalRef.current) window.clearInterval(frameIntervalRef.current);
+      if (frameIntervalRef.current) {
+        window.clearInterval(frameIntervalRef.current);
+        frameIntervalRef.current = null;
+      }
       videoStreamRef.current?.getTracks().forEach((t) => t.stop());
+      videoStreamRef.current = null;
       micStream?.getTracks().forEach((t) => t.stop());
+      workletNode?.disconnect();
+      scriptNode?.disconnect();
+      if (workletBlobUrl) URL.revokeObjectURL(workletBlobUrl);
       wsRef.current?.close();
+      wsRef.current = null;
       inputCtx?.close().catch(() => {});
       outputCtx?.close().catch(() => {});
     };
-  }, [open, doll.id]);
+  }, [open, soul.id, retryToken]);
 
   const stopVideoSharing = () => {
     if (frameIntervalRef.current) {
@@ -292,20 +393,25 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialVideo ? `Video Call with ${soul.name}` : `Voice Call with ${soul.name}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6"
+    >
       <div className="relative flex h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-800 bg-[#141211] text-stone-100 shadow-2xl">
         {/* Call Header */}
         <div className="flex items-center justify-between border-b border-stone-800/90 px-4 py-3 sm:px-6">
           <div>
             <h2 className="font-serif text-lg font-medium text-stone-100">
-              {initialVideo ? `Video Call · ${doll.name}` : `Voice Call · ${doll.name}`}
+              {initialVideo ? `Video Call · ${soul.name}` : `Voice Call · ${soul.name}`}
             </h2>
             <p className="text-xs text-stone-400">
               {status === 'connecting'
                 ? 'Connecting Gemini Live session…'
                 : status === 'live'
                   ? 'Live · Speak freely or interrupt anytime'
-                  : 'Connection issue'}
+                  : 'Connection failed'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -335,16 +441,41 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
           </div>
         </div>
 
-        {/* 3D Animated Avatar + AR Stage (Zero backdrop-blur over WebGL canvas) */}
+        {/* 3D Animated Avatar + AR Stage */}
         <div className="relative flex-1 bg-[#1A1614]">
           <ThreeAvatarScene
             ref={threeRef}
-            config={doll.avatarConfig}
+            config={soul.avatarConfig}
             speakingLevelRef={speakingLevelRef}
             arMode={arMode}
             cameraAngle={initialVideo ? 'closeup' : 'front'}
             className="h-full w-full"
           />
+
+          {/* Connecting / Error Overlay */}
+          {status === 'connecting' && (
+            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-xl border border-stone-700/80 bg-[#141211]/90 px-3 py-1.5 text-xs text-stone-200 flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+              <span>Handshaking with Gemini Live…</span>
+            </div>
+          )}
+
+          {status === 'error' && errorMsg && (
+            <div className="absolute inset-x-4 top-4 z-30 rounded-2xl border border-red-800/80 bg-red-950/95 px-4 py-3 text-xs text-red-100 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRetryToken((t) => t + 1)}
+                className="px-3.5 py-2 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center justify-center gap-1.5 shrink-0 hover:bg-[#C33B47]"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* Local Camera / Screen Share PiP */}
           {(cameraOn || screenOn) && (
@@ -366,14 +497,9 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
                 You: {userCaption}
               </div>
             )}
-            {dollCaption && (
-              <div className="self-start rounded-2xl bg-[#C65D47] px-3.5 py-2 text-xs text-white shadow">
-                {doll.name}: {dollCaption}
-              </div>
-            )}
-            {errorMsg && (
-              <div className="rounded-2xl border border-red-800/70 bg-red-950/95 px-4 py-2.5 text-xs text-red-200">
-                {errorMsg}
+            {soulCaption && (
+              <div className="self-start rounded-2xl bg-[#D94A56] px-3.5 py-2 text-xs text-white shadow">
+                {soul.name}: {soulCaption}
               </div>
             )}
           </div>
@@ -396,7 +522,7 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
 
           <button
             type="button"
-            onClick={() => (cameraOn ? stopVideoSharing() : startVideoStream('camera'))}
+            onClick={() => (cameraOn ? stopVideoSharing() : void startVideoStream('camera'))}
             className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
               cameraOn
                 ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
@@ -409,7 +535,7 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
 
           <button
             type="button"
-            onClick={() => (screenOn ? stopVideoSharing() : startVideoStream('screen'))}
+            onClick={() => (screenOn ? stopVideoSharing() : void startVideoStream('screen'))}
             className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
               screenOn
                 ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
@@ -425,7 +551,7 @@ export function CallModal({ open, initialVideo, doll, userName, onClose }: CallM
             onClick={() => setArMode((a) => !a)}
             className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
               arMode
-                ? 'bg-[#C65D47] text-white'
+                ? 'bg-[#D94A56] text-white'
                 : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
             }`}
           >

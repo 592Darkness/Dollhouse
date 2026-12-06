@@ -1,7 +1,8 @@
-import type { Doll, DollTrait, JournalEntry, MemoryItem } from '../types/doll';
+import type { JournalEntry, MemoryItem, Soul, SoulTrait } from '../types/soul';
+import { normalizeMindMap } from './mindMapEngine';
 
-export interface DollhouseCardExport {
-  spec: 'dollhouse_card_v2';
+export interface SoulEngineCardExport {
+  spec: 'soul_engine_card_v2';
   spec_version: '2.0';
   data: {
     name: string;
@@ -11,16 +12,16 @@ export interface DollhouseCardExport {
     first_mes: string;
     mes_example: string;
     system_prompt: string;
-    dollhouse_ext: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>;
-    journals: Array<Omit<JournalEntry, 'id' | 'dollId' | 'createdAt'>>;
-    memories: Array<Omit<MemoryItem, 'id' | 'dollId' | 'createdAt' | 'embedding'>>;
+    soul_engine_ext: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
+    journals: Array<Omit<JournalEntry, 'id' | 'soulId' | 'createdAt'>>;
+    memories: Array<Omit<MemoryItem, 'id' | 'soulId' | 'createdAt' | 'embedding'>>;
   };
 }
 
-function normalizeTraits(raw: unknown, fallbackPersonality?: string): DollTrait[] {
+function normalizeTraits(raw: unknown, fallbackPersonality?: string): SoulTrait[] {
   if (Array.isArray(raw)) {
     return raw
-      .map((item): DollTrait | null => {
+      .map((item): SoulTrait | null => {
         if (typeof item === 'string') {
           const label = item.trim();
           return label ? { label, locked: false } : null;
@@ -32,7 +33,7 @@ function normalizeTraits(raw: unknown, fallbackPersonality?: string): DollTrait[
         }
         return null;
       })
-      .filter((t): t is DollTrait => Boolean(t));
+      .filter((t): t is SoulTrait => Boolean(t));
   }
   return String(fallbackPersonality || '')
     .split(',')
@@ -42,14 +43,14 @@ function normalizeTraits(raw: unknown, fallbackPersonality?: string): DollTrait[
     .map((label) => ({ label, locked: false }));
 }
 
-export function exportDollCard(
-  doll: Doll,
+export function exportSoulCard(
+  soul: Soul,
   journals: JournalEntry[],
   memories: MemoryItem[]
-): DollhouseCardExport {
-  const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = doll;
-  const dollJournals = journals
-    .filter((j) => j.dollId === doll.id)
+): SoulEngineCardExport {
+  const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = soul;
+  const soulJournals = journals
+    .filter((j) => j.soulId === soul.id)
     .map(({ title, keywords, content, photoUrl, pinnedAlways }) => ({
       title,
       keywords,
@@ -57,8 +58,8 @@ export function exportDollCard(
       ...(photoUrl ? { photoUrl } : {}),
       pinnedAlways,
     }));
-  const dollMemories = memories
-    .filter((m) => m.dollId === doll.id)
+  const soulMemories = memories
+    .filter((m) => m.soulId === soul.id)
     .map(({ summary, category, tier, importance, pinned }) => ({
       summary,
       category,
@@ -68,45 +69,49 @@ export function exportDollCard(
     }));
 
   return {
-    spec: 'dollhouse_card_v2',
+    spec: 'soul_engine_card_v2',
     spec_version: '2.0',
     data: {
-      name: doll.name,
-      description: doll.backstory,
-      personality: doll.traits.map((t) => t.label).join(', '),
-      scenario: doll.learnedContext || doll.sharedNotes,
-      first_mes: doll.greeting,
-      mes_example: doll.exampleMessage,
-      system_prompt: doll.responseDirective,
-      dollhouse_ext: rest,
-      journals: dollJournals,
-      memories: dollMemories,
+      name: soul.name,
+      description: soul.backstory,
+      personality: soul.traits.map((t) => t.label).join(', '),
+      scenario: soul.learnedContext || soul.sharedNotes,
+      first_mes: soul.greeting,
+      mes_example: soul.exampleMessage,
+      system_prompt: soul.responseDirective,
+      soul_engine_ext: rest,
+      journals: soulJournals,
+      memories: soulMemories,
     },
   };
 }
 
 export function parseImportedCard(rawJson: string): {
-  doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>;
-  journals: Array<Omit<JournalEntry, 'id' | 'dollId' | 'createdAt'>>;
-  memories: Array<Omit<MemoryItem, 'id' | 'dollId' | 'createdAt'>>;
+  soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
+  journals: Array<Omit<JournalEntry, 'id' | 'soulId' | 'createdAt'>>;
+  memories: Array<Omit<MemoryItem, 'id' | 'soulId' | 'createdAt'>>;
 } {
   const parsed = JSON.parse(rawJson) as Record<string, unknown>;
   const data = (parsed.data && typeof parsed.data === 'object'
     ? parsed.data
     : parsed) as Record<string, unknown>;
 
-  const ext = (data.dollhouse_ext && typeof data.dollhouse_ext === 'object'
-    ? data.dollhouse_ext
-    : null) as Partial<Omit<Doll, 'id' | 'createdAt' | 'updatedAt'>> | null;
+  const rawExt =
+    data.soul_engine_ext && typeof data.soul_engine_ext === 'object'
+      ? data.soul_engine_ext
+      : data.dollhouse_ext && typeof data.dollhouse_ext === 'object'
+        ? data.dollhouse_ext
+        : null;
+  const ext = rawExt as Partial<Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>> | null;
 
-  const name = String(ext?.name || data.name || 'Imported Doll').trim();
+  const name = String(ext?.name || data.name || 'Imported Soul').trim();
   if (!name) {
     throw new Error('Character card is missing a name.');
   }
 
   const traits = normalizeTraits(ext?.traits, String(data.personality || ''));
 
-  const doll: Omit<Doll, 'id' | 'createdAt' | 'updatedAt'> = {
+  const soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> = {
     name,
     tagline: ext?.tagline || 'Custom Imported Companion',
     avatarUrl: ext?.avatarUrl || '',
@@ -126,12 +131,7 @@ export function parseImportedCard(rawJson: string): {
     learnedContext: ext?.learnedContext || String(data.scenario || ''),
     sharedNotes: ext?.sharedNotes || '',
     authorsNote: ext?.authorsNote || '',
-    mindMap: ext?.mindMap || {
-      currentMood: 'Curious',
-      currentGoal: 'Catch up with you',
-      dynamicWithUser: 'Newly introduced',
-      lastUpdatedAt: Date.now(),
-    },
+    mindMap: normalizeMindMap(ext?.mindMap),
     systemPromptOverride: ext?.systemPromptOverride || '',
     dynamism: typeof ext?.dynamism === 'number' ? ext.dynamism : 0.65,
     voiceName: ext?.voiceName || 'Kore',
@@ -195,7 +195,7 @@ export function parseImportedCard(rawJson: string): {
     };
   });
 
-  return { doll, journals, memories };
+  return { soul, journals, memories };
 }
 
 // ============================================================================
@@ -269,7 +269,7 @@ export function extractPngCardJson(pngBytes: Uint8Array): string {
   throw new Error('PNG image does not contain embedded Character Card V2 metadata ("chara" chunk).');
 }
 
-export function embedCardInPngBytes(pngBytes: Uint8Array, card: DollhouseCardExport): Uint8Array {
+export function embedCardInPngBytes(pngBytes: Uint8Array, card: SoulEngineCardExport): Uint8Array {
   for (let i = 0; i < PNG_SIG.length; i++) {
     if (pngBytes[i] !== PNG_SIG[i]) {
       throw new Error('Base image is not a valid PNG.');
@@ -297,7 +297,6 @@ export function embedCardInPngBytes(pngBytes: Uint8Array, card: DollhouseCardExp
   fullChunk.set(chunkPayload, 8);
   chunkView.setUint32(8 + chunkPayload.length, crcVal, false);
 
-  // Locate IEND chunk and insert right before it
   let offset = 8;
   const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
   let iendOffset = pngBytes.length - 12;
@@ -324,11 +323,11 @@ export function embedCardInPngBytes(pngBytes: Uint8Array, card: DollhouseCardExp
 }
 
 export async function renderExportPngBlob(
-  doll: Doll,
+  soul: Soul,
   journals: JournalEntry[],
   memories: MemoryItem[]
 ): Promise<Blob> {
-  const card = exportDollCard(doll, journals, memories);
+  const card = exportSoulCard(soul, journals, memories);
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 720;
@@ -338,14 +337,14 @@ export async function renderExportPngBlob(
   ctx.fillStyle = '#121217';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  if (doll.avatarUrl) {
+  if (soul.avatarUrl) {
     try {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
         const image = new Image();
         image.crossOrigin = 'anonymous';
         image.onload = () => resolve(image);
         image.onerror = reject;
-        image.src = doll.avatarUrl;
+        image.src = soul.avatarUrl;
       });
       const ratio = Math.max(512 / img.width, 540 / img.height);
       const dw = img.width * ratio;
@@ -365,17 +364,17 @@ export async function renderExportPngBlob(
 
   ctx.fillStyle = '#D94A56';
   ctx.font = '600 13px sans-serif';
-  ctx.fillText('DOLLHOUSE V2 CARD', 28, 560);
+  ctx.fillText('SOUL ENGINE V2 CARD', 28, 560);
 
   ctx.fillStyle = '#F2F2F5';
   ctx.font = '700 32px sans-serif';
-  ctx.fillText(doll.name.slice(0, 26), 28, 602);
+  ctx.fillText(soul.name.slice(0, 26), 28, 602);
 
   ctx.fillStyle = '#9898A6';
   ctx.font = '500 16px sans-serif';
-  ctx.fillText((doll.tagline || doll.relationship).slice(0, 46), 28, 634);
+  ctx.fillText((soul.tagline || soul.relationship).slice(0, 46), 28, 634);
 
-  const traitsLine = doll.traits.map((t) => t.label).slice(0, 4).join(' · ');
+  const traitsLine = soul.traits.map((t) => t.label).slice(0, 4).join(' · ');
   ctx.fillStyle = '#C9C9D2';
   ctx.font = '400 14px sans-serif';
   ctx.fillText(traitsLine, 28, 668);
@@ -393,13 +392,13 @@ export async function importCharacterCardFile(file: File): Promise<ReturnType<ty
     const bytes = new Uint8Array(await file.arrayBuffer());
     const rawJson = extractPngCardJson(bytes);
     const parsed = parseImportedCard(rawJson);
-    if (!parsed.doll.avatarUrl) {
+    if (!parsed.soul.avatarUrl) {
       const dataUrl = await new Promise<string>((resolve) => {
         const reader = new FileReader();
         reader.onloadend = () => resolve(String(reader.result || ''));
         reader.readAsDataURL(file);
       });
-      parsed.doll.avatarUrl = dataUrl;
+      parsed.soul.avatarUrl = dataUrl;
     }
     return parsed;
   }

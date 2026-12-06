@@ -1,0 +1,860 @@
+import { useEffect, useState } from 'react';
+import {
+  AudioLines,
+  Box,
+  Brain,
+  Command,
+  Download,
+  Globe,
+  Link2,
+  MessageCircle,
+  Plus,
+  Settings,
+  UserCheck,
+  Users,
+  WifiOff,
+} from 'lucide-react';
+import { useDollhouseStore } from './hooks/useDollhouseStore';
+import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
+import {
+  consolidateDollMemories,
+  embedTexts,
+  generateDailyDiary,
+} from './services/geminiClient';
+import {
+  createGoogleCalendarEvent,
+  deleteGoogleCalendarEvent,
+  fetchGoogleCalendarEvents,
+  signInGoogleCalendar,
+  signOutGoogleCalendar,
+  subscribeCalendarAuth,
+} from './services/googleCalendar';
+import { getActiveMessageText } from './utils/memoryEngine';
+import type { ChatMessage, Doll } from './types/doll';
+import { ControlCenterSidebar } from './components/ControlCenterSidebar';
+import { MemoryHubSidebar } from './components/MemoryHubSidebar';
+import { ChatView } from './components/ChatView';
+import { DollsRosterView } from './components/DollsRosterView';
+import { MemoryDrawer } from './components/MemoryDrawer';
+import { StudioSettingsView } from './components/StudioSettingsView';
+import { DollEditorModal } from './components/DollEditorModal';
+import { GroupCreateModal } from './components/GroupCreateModal';
+import { CallModal } from './components/CallModal';
+import { CommunityHubModal } from './components/CommunityHubModal';
+import { InviteRoomView } from './components/InviteRoomView';
+import { VoiceLabModal } from './components/VoiceLabModal';
+import {
+  AvatarStudioModal,
+  ShortcutsCheatSheetModal,
+  SystemSettingsModal,
+} from './components/StudioUtilityModals';
+import {
+  ConfirmCalendarModal,
+  type PendingCalendarAction,
+} from './components/ConfirmCalendarModal';
+
+type WorkspaceTab = 'chat' | 'dolls' | 'memory' | 'studio';
+
+export default function App() {
+  const {
+    state,
+    activeDoll,
+    activeGroup,
+    activePersona,
+    selectDoll,
+    selectGroup,
+    saveDoll,
+    updateDollPatch,
+    deleteDoll,
+    appendMessage,
+    updateMessageVariant,
+    deleteMessage,
+    createBranchFromMessage,
+    switchToBranch,
+    rewindToMessage,
+    resetThread,
+    addMemories,
+    toggleMemoryPin,
+    deleteMemory,
+    updateMindMap,
+    addDiaryEntry,
+    deleteDiaryEntry,
+    addJournal,
+    toggleJournalPinned,
+    deleteJournal,
+    addCalendarEvent,
+    deleteCalendarEvent,
+    upsertGoogleCalendarEvents,
+    replaceEntireState,
+    createGroupRoom,
+    updateGroupRoom,
+    deleteGroupRoom,
+    selectPersona,
+    addPersona,
+    updatePersona,
+    deletePersona,
+    addShortcut,
+    deleteShortcut,
+    updateSettings,
+    importDollWithExtras,
+  } = useDollhouseStore();
+
+  const isOnline = useOnlineStatus();
+  const { isInstallable, isInstalled, install } = usePWAInstall();
+
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('chat');
+  const [editorState, setEditorState] = useState<{ open: boolean; doll: Doll | null }>({
+    open: false,
+    doll: null,
+  });
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [communityOpen, setCommunityOpen] = useState(false);
+  const [voiceLabOpen, setVoiceLabOpen] = useState(false);
+  const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [systemSettingsOpen, setSystemSettingsOpen] = useState(false);
+
+  const [inviteRoomState, setInviteRoomState] = useState<{ open: boolean; code: string }>({
+    open: false,
+    code: '',
+  });
+  const [callState, setCallState] = useState<{ open: boolean; withVideo: boolean }>({
+    open: false,
+    withVideo: false,
+  });
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [isConsolidating, setIsConsolidating] = useState(false);
+  const [isGeneratingDiary, setIsGeneratingDiary] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Google Calendar OAuth state
+  const [calendarUserEmail, setCalendarUserEmail] = useState<string | null>(null);
+  const [isSyncingCalendar, setIsSyncingCalendar] = useState(false);
+  const [pendingCalendarAction, setPendingCalendarAction] = useState<PendingCalendarAction | null>(
+    null
+  );
+  const [calendarBusy, setCalendarBusy] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeCalendarAuth((user) => {
+      setCalendarUserEmail(user?.email || null);
+    });
+    return unsub;
+  }, []);
+
+  // Support joining an invite-only multi-user room directly via ?room=CODE
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('room');
+    if (code) {
+      setInviteRoomState({ open: true, code: code.toUpperCase() });
+    }
+  }, []);
+
+  const showToast = (msg: string) => {
+    setStatusNotice(msg);
+    window.setTimeout(() => setStatusNotice(null), 4500);
+  };
+
+  const activeMessages = activeGroup
+    ? activeGroup.messages
+    : state.threads[activeDoll.id] || [];
+
+  // Show sidebars ONLY in Balanced mode inside desktop Chat workspace
+  const showSidePanels =
+    workspaceTab === 'chat' && state.settings.displayPreset === 'balanced';
+
+  const handleConsolidateForDoll = async (doll: Doll, recentMessages: ChatMessage[]) => {
+    if (isConsolidating || recentMessages.length < 2) return;
+    setIsConsolidating(true);
+    try {
+      const transcript = recentMessages
+        .slice(-12)
+        .map(
+          (m) =>
+            `${m.role === 'user' ? activePersona.name : doll.name}: ${getActiveMessageText(m)}`
+        )
+        .join('\n');
+      const dollMems = state.memories.filter((m) => m.dollId === doll.id);
+      const existing = dollMems.map((m) => m.summary);
+      const mediumToCascade = dollMems
+        .filter((m) => m.tier === 'medium')
+        .map((m) => m.summary);
+
+      const result = await consolidateDollMemories({
+        dollName: doll.name,
+        userName: activePersona.name,
+        recentTranscript: transcript,
+        existingMemories: existing,
+        mediumMemoriesToCascade: mediumToCascade,
+        currentMindMap: doll.mindMap,
+        currentLearnedContext: doll.learnedContext,
+      });
+
+      const newItems = (result.memories || []).filter((m) => m.summary?.trim());
+      const itemsToStore: Array<Omit<typeof state.memories[number], 'id' | 'createdAt'>> = [];
+
+      if (newItems.length > 0) {
+        let vectors: number[][] = [];
+        try {
+          vectors = await embedTexts(newItems.map((i) => i.summary));
+        } catch {
+          // lexical matching remains active
+        }
+        newItems.forEach((item, idx) => {
+          itemsToStore.push({
+            dollId: doll.id,
+            summary: item.summary.trim(),
+            category: item.category || 'episode',
+            tier: item.tier === 'medium' ? 'medium' : 'long',
+            importance: item.importance || 2,
+            pinned: item.importance === 3,
+            embedding: vectors[idx],
+          });
+        });
+      }
+
+      if (result.cascadedSummary?.trim()) {
+        itemsToStore.push({
+          dollId: doll.id,
+          summary: result.cascadedSummary.trim(),
+          category: 'episode',
+          tier: 'cascaded',
+          importance: 3,
+          pinned: true,
+        });
+      }
+
+      if (itemsToStore.length > 0) {
+        addMemories(itemsToStore);
+      }
+      if (result.learnedContext) {
+        updateDollPatch(doll.id, { learnedContext: result.learnedContext });
+      }
+      if (result.mindMap) {
+        updateMindMap(doll.id, result.mindMap);
+      }
+
+      showToast(`Updated memory stream & learned context for ${doll.name}.`);
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setIsConsolidating(false);
+    }
+  };
+
+  const handleGenerateDiaryForDoll = async (doll: Doll) => {
+    if (isGeneratingDiary) return;
+    setIsGeneratingDiary(true);
+    try {
+      const thread = state.threads[doll.id] || [];
+      const recentTranscript = thread
+        .slice(-10)
+        .map((m) => `${m.role === 'user' ? activePersona.name : doll.name}: ${getActiveMessageText(m)}`)
+        .join('\n');
+      const res = await generateDailyDiary({
+        dollName: doll.name,
+        userName: activePersona.name,
+        backstory: doll.backstory,
+        mindMap: doll.mindMap,
+        recentTranscript,
+      });
+      addDiaryEntry({
+        dollId: doll.id,
+        dateStr: new Date().toISOString().slice(0, 10),
+        title: res.title || 'Daily Notes',
+        entry: res.entry || '',
+        mood: res.mood || doll.mindMap.currentMood,
+      });
+      showToast(`Saved daily diary entry for ${doll.name}.`);
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setIsGeneratingDiary(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      const { user } = await signInGoogleCalendar();
+      setCalendarUserEmail(user.email || 'Connected');
+      updateDollPatch(activeDoll.id, {
+        proactive: { ...activeDoll.proactive, googleCalendarSync: true },
+      });
+      const events = await fetchGoogleCalendarEvents(activeDoll.id);
+      upsertGoogleCalendarEvents(activeDoll.id, events);
+      showToast(`Synced ${events.length} upcoming Google Calendar events.`);
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    await signOutGoogleCalendar();
+    setCalendarUserEmail(null);
+    showToast('Disconnected Google Calendar.');
+  };
+
+  const handleSyncGoogleCalendar = async () => {
+    setIsSyncingCalendar(true);
+    try {
+      const events = await fetchGoogleCalendarEvents(activeDoll.id);
+      upsertGoogleCalendarEvents(activeDoll.id, events);
+      showToast(`Synced ${events.length} Google Calendar events.`);
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setIsSyncingCalendar(false);
+    }
+  };
+
+  const handleConfirmCalendarAction = async () => {
+    if (!pendingCalendarAction) return;
+    setCalendarBusy(true);
+    try {
+      if (pendingCalendarAction.type === 'create') {
+        let googleEventId: string | undefined;
+        if (pendingCalendarAction.syncToGoogle) {
+          const created = await createGoogleCalendarEvent({
+            title: pendingCalendarAction.title,
+            dateTimeISO: pendingCalendarAction.dateTimeISO,
+            notes: pendingCalendarAction.notes || '',
+          });
+          googleEventId = created.id;
+        }
+        addCalendarEvent({
+          dollId: activeDoll.id,
+          title: pendingCalendarAction.title,
+          dateTimeISO: pendingCalendarAction.dateTimeISO,
+          notes: pendingCalendarAction.notes || '',
+          source: googleEventId ? 'google' : 'local',
+          googleEventId,
+        });
+        showToast(
+          googleEventId
+            ? `Added "${pendingCalendarAction.title}" to Google Calendar.`
+            : `Saved "${pendingCalendarAction.title}" to schedule.`
+        );
+      } else if (pendingCalendarAction.type === 'delete') {
+        if (pendingCalendarAction.googleEventId) {
+          await deleteGoogleCalendarEvent(pendingCalendarAction.googleEventId);
+        }
+        if (pendingCalendarAction.eventId) {
+          deleteCalendarEvent(pendingCalendarAction.eventId);
+        }
+        showToast(`Removed "${pendingCalendarAction.title}".`);
+      }
+      setPendingCalendarAction(null);
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setCalendarBusy(false);
+    }
+  };
+
+  return (
+    <div className="h-[100dvh] w-full flex flex-col bg-[#FAF8F5] text-[#1A1715] dark:bg-[#0E0E11] dark:text-[#F2F2F5] overflow-hidden">
+      {/* Main Four-Zone Collapsible Workspace */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* 1. Far-Left Slim Icon Rail (Global Navigation) */}
+        <nav
+          aria-label="Global Studio Rail"
+          className="hidden lg:flex flex-col items-center justify-between w-14 shrink-0 py-3 border-r border-[#E6E1DA] dark:border-[#272730] bg-[#EFEAE2] dark:bg-[#121217]"
+        >
+          {/* Top Switcher + Core Module Drawers */}
+          <div className="flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (activeGroup) selectDoll(activeDoll.id);
+                setWorkspaceTab('chat');
+              }}
+              title="1-on-1 Companion Chats"
+              aria-label="1-on-1 Companion Chats"
+              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
+                workspaceTab === 'chat' && !activeGroup
+                  ? 'bg-[#D94A56] text-white'
+                  : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#F2F2F5] hover:bg-white/5'
+              }`}
+            >
+              <MessageCircle className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (state.groups[0]) {
+                  selectGroup(state.groups[0].id);
+                  setWorkspaceTab('chat');
+                } else {
+                  setGroupModalOpen(true);
+                }
+              }}
+              title="Multi-Character Group Chats"
+              aria-label="Multi-Character Group Chats"
+              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
+                workspaceTab === 'chat' && Boolean(activeGroup)
+                  ? 'bg-[#D94A56] text-white'
+                  : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#F2F2F5] hover:bg-white/5'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInviteRoomState({ open: true, code: '' })}
+              title="Invite-Only Multi-User Rooms"
+              aria-label="Invite-Only Multi-User Rooms"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <Link2 className="w-4 h-4" />
+            </button>
+
+            <div className="w-6 h-px bg-[#E6E1DA] dark:bg-[#272730] my-1" />
+
+            <button
+              type="button"
+              onClick={() => setCommunityOpen(true)}
+              title="Community Discovery & V2 Card Importer"
+              aria-label="Community Discovery & Card Importer"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <Globe className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAvatarStudioOpen(true)}
+              title="3D VRM Avatar Wardrobe & Room Studio"
+              aria-label="3D VRM Avatar Wardrobe & Room Studio"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <Box className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab(workspaceTab === 'studio' ? 'chat' : 'studio')}
+              title="Multi-Persona Profile Switcher"
+              aria-label="Multi-Persona Profile Switcher"
+              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
+                workspaceTab === 'studio'
+                  ? 'bg-[#D94A56] text-white'
+                  : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVoiceLabOpen(true)}
+              title="Global Voice Lab (Design & Cloning)"
+              aria-label="Global Voice Lab"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <AudioLines className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setEditorState({ open: true, doll: null })}
+              title="Create New Doll"
+              aria-label="Create New Doll"
+              className="h-10 w-10 rounded-xl border border-dashed border-[#D94A56]/50 text-[#D94A56] flex items-center justify-center hover:bg-[#D94A56]/15"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Bottom Utility Icons */}
+          <div className="flex flex-col items-center gap-2">
+            {!isInstalled && isInstallable && (
+              <button
+                type="button"
+                onClick={install}
+                title="Install App"
+                aria-label="Install App"
+                className="h-10 w-10 rounded-xl flex items-center justify-center text-[#D94A56] hover:bg-white/5"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              title="Slash Commands & Keyboard Shortcuts"
+              aria-label="Slash Commands & Keyboard Shortcuts"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <Command className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSystemSettingsOpen(true)}
+              title="Engine Settings & Database Backup"
+              aria-label="Engine Settings & Database Backup"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </nav>
+
+        {/* 2. Left Sidebar — The Control Center (Collapses completely in Focused & Immersive) */}
+        {showSidePanels && (
+          <ControlCenterSidebar
+            dolls={state.dolls}
+            activeDoll={activeDoll}
+            groups={state.groups}
+            activeGroup={activeGroup}
+            messages={activeMessages}
+            journals={state.journals}
+            diaries={state.diaries}
+            calendarEvents={state.calendarEvents}
+            calendarUserEmail={calendarUserEmail}
+            isSyncingCalendar={isSyncingCalendar}
+            isGeneratingDiary={isGeneratingDiary}
+            onSelectDoll={(id) => {
+              selectDoll(id);
+              setWorkspaceTab('chat');
+            }}
+            onSelectGroup={(id) => {
+              selectGroup(id);
+              setWorkspaceTab('chat');
+            }}
+            onCreateDoll={() => setEditorState({ open: true, doll: null })}
+            onCreateGroup={() => setGroupModalOpen(true)}
+            onUpdateDollPatch={updateDollPatch}
+            onUpdateGroupRoom={updateGroupRoom}
+            onAddJournal={addJournal}
+            onToggleJournalPin={toggleJournalPinned}
+            onDeleteJournal={deleteJournal}
+            onGenerateDiaryNow={() => handleGenerateDiaryForDoll(activeDoll)}
+            onGoogleSignIn={handleGoogleSignIn}
+            onGoogleSignOut={handleGoogleSignOut}
+            onSyncGoogleCalendar={handleSyncGoogleCalendar}
+            onRequestCalendarAction={setPendingCalendarAction}
+          />
+        )}
+
+        {/* 3. Center Stage — The Immersive Chat */}
+        <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+          {workspaceTab === 'chat' && (
+            <ChatView
+              activeDoll={activeDoll}
+              activeGroup={activeGroup}
+              dolls={state.dolls}
+              messages={activeMessages}
+              branches={state.branches}
+              memories={state.memories}
+              journals={state.journals}
+              calendarEvents={state.calendarEvents}
+              persona={activePersona}
+              shortcuts={state.shortcuts}
+              settings={state.settings}
+              onAppendMessage={appendMessage}
+              onUpdateMessage={updateMessageVariant}
+              onDeleteMessage={deleteMessage}
+              onCreateBranch={createBranchFromMessage}
+              onSwitchBranch={switchToBranch}
+              onRewindToMessage={rewindToMessage}
+              onResetThread={resetThread}
+              onUpdateDollPatch={updateDollPatch}
+              onUpdateGroupRoom={updateGroupRoom}
+              onUpdateSettings={updateSettings}
+              onOpenDollEditor={(doll) => setEditorState({ open: true, doll })}
+              onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
+              onToggleInspector={() => setMobileInspectorOpen(true)}
+              onAutoConsolidate={handleConsolidateForDoll}
+            />
+          )}
+
+          {workspaceTab === 'dolls' && (
+            <DollsRosterView
+              dolls={state.dolls}
+              groups={state.groups}
+              journals={state.journals}
+              memories={state.memories}
+              onSelectDoll={(id) => {
+                selectDoll(id);
+                setWorkspaceTab('chat');
+              }}
+              onSelectGroup={(id) => {
+                selectGroup(id);
+                setWorkspaceTab('chat');
+              }}
+              onCreateDoll={() => setEditorState({ open: true, doll: null })}
+              onEditDoll={(doll) => setEditorState({ open: true, doll })}
+              onImportDoll={(payload) => {
+                importDollWithExtras(payload);
+                setWorkspaceTab('chat');
+              }}
+              onCreateGroup={() => setGroupModalOpen(true)}
+              onDeleteGroup={deleteGroupRoom}
+              onOpenCommunity={() => setCommunityOpen(true)}
+              onOpenInviteRoom={() => setInviteRoomState({ open: true, code: '' })}
+            />
+          )}
+
+          {workspaceTab === 'memory' && (
+            <MemoryDrawer
+              doll={activeDoll}
+              messages={state.threads[activeDoll.id] || []}
+              memories={state.memories}
+              diaries={state.diaries}
+              journals={state.journals}
+              calendarEvents={state.calendarEvents}
+              isConsolidating={isConsolidating}
+              isGeneratingDiary={isGeneratingDiary}
+              onConsolidateNow={() =>
+                handleConsolidateForDoll(activeDoll, state.threads[activeDoll.id] || [])
+              }
+              onGenerateDiaryNow={() => handleGenerateDiaryForDoll(activeDoll)}
+              onDeleteDiary={deleteDiaryEntry}
+              onAddMemory={(item) => addMemories([item])}
+              onToggleMemoryPin={toggleMemoryPin}
+              onDeleteMemory={deleteMemory}
+              onAddJournal={addJournal}
+              onToggleJournalPin={toggleJournalPinned}
+              onDeleteJournal={deleteJournal}
+              onAddCalendarEvent={addCalendarEvent}
+              onDeleteCalendarEvent={deleteCalendarEvent}
+              onUpdateDollPatch={updateDollPatch}
+              onUpdateMindMap={updateMindMap}
+            />
+          )}
+
+          {workspaceTab === 'studio' && (
+            <StudioSettingsView
+              personas={state.personas}
+              activePersona={activePersona}
+              shortcuts={state.shortcuts}
+              settings={state.settings}
+              onSelectPersona={selectPersona}
+              onAddPersona={addPersona}
+              onUpdatePersona={updatePersona}
+              onDeletePersona={deletePersona}
+              onAddShortcut={addShortcut}
+              onDeleteShortcut={deleteShortcut}
+              onUpdateSettings={updateSettings}
+            />
+          )}
+        </main>
+
+        {/* 4. Right Sidebar — The Multimodal & Memory Hub (Collapses completely in Focused & Immersive) */}
+        {showSidePanels && (
+          <aside className="hidden lg:block w-84 shrink-0 border-l border-[#E6E1DA] dark:border-[#272730]">
+            <MemoryHubSidebar
+              doll={activeDoll}
+              messages={activeMessages}
+              memories={state.memories}
+              journals={state.journals}
+              personas={state.personas}
+              activePersona={activePersona}
+              isConsolidating={isConsolidating}
+              onConsolidateNow={() =>
+                handleConsolidateForDoll(activeDoll, state.threads[activeDoll.id] || [])
+              }
+              onAddMemory={(item) => addMemories([item])}
+              onToggleMemoryPin={toggleMemoryPin}
+              onDeleteMemory={deleteMemory}
+              onUpdateDollPatch={updateDollPatch}
+              onSelectPersona={selectPersona}
+              onOpenAvatarStudio={() => setAvatarStudioOpen(true)}
+              onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
+              onOpenDollEditor={(doll) => setEditorState({ open: true, doll })}
+            />
+          </aside>
+        )}
+      </div>
+
+      {/* Android Mobile Bottom Tab Bar (<= 56px) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="lg:hidden shrink-0 h-14 pb-safe border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] grid grid-cols-4 items-center"
+      >
+        {(
+          [
+            ['chat', 'Chats', MessageCircle],
+            ['dolls', 'Dolls', Users],
+            ['memory', 'Memory', Brain],
+            ['studio', 'Studio', Settings],
+          ] as const
+        ).map(([key, label, Icon]) => {
+          const active = workspaceTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setWorkspaceTab(key)}
+              className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                active
+                  ? 'text-[#D94A56]'
+                  : 'text-[#6B635B] dark:text-[#9898A6]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[10px] font-semibold tracking-tight">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Mobile Inspector Sheet */}
+      {mobileInspectorOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Memory and Media Inspector"
+          className="lg:hidden fixed inset-0 z-50 bg-black/70 flex items-end"
+        >
+          <div className="w-full h-[85dvh] rounded-t-3xl overflow-hidden bg-[#FAF8F5] dark:bg-[#16161B] border-t border-[#E6E1DA] dark:border-[#272730]">
+            <MemoryHubSidebar
+              doll={activeDoll}
+              messages={activeMessages}
+              memories={state.memories}
+              journals={state.journals}
+              personas={state.personas}
+              activePersona={activePersona}
+              isConsolidating={isConsolidating}
+              onConsolidateNow={() =>
+                handleConsolidateForDoll(activeDoll, state.threads[activeDoll.id] || [])
+              }
+              onAddMemory={(item) => addMemories([item])}
+              onToggleMemoryPin={toggleMemoryPin}
+              onDeleteMemory={deleteMemory}
+              onUpdateDollPatch={updateDollPatch}
+              onSelectPersona={selectPersona}
+              onOpenAvatarStudio={() => {
+                setMobileInspectorOpen(false);
+                setAvatarStudioOpen(true);
+              }}
+              onOpenCall={(withVideo) => {
+                setMobileInspectorOpen(false);
+                setCallState({ open: true, withVideo });
+              }}
+              onOpenDollEditor={(doll) => {
+                setMobileInspectorOpen(false);
+                setEditorState({ open: true, doll });
+              }}
+              onCloseMobile={() => setMobileInspectorOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Core Studio Drawers & Live Experiences */}
+      {editorState.open && (
+        <DollEditorModal
+          initialDoll={editorState.doll}
+          journals={state.journals}
+          memories={state.memories}
+          onSave={(dollInput) => {
+            saveDoll(dollInput);
+            setWorkspaceTab('chat');
+          }}
+          onDelete={state.dolls.length > 1 ? deleteDoll : undefined}
+          onClose={() => setEditorState({ open: false, doll: null })}
+        />
+      )}
+
+      {groupModalOpen && (
+        <GroupCreateModal
+          dolls={state.dolls}
+          onCreate={(room) => {
+            createGroupRoom(room);
+            setWorkspaceTab('chat');
+          }}
+          onClose={() => setGroupModalOpen(false)}
+        />
+      )}
+
+      <CallModal
+        open={callState.open}
+        initialVideo={callState.withVideo}
+        doll={activeDoll}
+        userName={activePersona.name}
+        onClose={() => setCallState({ open: false, withVideo: false })}
+      />
+
+      <CommunityHubModal
+        open={communityOpen}
+        userDolls={state.dolls}
+        authorName={activePersona.name}
+        onImportDoll={(doll) => {
+          importDollWithExtras({ doll });
+          setWorkspaceTab('chat');
+        }}
+        onImportFullCard={(payload) => {
+          importDollWithExtras(payload);
+          setWorkspaceTab('chat');
+        }}
+        onClose={() => setCommunityOpen(false)}
+      />
+
+      <InviteRoomView
+        open={inviteRoomState.open}
+        initialRoomCode={inviteRoomState.code}
+        userName={activePersona.name}
+        dolls={state.dolls}
+        onClose={() => setInviteRoomState({ open: false, code: '' })}
+      />
+
+      <VoiceLabModal
+        open={voiceLabOpen}
+        dolls={state.dolls}
+        activeDoll={activeDoll}
+        onUpdateDollPatch={updateDollPatch}
+        onClose={() => setVoiceLabOpen(false)}
+      />
+
+      <AvatarStudioModal
+        open={avatarStudioOpen}
+        doll={activeDoll}
+        onUpdateDollPatch={updateDollPatch}
+        onClose={() => setAvatarStudioOpen(false)}
+      />
+
+      <ShortcutsCheatSheetModal
+        open={shortcutsOpen}
+        shortcuts={state.shortcuts}
+        onAddShortcut={addShortcut}
+        onDeleteShortcut={deleteShortcut}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      <SystemSettingsModal
+        open={systemSettingsOpen}
+        state={state}
+        onUpdateSettings={updateSettings}
+        onRestoreBackup={(next) => {
+          replaceEntireState(next);
+          showToast('Restored full Dollhouse database.');
+        }}
+        onClose={() => setSystemSettingsOpen(false)}
+      />
+
+      <ConfirmCalendarModal
+        action={pendingCalendarAction}
+        busy={calendarBusy}
+        onConfirm={handleConfirmCalendarAction}
+        onCancel={() => setPendingCalendarAction(null)}
+      />
+
+      {!isOnline && (
+        <div className="fixed bottom-16 lg:bottom-4 left-4 z-40 rounded-xl bg-amber-600 text-white px-3.5 py-2 text-xs font-medium flex items-center gap-2 shadow-lg">
+          <WifiOff className="w-3.5 h-3.5" />
+          Offline Mode — Local Dolls & Memories remain accessible.
+        </div>
+      )}
+
+      {statusNotice && (
+        <div className="fixed bottom-16 lg:bottom-4 right-4 z-40 rounded-xl border border-[#272730] bg-[#16161B] text-[#F2F2F5] px-4 py-2.5 text-xs font-medium shadow-xl">
+          {statusNotice}
+        </div>
+      )}
+    </div>
+  );
+}

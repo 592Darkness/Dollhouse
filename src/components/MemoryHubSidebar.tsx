@@ -1,0 +1,421 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Brain,
+  Camera,
+  Film,
+  Lock,
+  Pin,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  User,
+  Video,
+  X,
+} from 'lucide-react';
+import type {
+  ChatMessage,
+  Doll,
+  JournalEntry,
+  MemoryCategory,
+  MemoryItem,
+  MemoryTier,
+  UserPersona,
+} from '../types/doll';
+import { DollAvatar } from './DollAvatar';
+
+interface MemoryHubSidebarProps {
+  doll: Doll;
+  messages: ChatMessage[];
+  memories: MemoryItem[];
+  journals: JournalEntry[];
+  personas: UserPersona[];
+  activePersona: UserPersona;
+  isConsolidating: boolean;
+  onConsolidateNow: () => void;
+  onAddMemory: (item: Omit<MemoryItem, 'id' | 'createdAt'>) => void;
+  onToggleMemoryPin: (id: string) => void;
+  onDeleteMemory: (id: string) => void;
+  onUpdateDollPatch: (dollId: string, patch: Partial<Doll>) => void;
+  onSelectPersona: (id: string) => void;
+  onOpenAvatarStudio: () => void;
+  onOpenCall: (withVideo: boolean) => void;
+  onOpenDollEditor: (doll: Doll) => void;
+  onCloseMobile?: () => void;
+}
+
+export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
+  doll,
+  messages,
+  memories,
+  journals,
+  personas,
+  activePersona,
+  isConsolidating,
+  onConsolidateNow,
+  onAddMemory,
+  onToggleMemoryPin,
+  onDeleteMemory,
+  onUpdateDollPatch,
+  onSelectPersona,
+  onOpenAvatarStudio,
+  onOpenCall,
+  onOpenDollEditor,
+  onCloseMobile,
+}) => {
+  const [identityTab, setIdentityTab] = useState<'backstory' | 'keys' | 'persona'>('backstory');
+  const [memQuery, setMemQuery] = useState('');
+  const [newMemText, setNewMemText] = useState('');
+  const [newMemTier, setNewMemTier] = useState<MemoryTier>('long');
+  const [newMemCat, setNewMemCat] = useState<MemoryCategory>('fact');
+
+  const dollMemories = useMemo(() => {
+    const list = memories.filter((m) => m.dollId === doll.id);
+    if (!memQuery.trim()) return list;
+    const q = memQuery.toLowerCase();
+    return list.filter(
+      (m) => m.summary.toLowerCase().includes(q) || m.tier.toLowerCase().includes(q)
+    );
+  }, [memories, doll.id, memQuery]);
+
+  const galleryMedia = useMemo(() => {
+    const msgMedia = messages
+      .filter((m) => m.imageUrl || m.videoUrl)
+      .map((m) => ({
+        id: m.id,
+        type: m.videoUrl ? ('video' as const) : ('image' as const),
+        url: m.videoUrl || m.imageUrl || '',
+        caption: m.variants[m.activeVariantIndex] || 'Captured moment',
+      }))
+      .reverse();
+    const journalPhotos = journals
+      .filter((j) => (j.dollId === doll.id || j.dollId === 'global') && j.photoUrl)
+      .map((j) => ({
+        id: j.id,
+        type: 'image' as const,
+        url: j.photoUrl || '',
+        caption: j.title,
+      }));
+    return [...msgMedia, ...journalPhotos].slice(0, 12);
+  }, [messages, journals, doll.id]);
+
+  const handleAddMemorySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemText.trim()) return;
+    onAddMemory({
+      dollId: doll.id,
+      summary: newMemText.trim(),
+      category: newMemCat,
+      tier: newMemTier,
+      importance: 3,
+      pinned: true,
+    });
+    setNewMemText('');
+  };
+
+  return (
+    <div className="h-full flex flex-col bg-[#F5F1EB] dark:bg-[#16161B] text-[#1A1715] dark:text-[#F2F2F5] overflow-hidden">
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-[#E6E1DA] dark:border-[#272730] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2">
+          <Brain className="w-4 h-4 text-[#D94A56]" />
+          <span className="font-display text-sm font-semibold">Memory & Media Hub</span>
+        </div>
+        {onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close memory hub"
+            className="p-1.5 rounded-lg hover:bg-white/10"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+        {/* 1. Character Identity Card */}
+        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3.5 space-y-3">
+          <div className="flex items-start gap-3">
+            <DollAvatar name={doll.name} src={doll.avatarUrl} size="md" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1">
+                <h3 className="font-display text-sm font-semibold truncate">{doll.name}</h3>
+                <button
+                  type="button"
+                  onClick={() => onOpenDollEditor(doll)}
+                  className="text-[11px] font-semibold text-[#D94A56] hover:underline shrink-0"
+                >
+                  Edit
+                </button>
+              </div>
+              <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                {doll.tagline}
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {doll.traits.map((t, idx) => (
+                  <span
+                    key={idx}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium ${
+                      t.locked
+                        ? 'bg-[#D94A56]/15 text-[#D94A56]'
+                        : 'bg-black/5 dark:bg-[#1C1C22] text-[#6B635B] dark:text-[#9898A6]'
+                    }`}
+                  >
+                    {t.locked && <Lock className="w-2.5 h-2.5" />}
+                    {t.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Identity Card Sub-tabs */}
+          <div className="grid grid-cols-3 gap-0.5 rounded-xl bg-black/5 dark:bg-[#16161B] p-0.5 text-[11px]">
+            {(
+              [
+                ['backstory', 'Backstory'],
+                ['keys', 'Key Mem'],
+                ['persona', 'Persona'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setIdentityTab(k)}
+                className={`px-1.5 py-1.5 rounded-lg font-medium truncate transition-colors ${
+                  identityTab === k
+                    ? 'bg-white dark:bg-[#1C1C22] text-[#1A1715] dark:text-[#F2F2F5]'
+                    : 'text-[#6B635B] dark:text-[#9898A6]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {identityTab === 'backstory' && (
+            <p className="text-[11px] leading-relaxed text-[#4A433D] dark:text-[#C5C5D2] line-clamp-4">
+              {doll.backstory}
+            </p>
+          )}
+
+          {identityTab === 'keys' && (
+            <div className="space-y-2 text-[11px]">
+              <textarea
+                rows={3}
+                value={doll.keyMemories}
+                onChange={(e) => onUpdateDollPatch(doll.id, { keyMemories: e.target.value })}
+                aria-label="Key Core Memories"
+                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-transparent p-2"
+              />
+              <div>
+                <span className="text-[10px] text-[#9898A6] block mb-1">Author&apos;s Note</span>
+                <input
+                  type="text"
+                  value={doll.authorsNote}
+                  onChange={(e) => onUpdateDollPatch(doll.id, { authorsNote: e.target.value })}
+                  placeholder="Scene direction injected into replies..."
+                  className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1"
+                />
+              </div>
+            </div>
+          )}
+
+          {identityTab === 'persona' && (
+            <div className="space-y-2 text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#D94A56]" />
+                <select
+                  value={activePersona.id}
+                  onChange={(e) => onSelectPersona(e.target.value)}
+                  aria-label="Switch active user persona"
+                  className="flex-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1 font-medium"
+                >
+                  {personas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.pronouns})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[#6B635B] dark:text-[#9898A6] leading-snug">
+                {activePersona.bio || 'No persona bio set.'}
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* 2. Live Memory Stream (RAG & Learned Context) */}
+        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold">Live Memory Stream ({dollMemories.length})</span>
+            <button
+              type="button"
+              onClick={onConsolidateNow}
+              disabled={isConsolidating}
+              className="px-2.5 py-1 rounded-lg bg-[#D94A56]/15 text-[#D94A56] text-[10px] font-semibold flex items-center gap-1"
+            >
+              <Sparkles className="w-3 h-3" />
+              {isConsolidating ? 'Syncing...' : 'Consolidate'}
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-[#16161B] p-2 text-[11px] space-y-1">
+            <div className="text-[10px] font-semibold text-[#D94A56]">Learned Context</div>
+            <p className="text-[#4A433D] dark:text-[#C5C5D2] leading-snug">
+              {doll.learnedContext || 'Consolidate chat turns to build long-term learned context.'}
+            </p>
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9898A6]" />
+            <input
+              type="search"
+              value={memQuery}
+              onChange={(e) => setMemQuery(e.target.value)}
+              placeholder="Filter medium, long, or cascaded..."
+              aria-label="Search memory stream"
+              className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-transparent pl-8 pr-2.5 py-1.5 text-[11px]"
+            />
+          </div>
+
+          <form onSubmit={handleAddMemorySubmit} className="space-y-1.5">
+            <div className="flex gap-1">
+              <input
+                type="text"
+                value={newMemText}
+                onChange={(e) => setNewMemText(e.target.value)}
+                placeholder="Pin a new memory fact..."
+                className="flex-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
+              />
+              <button
+                type="submit"
+                disabled={!newMemText.trim()}
+                aria-label="Add pinned memory"
+                className="px-2 py-1 rounded-lg bg-[#D94A56] text-white disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 text-[10px]">
+              <select
+                value={newMemTier}
+                onChange={(e) => setNewMemTier(e.target.value as MemoryTier)}
+                aria-label="Memory tier"
+                className="rounded-md border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-1.5 py-0.5"
+              >
+                <option value="long">Long-Term</option>
+                <option value="medium">Medium-Term</option>
+                <option value="cascaded">Cascaded</option>
+              </select>
+              <select
+                value={newMemCat}
+                onChange={(e) => setNewMemCat(e.target.value as MemoryCategory)}
+                aria-label="Memory category"
+                className="rounded-md border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-1.5 py-0.5"
+              >
+                <option value="fact">Fact</option>
+                <option value="preference">Preference</option>
+                <option value="episode">Episode</option>
+                <option value="relationship">Relationship</option>
+              </select>
+            </div>
+          </form>
+
+          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+            {dollMemories.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-[#16161B] p-2 text-[11px] space-y-1"
+              >
+                <div className="flex items-center justify-between gap-1 text-[10px] text-[#9898A6]">
+                  <span className="uppercase tracking-wide font-semibold text-[#D94A56]">
+                    {m.tier} · {m.category}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onToggleMemoryPin(m.id)}
+                      aria-label="Toggle memory pin"
+                      className={m.pinned ? 'text-[#D94A56]' : 'text-[#9898A6]'}
+                    >
+                      <Pin className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteMemory(m.id)}
+                      aria-label="Delete memory"
+                      className="text-[#9898A6] hover:text-red-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                <p className="leading-snug">{m.summary}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 3. Media & Camera Gallery */}
+        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold flex items-center gap-1.5">
+              <Film className="w-3.5 h-3.5 text-[#D94A56]" />
+              Media & Camera Gallery
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={onOpenAvatarStudio}
+              className="min-h-[36px] px-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-[#16161B] hover:border-[#D94A56] font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#D94A56]" />
+              3D Studio
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenCall(true)}
+              className="min-h-[36px] px-2.5 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Video className="w-3.5 h-3.5" />
+              Video / Cam
+            </button>
+          </div>
+
+          {galleryMedia.length === 0 ? (
+            <p className="text-[11px] text-[#9898A6] text-center py-3">
+              Selfies, couple shots, video loops & journal photos appear here.
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-1.5">
+              {galleryMedia.map((item) => (
+                <div
+                  key={item.id}
+                  title={item.caption}
+                  className="aspect-square rounded-xl overflow-hidden border border-[#272730] bg-[#16161B]"
+                >
+                  {item.type === 'video' ? (
+                    <video
+                      src={item.url}
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <img src={item.url} alt={item.caption} className="h-full w-full object-cover" />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};

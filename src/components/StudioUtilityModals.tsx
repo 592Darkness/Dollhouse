@@ -25,7 +25,8 @@ import type {
   RoomPreset,
   ThinkingMode,
 } from '../types/doll';
-import { ThreeAvatarScene } from './ThreeAvatarScene';
+import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
+import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
 
 // ============================================================================
 // 1. 3D VRM Avatar Wardrobe & Room Studio Drawer
@@ -37,8 +38,10 @@ export const AvatarStudioModal: React.FC<{
   onClose: () => void;
 }> = ({ open, doll, onUpdateDollPatch, onClose }) => {
   const vrmFileRef = useRef<HTMLInputElement | null>(null);
+  const prevBlobRef = useRef<string | null>(null);
   const [vrmInput, setVrmInput] = useState(doll.avatarConfig.vrmUrl || '');
   const [arPreview, setArPreview] = useState(false);
+  const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
 
   if (!open) return null;
 
@@ -51,7 +54,11 @@ export const AvatarStudioModal: React.FC<{
   const handleVrmUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (prevBlobRef.current && prevBlobRef.current !== doll.avatarConfig.vrmUrl) {
+      URL.revokeObjectURL(prevBlobRef.current);
+    }
     const blobUrl = URL.createObjectURL(file);
+    prevBlobRef.current = blobUrl;
     setVrmInput(blobUrl);
     updateCfg({ vrmUrl: blobUrl });
     e.target.value = '';
@@ -91,11 +98,12 @@ export const AvatarStudioModal: React.FC<{
 
         <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="space-y-3">
-            <div className="h-80 rounded-2xl border border-[#272730] bg-[#0E0E11] overflow-hidden relative">
+            <div className="h-80 rounded-2xl border border-[#272730] bg-[#09090d] overflow-hidden relative">
               <ThreeAvatarScene
                 config={doll.avatarConfig}
                 arMode={arPreview}
                 interactive
+                onVrmStatusChange={setVrmStatus}
                 className="h-full w-full"
               />
               <button
@@ -110,7 +118,42 @@ export const AvatarStudioModal: React.FC<{
             </div>
 
             <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3 space-y-2 text-xs">
-              <div className="font-semibold">Custom .VRM Model (Three-VRM)</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold">3D Model (.VRM / Stylized Bust)</span>
+                <span className="text-[11px] text-[#9898A6]">
+                  {vrmStatus.state === 'loading'
+                    ? 'Loading...'
+                    : vrmStatus.state === 'loaded'
+                      ? 'VRM Active'
+                      : vrmStatus.state === 'error'
+                        ? 'Fallback Bust'
+                        : 'Stylized Bust'}
+                </span>
+              </div>
+              <select
+                aria-label="Preset VRM model"
+                value={
+                  BUILTIN_VRM_PRESETS.some((p) => p.url === (doll.avatarConfig.vrmUrl || ''))
+                    ? doll.avatarConfig.vrmUrl || ''
+                    : '__custom__'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__custom__') return;
+                  setVrmInput(val);
+                  updateCfg({ vrmUrl: val || undefined });
+                }}
+                className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#16161B] px-2.5 text-xs text-[#F2F2F5]"
+              >
+                {BUILTIN_VRM_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.url}>
+                    {preset.label}
+                  </option>
+                ))}
+                {!BUILTIN_VRM_PRESETS.some((p) => p.url === (doll.avatarConfig.vrmUrl || '')) && (
+                  <option value="__custom__">Custom Uploaded / URL .VRM</option>
+                )}
+              </select>
               <div className="flex gap-1.5">
                 <input
                   type="url"
@@ -140,15 +183,22 @@ export const AvatarStudioModal: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
+                      if (prevBlobRef.current && prevBlobRef.current !== doll.avatarConfig.vrmUrl) {
+                        URL.revokeObjectURL(prevBlobRef.current);
+                        prevBlobRef.current = null;
+                      }
                       setVrmInput('');
                       updateCfg({ vrmUrl: undefined });
                     }}
                     className="text-[11px] text-[#9898A6] hover:text-[#D94A56]"
                   >
-                    Use Default 3D Rig
+                    Use Stylized Bust
                   </button>
                 )}
               </div>
+              {vrmStatus.message && vrmStatus.state === 'error' && (
+                <p className="text-[10px] text-amber-400">{vrmStatus.message}</p>
+              )}
               <input
                 ref={vrmFileRef}
                 type="file"
@@ -160,6 +210,36 @@ export const AvatarStudioModal: React.FC<{
           </div>
 
           <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="block font-medium text-[#9898A6]">Hair</span>
+                <input
+                  type="color"
+                  value={doll.avatarConfig.hairColor}
+                  onChange={(e) => updateCfg({ hairColor: e.target.value })}
+                  className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-medium text-[#9898A6]">Skin</span>
+                <input
+                  type="color"
+                  value={doll.avatarConfig.skinTone}
+                  onChange={(e) => updateCfg({ skinTone: e.target.value })}
+                  className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-medium text-[#9898A6]">Eyes</span>
+                <input
+                  type="color"
+                  value={doll.avatarConfig.eyeColor}
+                  onChange={(e) => updateCfg({ eyeColor: e.target.value })}
+                  className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
+                />
+              </label>
+            </div>
+
             <div>
               <span className="block font-medium text-[#9898A6] mb-1.5">Wardrobe Outfit</span>
               <div className="grid grid-cols-2 gap-1.5">

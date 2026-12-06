@@ -15,6 +15,7 @@ import type {
   AccessoryPreset,
   Doll,
   DollTrait,
+  ExpressionState,
   JournalEntry,
   MemoryItem,
   OutfitPreset,
@@ -28,8 +29,9 @@ import {
   synthesizeDollVoice,
 } from '../services/geminiClient';
 import { exportDollCard, renderExportPngBlob } from '../utils/cardFormat';
+import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
 import { DollAvatar } from './DollAvatar';
-import { ThreeAvatarScene } from './ThreeAvatarScene';
+import { ThreeAvatarScene, type VrmStatusInfo } from './ThreeAvatarScene';
 
 interface DollEditorModalProps {
   initialDoll: Doll | null;
@@ -93,7 +95,27 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
   const [cloneNotes, setCloneNotes] = useState('');
   const [traitInput, setTraitInput] = useState('');
   const [interestInput, setInterestInput] = useState('');
+  const [vrmUrlInput, setVrmUrlInput] = useState(initialDoll?.avatarConfig.vrmUrl || '');
+  const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const vrmInputRef = React.useRef<HTMLInputElement | null>(null);
+  const uploadedBlobRef = React.useRef<string | null>(null);
+
+  const handleVrmFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (uploadedBlobRef.current && uploadedBlobRef.current !== initialDoll?.avatarConfig.vrmUrl) {
+      URL.revokeObjectURL(uploadedBlobRef.current);
+    }
+    const blobUrl = URL.createObjectURL(file);
+    uploadedBlobRef.current = blobUrl;
+    setVrmUrlInput(blobUrl);
+    setForm((p) => ({
+      ...p,
+      avatarConfig: { ...p.avatarConfig, vrmUrl: blobUrl },
+    }));
+    e.target.value = '';
+  };
 
   const handleArchitect = async () => {
     if (!conceptPrompt.trim()) return;
@@ -636,8 +658,127 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
 
           {tab === 'studio3d' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-              <div className="h-64 rounded-2xl overflow-hidden border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#1A1614]">
-                <ThreeAvatarScene config={form.avatarConfig} className="h-full w-full" />
+              <div className="space-y-2.5">
+                <div className="h-72 rounded-2xl overflow-hidden border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#09090d]">
+                  <ThreeAvatarScene
+                    config={form.avatarConfig}
+                    interactive
+                    onVrmStatusChange={setVrmStatus}
+                    className="h-full w-full"
+                  />
+                </div>
+
+                {/* VRM Pipeline Selector & Custom Upload */}
+                <div className="rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[11px]">3D Rig (.VRM / Stylized Bust)</span>
+                    <span className="text-[10px] text-[#6B635B] dark:text-[#A1988E]">
+                      {vrmStatus.state === 'loading'
+                        ? 'Loading VRM...'
+                        : vrmStatus.state === 'loaded'
+                          ? 'VRM Active'
+                          : vrmStatus.state === 'error'
+                            ? 'Fallback Bust'
+                            : 'Stylized Bust'}
+                    </span>
+                  </div>
+
+                  <select
+                    aria-label="VRM character preset"
+                    value={
+                      BUILTIN_VRM_PRESETS.some((p) => p.url === (form.avatarConfig.vrmUrl || ''))
+                        ? form.avatarConfig.vrmUrl || ''
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') return;
+                      setVrmUrlInput(val);
+                      setForm((p) => ({
+                        ...p,
+                        avatarConfig: { ...p.avatarConfig, vrmUrl: val || undefined },
+                      }));
+                    }}
+                    className="w-full min-h-[36px] rounded-lg border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 text-xs"
+                  >
+                    {BUILTIN_VRM_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.url}>
+                        {preset.label}
+                      </option>
+                    ))}
+                    {!BUILTIN_VRM_PRESETS.some((p) => p.url === (form.avatarConfig.vrmUrl || '')) && (
+                      <option value="__custom__">Custom Uploaded / URL .VRM</option>
+                    )}
+                  </select>
+
+                  <div className="flex gap-1.5">
+                    <input
+                      type="url"
+                      value={vrmUrlInput}
+                      onChange={(e) => setVrmUrlInput(e.target.value)}
+                      placeholder="https://.../model.vrm"
+                      aria-label="Custom VRM URL"
+                      className="flex-1 min-h-[34px] rounded-lg border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] px-2.5 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((p) => ({
+                          ...p,
+                          avatarConfig: { ...p.avatarConfig, vrmUrl: vrmUrlInput.trim() || undefined },
+                        }))
+                      }
+                      className="px-2.5 rounded-lg bg-[#C85A44] dark:bg-[#E0735D] text-white text-[11px] font-semibold"
+                    >
+                      Load
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => vrmInputRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#2E2A27] bg-[#FAF8F5] dark:bg-[#121010] hover:border-[#C85A44] flex items-center gap-1.5 text-[11px] font-medium"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Upload .vrm
+                    </button>
+                    {form.avatarConfig.vrmUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            uploadedBlobRef.current &&
+                            uploadedBlobRef.current !== initialDoll?.avatarConfig.vrmUrl
+                          ) {
+                            URL.revokeObjectURL(uploadedBlobRef.current);
+                            uploadedBlobRef.current = null;
+                          }
+                          setVrmUrlInput('');
+                          setForm((p) => ({
+                            ...p,
+                            avatarConfig: { ...p.avatarConfig, vrmUrl: undefined },
+                          }));
+                        }}
+                        className="text-[11px] text-[#6B635B] dark:text-[#A1988E] hover:text-[#C85A44]"
+                      >
+                        Reset to Bust
+                      </button>
+                    )}
+                    <input
+                      ref={vrmInputRef}
+                      type="file"
+                      accept=".vrm"
+                      onChange={handleVrmFileUpload}
+                      className="hidden"
+                    />
+                  </div>
+                  {vrmStatus.message && vrmStatus.state === 'error' && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      {vrmStatus.message}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -770,6 +911,34 @@ export const DollEditorModal: React.FC<DollEditorModalProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div>
+                  <label htmlFor="doll-studio-expr" className="block text-[11px] text-[#6B635B] dark:text-[#A1988E] mb-1">
+                    Expression & Blendshape Preview
+                  </label>
+                  <select
+                    id="doll-studio-expr"
+                    value={form.avatarConfig.expression}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        avatarConfig: {
+                          ...p.avatarConfig,
+                          expression: e.target.value as ExpressionState,
+                        },
+                      }))
+                    }
+                    className="w-full min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2A27] bg-white dark:bg-[#1D1B1A] px-2.5 text-xs"
+                  >
+                    {(
+                      ['neutral', 'happy', 'curious', 'thoughtful', 'amused', 'caring', 'surprised'] as ExpressionState[]
+                    ).map((expr) => (
+                      <option key={expr} value={expr}>
+                        {expr.charAt(0).toUpperCase() + expr.slice(1)}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
             </div>

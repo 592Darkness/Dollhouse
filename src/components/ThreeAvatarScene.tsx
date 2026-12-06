@@ -1,9 +1,26 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import type { AvatarConfig, ExpressionState } from '../types/doll';
+import type { AvatarConfig } from '../types/doll';
+import {
+  MOODY_ROOM_PALETTES,
+  buildStudioRoom,
+  buildStylizedBust,
+} from '../utils/stylizedBustBuilder';
+import {
+  applyAvatarConfigToVrm,
+  computeBlinkValue,
+  computeLipSyncVisemes,
+  computeVrmExpressionWeights,
+} from '../utils/vrmAvatarHelpers';
+
+export interface VrmStatusInfo {
+  state: 'idle' | 'loading' | 'loaded' | 'error';
+  message?: string;
+}
 
 export interface ThreeAvatarHandle {
   capturePhoto: (options?: {
@@ -11,7 +28,10 @@ export interface ThreeAvatarHandle {
     pose?: 'wave' | 'nod' | 'tilt' | 'smile';
     userPhotoUrl?: string;
   }) => Promise<string>;
-  captureShortVideo: (options?: { durationMs?: number; pose?: 'wave' | 'nod' | 'tilt' | 'smile' }) => Promise<string>;
+  captureShortVideo: (options?: {
+    durationMs?: number;
+    pose?: 'wave' | 'nod' | 'tilt' | 'smile';
+  }) => Promise<string>;
   triggerGesture: (pose: 'wave' | 'nod' | 'tilt' | 'smile') => void;
 }
 
@@ -22,24 +42,8 @@ interface ThreeAvatarSceneProps {
   cameraAngle?: 'front' | 'three-quarter' | 'closeup';
   interactive?: boolean;
   className?: string;
+  onVrmStatusChange?: (status: VrmStatusInfo) => void;
 }
-
-const OUTFIT_COLORS: Record<AvatarConfig['outfit'], { primary: string; accent: string }> = {
-  knit: { primary: '#E5DDD0', accent: '#D94A56' },
-  blazer: { primary: '#2B303A', accent: '#8E9AAF' },
-  hoodie: { primary: '#2D312E', accent: '#4C7A67' },
-  linen: { primary: '#6B7D65', accent: '#D8CDBF' },
-};
-
-const ROOM_PALETTES: Record<
-  AvatarConfig['room'],
-  { bg: string; floor: string; wall: string; accent: string; warmLight: string }
-> = {
-  studio: { bg: '#16161B', floor: '#272730', wall: '#1B1B22', accent: '#D94A56', warmLight: '#FFD2A6' },
-  cafe: { bg: '#181412', floor: '#3A2A20', wall: '#241C17', accent: '#E09F5A', warmLight: '#FFE0B5' },
-  conservatory: { bg: '#131C17', floor: '#2B3A30', wall: '#1B2820', accent: '#79A882', warmLight: '#FFF2D6' },
-  loft: { bg: '#14161D', floor: '#272A36', wall: '#1C1E28', accent: '#7D92B5', warmLight: '#FFE6C4' },
-};
 
 export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarSceneProps>(
   function ThreeAvatarScene(
@@ -50,12 +54,15 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
       cameraAngle = 'front',
       interactive = true,
       className = '',
+      onVrmStatusChange,
     },
     ref
   ) {
     const mountRef = useRef<HTMLDivElement | null>(null);
     const [arStreamError, setArStreamError] = useState<string | null>(null);
     const videoRef = useRef<HTMLVideoElement | null>(null);
+    const statusCallbackRef = useRef(onVrmStatusChange);
+    statusCallbackRef.current = onVrmStatusChange;
 
     const stateRef = useRef({
       config,
@@ -64,25 +71,40 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
       gesture: null as { type: 'wave' | 'nod' | 'tilt' | 'smile'; startedAt: number } | null,
       pointerX: 0,
       pointerY: 0,
+      userOrbiting: false,
+      lastPresetAngle: cameraAngle,
+      portraitTargetY: 1.36,
     });
 
     stateRef.current.config = config;
     stateRef.current.arMode = arMode;
+    if (stateRef.current.lastPresetAngle !== cameraAngle) {
+      stateRef.current.lastPresetAngle = cameraAngle;
+      stateRef.current.userOrbiting = false;
+    }
     stateRef.current.cameraAngle = cameraAngle;
 
     const sceneApiRef = useRef<{
       renderer: THREE.WebGLRenderer;
       scene: THREE.Scene;
       camera: THREE.PerspectiveCamera;
+      controls: OrbitControls | null;
+      isSoftwareGl: boolean;
+      applyActiveConfig: (cfg: AvatarConfig) => void;
       renderNow: () => void;
     } | null>(null);
 
-    const vrmRef = useRef<{ vrm: VRM | null; loadedUrl: string | undefined; avatarRoot: THREE.Group | null }>({
+    const vrmSlotRef = useRef<{
+      vrm: VRM | null;
+      loadedUrl: string | undefined;
+      bustRoot: THREE.Group | null;
+    }>({
       vrm: null,
       loadedUrl: undefined,
-      avatarRoot: null,
+      bustRoot: null,
     });
 
+    // AR camera stream handling
     useEffect(() => {
       if (!arMode) {
         setArStreamError(null);
@@ -115,67 +137,6 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
       };
     }, [arMode]);
 
-    // Sync custom VRM asset whenever config.vrmUrl changes
-    useEffect(() => {
-      const api = sceneApiRef.current;
-      const vrmSlot = vrmRef.current;
-      if (!api) return;
-
-      const targetUrl = config.vrmUrl?.trim();
-      if (!targetUrl) {
-        if (vrmSlot.vrm) {
-          api.scene.remove(vrmSlot.vrm.scene);
-          VRMUtils.deepDispose(vrmSlot.vrm.scene);
-          vrmSlot.vrm = null;
-          vrmSlot.loadedUrl = undefined;
-        }
-        if (vrmSlot.avatarRoot) vrmSlot.avatarRoot.visible = true;
-        return;
-      }
-
-      if (vrmSlot.loadedUrl === targetUrl) return;
-
-      let cancelled = false;
-      const loader = new GLTFLoader();
-      loader.register((parser) => new VRMLoaderPlugin(parser));
-
-      loader.load(
-        targetUrl,
-        (gltf) => {
-          if (cancelled) return;
-          const loadedVrm = gltf.userData.vrm as VRM | undefined;
-          if (!loadedVrm) return;
-
-          if (vrmSlot.vrm) {
-            api.scene.remove(vrmSlot.vrm.scene);
-            VRMUtils.deepDispose(vrmSlot.vrm.scene);
-          }
-
-          VRMUtils.rotateVRM0(loadedVrm);
-          loadedVrm.scene.traverse((obj) => {
-            obj.frustumCulled = false;
-          });
-          loadedVrm.scene.position.set(0, 0, 0);
-          api.scene.add(loadedVrm.scene);
-
-          vrmSlot.vrm = loadedVrm;
-          vrmSlot.loadedUrl = targetUrl;
-          if (vrmSlot.avatarRoot) vrmSlot.avatarRoot.visible = false;
-        },
-        undefined,
-        () => {
-          // Keep procedural fallback visible if VRM fails to load
-          if (!cancelled && vrmSlot.avatarRoot) {
-            vrmSlot.avatarRoot.visible = true;
-          }
-        }
-      );
-
-      return () => {
-        cancelled = true;
-      };
-    }, [config.vrmUrl]);
-
     useImperativeHandle(ref, () => ({
       triggerGesture: (pose) => {
         stateRef.current.gesture = { type: pose, startedAt: performance.now() };
@@ -186,8 +147,9 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         }
         if (opts?.cameraAngle) {
           stateRef.current.cameraAngle = opts.cameraAngle;
+          stateRef.current.userOrbiting = false;
         }
-        await new Promise((r) => setTimeout(r, 140));
+        await new Promise((r) => setTimeout(r, 150));
         const api = sceneApiRef.current;
         if (!api) return '';
         api.renderNow();
@@ -203,7 +165,7 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         const ctx = outCanvas.getContext('2d');
         if (!ctx) return avatarDataUrl;
 
-        ctx.fillStyle = '#0E0E11';
+        ctx.fillStyle = '#09090d';
         ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
 
         const loadImage = (src: string) =>
@@ -234,11 +196,10 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         const api = sceneApiRef.current;
         if (!api) return '';
         const duration = Math.min(4000, Math.max(1500, opts?.durationMs || 2600));
-        if (opts?.pose) {
-          stateRef.current.gesture = { type: opts.pose, startedAt: performance.now() };
-        } else {
-          stateRef.current.gesture = { type: 'wave', startedAt: performance.now() };
-        }
+        stateRef.current.gesture = {
+          type: opts?.pose || 'wave',
+          startedAt: performance.now(),
+        };
         const canvas = api.renderer.domElement;
         if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
           api.renderNow();
@@ -295,354 +256,201 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       const glRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
       const isSoftwareGl = /swiftshader|llvmpipe|software/i.test(glRenderer);
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
       const scene = new THREE.Scene();
       const pmrem = new THREE.PMREMGenerator(renderer);
       const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       scene.environment = envTexture;
+      scene.environmentIntensity = 0.44;
 
-      const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 30);
-      camera.position.set(0, 1.38, 2.85);
-      camera.lookAt(0, 1.24, 0);
+      const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 25);
+      camera.position.set(0, 1.38, 1.16);
+      camera.lookAt(0, 1.35, 0);
 
-      // Lighting rig
-      const hemiLight = new THREE.HemisphereLight('#FFF6EA', '#352B26', 0.85);
-      scene.add(hemiLight);
+      // Constrained OrbitControls for portrait studio inspection
+      let controls: OrbitControls | null = null;
+      if (interactive) {
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 1.35, 0);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.07;
+        controls.enablePan = false;
+        controls.minDistance = 0.64;
+        controls.maxDistance = 2.35;
+        controls.minPolarAngle = Math.PI * 0.28;
+        controls.maxPolarAngle = Math.PI * 0.62;
+        controls.minAzimuthAngle = -Math.PI * 0.44;
+        controls.maxAzimuthAngle = Math.PI * 0.44;
+        controls.addEventListener('start', () => {
+          stateRef.current.userOrbiting = true;
+        });
+        controls.update();
+      }
 
-      const keyLight = new THREE.DirectionalLight('#FFE7CC', 2.2);
-      keyLight.position.set(2.4, 3.6, 2.8);
+      // Moody 3-Point Studio Lighting Rig
+      const hemiFill = new THREE.HemisphereLight('#231f33', '#09090b', 0.68);
+      scene.add(hemiFill);
+
+      // Warm key light at 45 degrees front-right casting soft shadows
+      const keyLight = new THREE.DirectionalLight('#ffd8b8', 1.55);
+      keyLight.position.set(2.0, 2.75, 2.25);
       keyLight.castShadow = !isSoftwareGl;
       keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 7.5;
+      keyLight.shadow.camera.left = -1.4;
+      keyLight.shadow.camera.right = 1.4;
+      keyLight.shadow.camera.top = 1.9;
+      keyLight.shadow.camera.bottom = -0.5;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight('#C7D8FF', 1.1);
-      rimLight.position.set(-2.5, 2.4, -2.2);
+      // Crisp crimson/violet rim light behind character
+      const rimLight = new THREE.DirectionalLight('#ff3b5c', 2.3);
+      rimLight.position.set(-1.7, 2.3, -2.0);
       scene.add(rimLight);
 
-      // Room environment group (hidden in AR mode)
-      const roomGroup = new THREE.Group();
-      scene.add(roomGroup);
+      // Subtle low-intensity eye-catch fill so facial features remain expressive
+      const catchFill = new THREE.DirectionalLight('#fff2e6', 0.24);
+      catchFill.position.set(-0.3, 1.55, 2.2);
+      scene.add(catchFill);
 
-      const floorMat = new THREE.MeshStandardMaterial({ color: '#3A2E28', roughness: 0.78 });
-      const floor = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.12, 32), floorMat);
-      floor.position.y = -0.06;
-      floor.receiveShadow = true;
-      roomGroup.add(floor);
+      // Architectural studio room + sculpted zero-asset portrait bust
+      const studioRoom = buildStudioRoom(maxAnisotropy, isSoftwareGl);
+      scene.add(studioRoom.group);
 
-      const wallMat = new THREE.MeshStandardMaterial({ color: '#2B231F', roughness: 0.9 });
-      const backWall = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 3.8, 32, 1, true, Math.PI * 0.68, Math.PI * 0.64), wallMat);
-      backWall.material.side = THREE.BackSide;
-      backWall.position.y = 1.8;
-      roomGroup.add(backWall);
+      const stylizedBust = buildStylizedBust(maxAnisotropy);
+      scene.add(stylizedBust.root);
+      vrmSlotRef.current.bustRoot = stylizedBust.root;
 
-      const lampGlowMat = new THREE.MeshStandardMaterial({
-        color: '#FFD2A6',
-        emissive: '#FFAA66',
-        emissiveIntensity: 1.4,
-        roughness: 0.3,
-      });
-      const lampOrb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 20), lampGlowMat);
-      lampOrb.position.set(-1.35, 1.9, -1.2);
-      roomGroup.add(lampOrb);
+      const bgColor = new THREE.Color('#09090d');
+      const applyActiveConfig = (cfg: AvatarConfig) => {
+        stylizedBust.applyConfig(cfg);
+        const pal = MOODY_ROOM_PALETTES[cfg.room];
+        studioRoom.applyRoom(cfg.room);
+        studioRoom.group.visible = !stateRef.current.arMode;
+        rimLight.color.set(pal.rimLight);
+        keyLight.color.set(pal.warmLight);
 
-      const plantPot = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.14, 0.28, 16),
-        new THREE.MeshStandardMaterial({ color: '#C65D47', roughness: 0.7 })
-      );
-      plantPot.position.set(1.25, 0.14, -0.9);
-      roomGroup.add(plantPot);
-
-      const plantFoliage = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.28, 1),
-        new THREE.MeshStandardMaterial({ color: '#4B7456', roughness: 0.75 })
-      );
-      plantFoliage.position.set(1.25, 0.44, -0.9);
-      roomGroup.add(plantFoliage);
-
-      // Composite 3-12 part Doll character rig
-      const avatarRoot = new THREE.Group();
-      scene.add(avatarRoot);
-      vrmRef.current.avatarRoot = avatarRoot;
-
-      const skinMat = new THREE.MeshStandardMaterial({
-        color: config.skinTone,
-        roughness: 0.48,
-        metalness: 0.04,
-      });
-      const hairMat = new THREE.MeshStandardMaterial({
-        color: config.hairColor,
-        roughness: 0.55,
-        metalness: 0.08,
-      });
-      const outfitPrimaryMat = new THREE.MeshStandardMaterial({
-        color: OUTFIT_COLORS[config.outfit].primary,
-        roughness: 0.78,
-      });
-      const outfitAccentMat = new THREE.MeshStandardMaterial({
-        color: OUTFIT_COLORS[config.outfit].accent,
-        roughness: 0.52,
-      });
-      const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: '#FAF8F5', roughness: 0.2 });
-      const irisMat = new THREE.MeshStandardMaterial({ color: config.eyeColor, roughness: 0.2 });
-      const pupilMat = new THREE.MeshStandardMaterial({ color: '#141211', roughness: 0.1 });
-      const lipMat = new THREE.MeshStandardMaterial({ color: '#B4645C', roughness: 0.4 });
-      const frameMat = new THREE.MeshStandardMaterial({ color: '#262321', metalness: 0.65, roughness: 0.25 });
-
-      // Torso + collar
-      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.42, 12, 24), outfitPrimaryMat);
-      torso.position.y = 0.74;
-      torso.scale.set(1.1, 1, 0.78);
-      torso.castShadow = true;
-      avatarRoot.add(torso);
-
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.042, 12, 28), outfitAccentMat);
-      collar.position.set(0, 1.03, 0.02);
-      collar.rotation.x = Math.PI / 2 - 0.15;
-      avatarRoot.add(collar);
-
-      // Arms (pivot at shoulders)
-      const leftArmPivot = new THREE.Group();
-      leftArmPivot.position.set(-0.29, 0.96, 0);
-      avatarRoot.add(leftArmPivot);
-      const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.36, 8, 16), outfitPrimaryMat);
-      leftArm.position.y = -0.18;
-      leftArmPivot.add(leftArm);
-      const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 14, 14), skinMat);
-      leftHand.position.y = -0.4;
-      leftArmPivot.add(leftHand);
-
-      const rightArmPivot = new THREE.Group();
-      rightArmPivot.position.set(0.29, 0.96, 0);
-      avatarRoot.add(rightArmPivot);
-      const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.36, 8, 16), outfitPrimaryMat);
-      rightArm.position.y = -0.18;
-      rightArmPivot.add(rightArm);
-      const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 14, 14), skinMat);
-      rightHand.position.y = -0.4;
-      rightArmPivot.add(rightHand);
-
-      // Neck & Head Pivot
-      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 16), skinMat);
-      neck.position.y = 1.09;
-      avatarRoot.add(neck);
-
-      const headPivot = new THREE.Group();
-      headPivot.position.set(0, 1.32, 0);
-      avatarRoot.add(headPivot);
-
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 28, 28), skinMat);
-      head.scale.set(0.95, 1.06, 0.92);
-      head.castShadow = true;
-      headPivot.add(head);
-
-      // Ears
-      const leftEar = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 12), skinMat);
-      leftEar.position.set(-0.205, -0.02, -0.01);
-      headPivot.add(leftEar);
-      const rightEar = leftEar.clone();
-      rightEar.position.x = 0.205;
-      headPivot.add(rightEar);
-
-      // Hair crown + side swoops
-      const hairCrown = new THREE.Mesh(
-        new THREE.SphereGeometry(0.236, 24, 24, 0, Math.PI * 2, 0, Math.PI * 0.62),
-        hairMat
-      );
-      hairCrown.position.set(0, 0.03, -0.018);
-      hairCrown.rotation.x = -0.18;
-      headPivot.add(hairCrown);
-
-      const hairBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.22, 10, 18), hairMat);
-      hairBack.position.set(0, -0.04, -0.12);
-      headPivot.add(hairBack);
-
-      const hairBangs = new THREE.Mesh(new THREE.SphereGeometry(0.15, 18, 14), hairMat);
-      hairBangs.position.set(-0.07, 0.15, 0.13);
-      hairBangs.scale.set(1.2, 0.52, 0.6);
-      headPivot.add(hairBangs);
-
-      // Eyes & Brows
-      const buildEye = (x: number) => {
-        const g = new THREE.Group();
-        g.position.set(x, 0.02, 0.188);
-        const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 14), eyeWhiteMat);
-        sclera.scale.set(1, 0.92, 0.5);
-        g.add(sclera);
-        const iris = new THREE.Mesh(new THREE.SphereGeometry(0.019, 14, 14), irisMat);
-        iris.position.z = 0.013;
-        g.add(iris);
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.01, 10, 10), pupilMat);
-        pupil.position.z = 0.024;
-        g.add(pupil);
-        return g;
-      };
-      const leftEye = buildEye(-0.072);
-      const rightEye = buildEye(0.072);
-      headPivot.add(leftEye, rightEye);
-
-      const leftBrow = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.05, 6, 10), hairMat);
-      leftBrow.position.set(-0.074, 0.072, 0.196);
-      leftBrow.rotation.z = Math.PI / 2;
-      headPivot.add(leftBrow);
-
-      const rightBrow = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.05, 6, 10), hairMat);
-      rightBrow.position.set(0.074, 0.072, 0.196);
-      rightBrow.rotation.z = Math.PI / 2;
-      headPivot.add(rightBrow);
-
-      // Nose & Mouth
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 12), skinMat);
-      nose.position.set(0, -0.02, 0.21);
-      nose.scale.set(0.85, 1.15, 0.9);
-      headPivot.add(nose);
-
-      const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.056, 8, 14), lipMat);
-      mouth.position.set(0, -0.088, 0.192);
-      mouth.rotation.z = Math.PI / 2;
-      headPivot.add(mouth);
-
-      // Accessories: Glasses + Headphones groups
-      const glassesGroup = new THREE.Group();
-      const rimL = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0055, 8, 22), frameMat);
-      rimL.position.set(-0.074, 0.02, 0.215);
-      const rimR = rimL.clone();
-      rimR.position.x = 0.074;
-      const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.05, 8), frameMat);
-      bridge.rotation.z = Math.PI / 2;
-      bridge.position.set(0, 0.024, 0.216);
-      glassesGroup.add(rimL, rimR, bridge);
-      headPivot.add(glassesGroup);
-
-      const headphonesGroup = new THREE.Group();
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.02, 10, 28, Math.PI), frameMat);
-      band.position.set(0, 0.02, -0.01);
-      const cupL = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.05, 16), outfitAccentMat);
-      cupL.rotation.z = Math.PI / 2;
-      cupL.position.set(-0.23, -0.01, -0.01);
-      const cupR = cupL.clone();
-      cupR.position.x = 0.23;
-      headphonesGroup.add(band, cupL, cupR);
-      headPivot.add(headphonesGroup);
-
-      const applyConfigVisuals = (cfg: AvatarConfig, isAr: boolean) => {
-        skinMat.color.set(cfg.skinTone);
-        hairMat.color.set(cfg.hairColor);
-        irisMat.color.set(cfg.eyeColor);
-        const oc = OUTFIT_COLORS[cfg.outfit];
-        outfitPrimaryMat.color.set(oc.primary);
-        outfitAccentMat.color.set(oc.accent);
-
-        glassesGroup.visible = cfg.accessory === 'glasses';
-        headphonesGroup.visible = cfg.accessory === 'headphones';
-
-        roomGroup.visible = !isAr;
-        const rp = ROOM_PALETTES[cfg.room];
-        scene.background = isAr ? null : new THREE.Color(rp.bg);
-        floorMat.color.set(rp.floor);
-        wallMat.color.set(rp.wall);
-        lampGlowMat.color.set(rp.warmLight);
-        lampGlowMat.emissive.set(rp.accent);
-      };
-
-      const applyExpression = (expr: ExpressionState, t: number, speaking: number) => {
-        const blink = Math.sin(t * 0.85) > 0.985 ? 0.15 : 1;
-        leftEye.scale.y = blink;
-        rightEye.scale.y = blink;
-
-        // Brow heights/tilts
-        let browLift = 0;
-        let browTilt = 0;
-        let mouthScaleY = 1;
-        let mouthScaleX = 1;
-        if (expr === 'happy' || expr === 'amused') {
-          browLift = 0.008;
-          mouthScaleX = 1.25;
-        } else if (expr === 'curious') {
-          browLift = 0.012;
-          browTilt = 0.14;
-          mouthScaleX = 0.85;
-        } else if (expr === 'surprised') {
-          browLift = 0.02;
-          mouthScaleY = 2.1;
-          mouthScaleX = 0.72;
-        } else if (expr === 'thoughtful') {
-          browLift = -0.004;
-          browTilt = -0.1;
-        } else if (expr === 'caring') {
-          browLift = 0.005;
-          mouthScaleX = 1.12;
+        if (stateRef.current.arMode) {
+          scene.background = null;
+        } else {
+          bgColor.set(pal.bg);
+          scene.background = bgColor;
         }
-
-        leftBrow.position.y = 0.072 + browLift;
-        rightBrow.position.y = 0.072 + browLift + (expr === 'curious' ? 0.008 : 0);
-        leftBrow.rotation.z = Math.PI / 2 + browTilt;
-        rightBrow.rotation.z = Math.PI / 2 - browTilt;
-
-        // Real-time audio lip sync overrides mouth vertical aperture
-        mouth.scale.set(
-          Math.max(0.75, mouthScaleY + speaking * 2.2),
-          mouthScaleX,
-          1
-        );
       };
+
+      applyActiveConfig(stateRef.current.config);
+
+      // Pre-allocated scratch vectors for zero-GC animation loop
+      const scratchCamPos = new THREE.Vector3();
+      const scratchLookTarget = new THREE.Vector3();
+      let prevFrameMs = performance.now();
 
       const renderScene = (nowMs: number) => {
-        const t = nowMs * 0.001;
+        const deltaSec = Math.min(0.1, Math.max(0.001, (nowMs - prevFrameMs) * 0.001));
+        prevFrameMs = nowMs;
+        const elapsedSec = nowMs * 0.001;
         const cur = stateRef.current;
-        applyConfigVisuals(cur.config, cur.arMode);
 
-        // Camera framing presets
-        let targetCamPos = new THREE.Vector3(0, 1.38, 2.55);
-        let lookY = 1.24;
-        if (cur.cameraAngle === 'three-quarter') {
-          targetCamPos = new THREE.Vector3(0.85, 1.4, 2.3);
-        } else if (cur.cameraAngle === 'closeup') {
-          targetCamPos = new THREE.Vector3(0, 1.36, 1.68);
-          lookY = 1.31;
-        }
-        camera.position.lerp(targetCamPos, 0.14);
-        camera.lookAt(0, lookY, 0);
+        const targetY = cur.portraitTargetY;
 
-        // Subtle alive breathing + mouse parallax
-        avatarRoot.position.y = Math.sin(t * 1.8) * 0.012;
-        let headRotY = cur.pointerX * 0.22 + Math.sin(t * 0.7) * 0.05;
-        let headRotX = cur.pointerY * 0.12 + Math.sin(t * 1.1) * 0.02;
-        let headRotZ = 0;
-
-        // Gesture animation
-        leftArmPivot.rotation.set(0, 0, 0.14);
-        rightArmPivot.rotation.set(0, 0, -0.14);
-        if (cur.gesture) {
-          const elapsed = (nowMs - cur.gesture.startedAt) / 1000;
-          if (elapsed > 2.4) {
-            cur.gesture = null;
-          } else if (cur.gesture.type === 'wave') {
-            rightArmPivot.rotation.z = -2.35 + Math.sin(elapsed * 9) * 0.32;
-            rightArmPivot.rotation.x = -0.3;
-          } else if (cur.gesture.type === 'nod') {
-            headRotX += Math.sin(elapsed * 7) * 0.16;
-          } else if (cur.gesture.type === 'tilt') {
-            headRotZ = 0.16 * Math.sin(Math.min(Math.PI, elapsed * 2));
+        // Smooth camera preset framing when user isn't manually orbiting
+        if (!cur.userOrbiting) {
+          if (cur.cameraAngle === 'three-quarter') {
+            scratchCamPos.set(0.56, targetY + 0.04, 1.04);
+            scratchLookTarget.set(0, targetY - 0.02, 0);
+          } else if (cur.cameraAngle === 'closeup') {
+            scratchCamPos.set(0, targetY + 0.03, 0.78);
+            scratchLookTarget.set(0, targetY + 0.01, 0);
+          } else {
+            scratchCamPos.set(0, targetY + 0.02, 1.15);
+            scratchLookTarget.set(0, targetY - 0.02, 0);
+          }
+          camera.position.lerp(scratchCamPos, 0.12);
+          if (controls) {
+            controls.target.lerp(scratchLookTarget, 0.14);
+          } else {
+            camera.lookAt(scratchLookTarget);
           }
         }
 
-        headPivot.rotation.set(headRotX, headRotY, headRotZ);
-        const speakLevel = speakingLevelRef ? Math.min(1, Math.max(0, speakingLevelRef.current)) : 0;
-        applyExpression(cur.config.expression, t, speakLevel);
+        if (controls) {
+          controls.update();
+        }
 
-        const activeVrm = vrmRef.current.vrm;
+        let gesturePayload: {
+          type: 'wave' | 'nod' | 'tilt' | 'smile';
+          elapsedSec: number;
+        } | null = null;
+        if (cur.gesture) {
+          const gestureElapsed = (nowMs - cur.gesture.startedAt) * 0.001;
+          if (gestureElapsed > 2.4) {
+            cur.gesture = null;
+          } else {
+            gesturePayload = { type: cur.gesture.type, elapsedSec: gestureElapsed };
+          }
+        }
+
+        const speakLevel = speakingLevelRef
+          ? Math.min(1, Math.max(0, speakingLevelRef.current))
+          : 0;
+
+        // Update zero-asset stylized bust when visible
+        if (stylizedBust.root.visible) {
+          stylizedBust.update({
+            elapsedSec,
+            speakingLevel: speakLevel,
+            expression: cur.config.expression,
+            pointerX: cur.pointerX,
+            pointerY: cur.pointerY,
+            gesture: gesturePayload,
+          });
+        }
+
+        // Update loaded VRM character (spring bones, blinking, expressions, multi-viseme lip-sync)
+        const activeVrm = vrmSlotRef.current.vrm;
         if (activeVrm) {
           const em = activeVrm.expressionManager;
           if (em) {
-            const blinkVal = Math.sin(t * 0.85) > 0.985 ? 1 : 0;
-            em.setValue('blink', blinkVal);
-            em.setValue('aa', Math.min(1, speakLevel * 1.4));
-            em.setValue('happy', cur.config.expression === 'happy' || cur.config.expression === 'amused' ? 0.85 : 0);
-            em.setValue('surprised', cur.config.expression === 'surprised' ? 0.85 : 0);
-            em.setValue('relaxed', cur.config.expression === 'caring' || cur.config.expression === 'thoughtful' ? 0.7 : 0);
+            em.setValue('blink', computeBlinkValue(elapsedSec));
+
+            const exprWeights = computeVrmExpressionWeights(cur.config.expression);
+            for (const [key, val] of Object.entries(exprWeights)) {
+              em.setValue(key, val);
+            }
+
+            const visemes = computeLipSyncVisemes(speakLevel, elapsedSec);
+            em.setValue('aa', visemes.aa);
+            em.setValue('ih', visemes.ih);
+            em.setValue('ou', visemes.ou);
+            em.setValue('ee', visemes.ee);
+            em.setValue('oh', visemes.oh);
           }
-          activeVrm.scene.position.y = Math.sin(t * 1.8) * 0.01;
-          activeVrm.update(isSoftwareGl ? 0.065 : 0.016);
+
+          // Subtle idle chest breathing & natural head sway on VRM humanoid bones
+          const headBone = activeVrm.humanoid?.getNormalizedBoneNode('head');
+          if (headBone) {
+            let swayY = cur.pointerX * 0.18 + Math.sin(elapsedSec * 0.55) * 0.04;
+            let swayX = cur.pointerY * 0.08 + Math.sin(elapsedSec * 0.9) * 0.015;
+            let swayZ = Math.sin(elapsedSec * 0.42) * 0.02;
+            if (gesturePayload?.type === 'nod') {
+              swayX += Math.sin(gesturePayload.elapsedSec * 6.5) * 0.14;
+            } else if (gesturePayload?.type === 'tilt') {
+              swayZ += 0.16 * Math.sin(Math.min(Math.PI, gesturePayload.elapsedSec * 2.1));
+            }
+            headBone.rotation.set(swayX, swayY, swayZ);
+          }
+
+          const chestBone = activeVrm.humanoid?.getNormalizedBoneNode('chest');
+          if (chestBone) {
+            chestBone.rotation.x = Math.sin(elapsedSec * 1.65) * 0.014;
+          }
+
+          activeVrm.scene.position.y = Math.sin(elapsedSec * 1.65) * 0.005;
+          activeVrm.update(deltaSec);
         }
 
         renderer.render(scene, camera);
@@ -652,6 +460,9 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         renderer,
         scene,
         camera,
+        controls,
+        isSoftwareGl,
+        applyActiveConfig,
         renderNow: () => renderScene(performance.now()),
       };
 
@@ -695,19 +506,149 @@ export const ThreeAvatarScene = forwardRef<ThreeAvatarHandle, ThreeAvatarScenePr
         cancelAnimationFrame(rafId);
         resizeObs.disconnect();
         container.removeEventListener('pointermove', handlePointerMove);
-        if (vrmRef.current.vrm) {
-          scene.remove(vrmRef.current.vrm.scene);
-          VRMUtils.deepDispose(vrmRef.current.vrm.scene);
-          vrmRef.current.vrm = null;
-          vrmRef.current.loadedUrl = undefined;
+        controls?.dispose();
+        if (vrmSlotRef.current.vrm) {
+          scene.remove(vrmSlotRef.current.vrm.scene);
+          VRMUtils.deepDispose(vrmSlotRef.current.vrm.scene);
+          vrmSlotRef.current.vrm = null;
+          vrmSlotRef.current.loadedUrl = undefined;
         }
-        vrmRef.current.avatarRoot = null;
+        vrmSlotRef.current.bustRoot = null;
+        stylizedBust.dispose();
+        studioRoom.dispose();
         pmrem.dispose();
         envTexture.dispose();
         renderer.dispose();
         sceneApiRef.current = null;
       };
     }, [interactive, speakingLevelRef]);
+
+    // Sync live material/outfit/accessory/room config onto active VRM & procedural bust
+    useEffect(() => {
+      const api = sceneApiRef.current;
+      const vrm = vrmSlotRef.current.vrm;
+      if (vrm) {
+        applyAvatarConfigToVrm(vrm, config);
+      }
+      if (api) {
+        api.applyActiveConfig(config);
+      }
+    }, [
+      config.hairColor,
+      config.skinTone,
+      config.eyeColor,
+      config.outfit,
+      config.accessory,
+      config.room,
+      config.expression,
+      arMode,
+      interactive,
+    ]);
+
+    // Load or unload external/custom .vrm asset whenever config.vrmUrl changes
+    useEffect(() => {
+      const api = sceneApiRef.current;
+      const slot = vrmSlotRef.current;
+      if (!api) return;
+
+      const targetUrl = config.vrmUrl?.trim() || '';
+      if (!targetUrl) {
+        if (slot.vrm) {
+          api.scene.remove(slot.vrm.scene);
+          VRMUtils.deepDispose(slot.vrm.scene);
+          slot.vrm = null;
+          slot.loadedUrl = undefined;
+        }
+        if (slot.bustRoot) slot.bustRoot.visible = true;
+        stateRef.current.portraitTargetY = 1.36;
+        statusCallbackRef.current?.({ state: 'idle' });
+        return;
+      }
+
+      if (slot.loadedUrl === targetUrl && slot.vrm) {
+        applyAvatarConfigToVrm(slot.vrm, stateRef.current.config);
+        return;
+      }
+
+      let cancelled = false;
+      statusCallbackRef.current?.({ state: 'loading', message: 'Loading .vrm rig...' });
+
+      const loader = new GLTFLoader();
+      loader.setCrossOrigin('anonymous');
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+
+      loader.load(
+        targetUrl,
+        (gltf) => {
+          if (cancelled) {
+            const unused = gltf.userData.vrm as VRM | undefined;
+            if (unused) VRMUtils.deepDispose(unused.scene);
+            return;
+          }
+          const loadedVrm = gltf.userData.vrm as VRM | undefined;
+          if (!loadedVrm) {
+            statusCallbackRef.current?.({
+              state: 'error',
+              message: 'Invalid .vrm file — using stylized portrait bust.',
+            });
+            if (slot.bustRoot) slot.bustRoot.visible = true;
+            return;
+          }
+
+          if (slot.vrm) {
+            api.scene.remove(slot.vrm.scene);
+            VRMUtils.deepDispose(slot.vrm.scene);
+          }
+
+          VRMUtils.rotateVRM0(loadedVrm);
+          loadedVrm.scene.traverse((obj) => {
+            obj.frustumCulled = false;
+            const mesh = obj as THREE.Mesh;
+            if (mesh.isMesh) {
+              mesh.castShadow = !api.isSoftwareGl;
+              mesh.receiveShadow = true;
+            }
+          });
+
+          loadedVrm.scene.position.set(0, 0, 0);
+          loadedVrm.scene.updateMatrixWorld(true);
+
+          // Align portrait camera target with VRM head height if humanoid bones exist
+          const headNode = loadedVrm.humanoid?.getNormalizedBoneNode('head');
+          if (headNode) {
+            const headPos = new THREE.Vector3();
+            headNode.getWorldPosition(headPos);
+            if (headPos.y > 0.6 && headPos.y < 2.2) {
+              stateRef.current.portraitTargetY = headPos.y - 0.04;
+            }
+          } else {
+            stateRef.current.portraitTargetY = 1.36;
+          }
+
+          applyAvatarConfigToVrm(loadedVrm, stateRef.current.config);
+          api.scene.add(loadedVrm.scene);
+
+          slot.vrm = loadedVrm;
+          slot.loadedUrl = targetUrl;
+          if (slot.bustRoot) slot.bustRoot.visible = false;
+          statusCallbackRef.current?.({ state: 'loaded', message: 'Rigged .vrm active' });
+        },
+        undefined,
+        () => {
+          if (cancelled) return;
+          if (slot.bustRoot) slot.bustRoot.visible = true;
+          stateRef.current.portraitTargetY = 1.36;
+          statusCallbackRef.current?.({
+            state: 'error',
+            message: 'Could not load .vrm — showing stylized portrait bust.',
+          });
+        }
+      );
+
+      return () => {
+        cancelled = true;
+      };
+    }, [config.vrmUrl, interactive, speakingLevelRef]);
 
     return (
       <div className={`relative overflow-hidden ${className}`}>

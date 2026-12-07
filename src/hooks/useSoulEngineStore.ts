@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react';
 import { INITIAL_SOUL_ENGINE_STATE } from '../data/emptyState';
-import type {
-  AppSettings,
-  CalendarEvent,
-  ChatBranch,
-  ChatMessage,
-  ChatShortcut,
-  DiaryEntry,
-  GroupRoom,
-  JournalEntry,
-  MemoryItem,
-  Soul,
-  SoulEngineState,
-  UserPersona,
+import {
+  DEFAULT_SOUL_PERMISSIONS,
+  type AppSettings,
+  type CalendarEvent,
+  type ChatBranch,
+  type ChatMessage,
+  type ChatShortcut,
+  type CustomWebhookConfig,
+  type DiaryEntry,
+  type GitHubConnectorConfig,
+  type GroupRoom,
+  type IcsCalendarConfig,
+  type JournalEntry,
+  type LocalNoteFile,
+  type MemoryItem,
+  type PersonalContextHubState,
+  type Soul,
+  type SoulEngineState,
+  type SoulServicePermissions,
+  type UserPersona,
 } from '../types/soul';
 import { createEmptyMindMap, mergeCumulativeMindMap, type MindMapPatch } from '../utils/mindMapEngine';
 import {
@@ -26,22 +33,32 @@ export function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function useSoulEngineStore() {
+export function getScopedStorageKey(userId?: string | null): string {
+  return userId ? `${SOUL_ENGINE_STORAGE_KEY}_user_${userId}` : SOUL_ENGINE_STORAGE_KEY;
+}
+
+export function useSoulEngineStore(userId?: string | null) {
+  const currentKey = getScopedStorageKey(userId);
   const [state, setState] = useState<SoulEngineState>(() =>
-    loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE)
+    loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey)
   );
 
   useEffect(() => {
     void cleanupLegacyIndexedDbStores();
   }, []);
 
+  // When active userId changes, switch to their scoped state
+  useEffect(() => {
+    setState(loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey));
+  }, [currentKey]);
+
   useEffect(() => {
     try {
-      window.localStorage.setItem(SOUL_ENGINE_STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(currentKey, JSON.stringify(state));
     } catch {
       // ignore storage quota overflow
     }
-  }, [state]);
+  }, [state, currentKey]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -140,6 +157,25 @@ export function useSoulEngineStore() {
       ...prev,
       souls: prev.souls.map((s) =>
         s.id === soulId ? { ...s, ...patch, updatedAt: Date.now() } : s
+      ),
+    }));
+  };
+
+  const updateSoulPermissions = (soulId: string, patch: Partial<SoulServicePermissions>) => {
+    setState((prev) => ({
+      ...prev,
+      souls: prev.souls.map((s) =>
+        s.id === soulId
+          ? {
+              ...s,
+              permissions: {
+                ...DEFAULT_SOUL_PERMISSIONS,
+                ...(s.permissions || {}),
+                ...patch,
+              },
+              updatedAt: Date.now(),
+            }
+          : s
       ),
     }));
   };
@@ -585,6 +621,80 @@ export function useSoulEngineStore() {
     }));
   };
 
+  const getSafePersonalHub = (prev: SoulEngineState): PersonalContextHubState =>
+    prev.personalContext || {
+      icsCalendar: { url: '', label: '', cachedEvents: [] },
+      github: { username: '', token: '' },
+      localNotes: [],
+      customWebhook: { url: '', bearerToken: '' },
+    };
+
+  const updateIcsConfig = (patch: Partial<IcsCalendarConfig>) => {
+    setState((prev) => {
+      const hub = getSafePersonalHub(prev);
+      return {
+        ...prev,
+        personalContext: {
+          ...hub,
+          icsCalendar: { ...hub.icsCalendar, ...patch },
+        },
+      };
+    });
+  };
+
+  const updateGitHubConfig = (patch: Partial<GitHubConnectorConfig>) => {
+    setState((prev) => {
+      const hub = getSafePersonalHub(prev);
+      return {
+        ...prev,
+        personalContext: {
+          ...hub,
+          github: { ...hub.github, ...patch },
+        },
+      };
+    });
+  };
+
+  const addLocalNote = (note: LocalNoteFile) => {
+    setState((prev) => {
+      const hub = getSafePersonalHub(prev);
+      const filtered = hub.localNotes.filter((n) => n.name !== note.name);
+      return {
+        ...prev,
+        personalContext: {
+          ...hub,
+          localNotes: [note, ...filtered].slice(0, 12),
+        },
+      };
+    });
+  };
+
+  const deleteLocalNote = (noteId: string) => {
+    setState((prev) => {
+      const hub = getSafePersonalHub(prev);
+      return {
+        ...prev,
+        personalContext: {
+          ...hub,
+          localNotes: hub.localNotes.filter((n) => n.id !== noteId),
+        },
+      };
+    });
+  };
+
+  const updateWebhookConfig = (patch: Partial<CustomWebhookConfig>) => {
+    setState((prev) => {
+      const hub = getSafePersonalHub(prev);
+      return {
+        ...prev,
+        personalContext: {
+          ...hub,
+          customWebhook: { ...hub.customWebhook, ...patch },
+        },
+      };
+    });
+  };
+
   const importSoulWithExtras = (payload: {
     soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
     journals?: Array<Omit<JournalEntry, 'id' | 'soulId' | 'createdAt'>>;
@@ -625,6 +735,7 @@ export function useSoulEngineStore() {
     selectGroup,
     saveSoul,
     updateSoulPatch,
+    updateSoulPermissions,
     deleteSoul,
     appendMessage,
     updateMessageVariant,
@@ -660,6 +771,11 @@ export function useSoulEngineStore() {
     addShortcut,
     deleteShortcut,
     updateSettings,
+    updateIcsConfig,
+    updateGitHubConfig,
+    addLocalNote,
+    deleteLocalNote,
+    updateWebhookConfig,
     importSoulWithExtras,
   };
 }

@@ -76,6 +76,32 @@ export interface MindMapState {
   lastUpdatedAt: number;
 }
 
+export type ServicePermissionLevel = 'off' | 'read' | 'propose_actions';
+
+export interface SoulServicePermissions {
+  gmail: ServicePermissionLevel;
+  calendar: ServicePermissionLevel;
+  tasks: ServicePermissionLevel;
+  drive: ServicePermissionLevel;
+  contacts: ServicePermissionLevel;
+  icsCalendar: ServicePermissionLevel;
+  github: ServicePermissionLevel;
+  localNotes: ServicePermissionLevel;
+  customWebhook: ServicePermissionLevel;
+}
+
+export const DEFAULT_SOUL_PERMISSIONS: SoulServicePermissions = {
+  gmail: 'off',
+  calendar: 'read',
+  tasks: 'read',
+  drive: 'off',
+  contacts: 'read',
+  icsCalendar: 'off',
+  github: 'off',
+  localNotes: 'off',
+  customWebhook: 'off',
+};
+
 export interface Soul {
   id: string;
   name: string;
@@ -109,6 +135,7 @@ export interface Soul {
   // 3D Avatar & Room + Proactive settings
   avatarConfig: AvatarConfig;
   proactive: ProactiveConfig;
+  permissions?: SoulServicePermissions;
   createdAt: number;
   updatedAt: number;
 }
@@ -167,6 +194,40 @@ export interface UrlPreviewCard {
   siteName?: string;
 }
 
+export type ProposedActionType =
+  | 'create_task'
+  | 'complete_task'
+  | 'create_calendar_event'
+  | 'create_email_draft'
+  | 'send_email';
+
+export interface ProposedActionPayload {
+  actionId: string;
+  type: ProposedActionType;
+  title?: string;
+  notes?: string;
+  due?: string; // ISO date / string
+  taskId?: string; // for complete_task
+  start?: string; // ISO string
+  end?: string; // ISO string
+  description?: string;
+  location?: string;
+  to?: string;
+  subject?: string;
+  body?: string;
+}
+
+export type ActionStatus = 'pending' | 'executing' | 'executed' | 'failed' | 'dismissed';
+
+export interface ProposedActionState {
+  id: string;
+  payload: ProposedActionPayload;
+  status: ActionStatus;
+  resultMessage?: string;
+  error?: string;
+  executedAt?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'soul';
@@ -183,6 +244,7 @@ export interface ChatMessage {
   sources?: Array<{ title: string; uri: string }>;
   urlPreviews?: UrlPreviewCard[];
   thoughtBubble?: string;
+  actionProposals?: ProposedActionState[];
 }
 
 export interface ChatBranch {
@@ -232,6 +294,54 @@ export interface AppSettings {
   theme: 'dark' | 'light';
 }
 
+export interface ParsedIcsEvent {
+  uid: string;
+  summary: string;
+  start: string;
+  end: string;
+  location?: string;
+  description?: string;
+}
+
+export interface IcsCalendarConfig {
+  url: string;
+  label?: string;
+  lastSynced?: number;
+  cachedEvents?: ParsedIcsEvent[];
+}
+
+export interface GitHubConnectorConfig {
+  username: string;
+  token?: string;
+  lastSynced?: number;
+  cachedData?: {
+    repos: Array<{ name: string; description?: string; language?: string; pushed_at: string; html_url: string }>;
+    recentEvents: Array<{ type: string; repo: string; created_at: string }>;
+  };
+}
+
+export interface LocalNoteFile {
+  id: string;
+  name: string;
+  content: string;
+  sizeBytes: number;
+  lastModified: number;
+}
+
+export interface CustomWebhookConfig {
+  url: string;
+  bearerToken?: string;
+  lastSynced?: number;
+  cachedData?: string;
+}
+
+export interface PersonalContextHubState {
+  icsCalendar: IcsCalendarConfig;
+  github: GitHubConnectorConfig;
+  localNotes: LocalNoteFile[];
+  customWebhook: CustomWebhookConfig;
+}
+
 export interface SoulEngineState {
   souls: Soul[];
   activeSoulId: string;
@@ -247,4 +357,5 @@ export interface SoulEngineState {
   activePersonaId: string;
   shortcuts: ChatShortcut[];
   settings: AppSettings;
+  personalContext?: PersonalContextHubState;
 }

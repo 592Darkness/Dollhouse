@@ -18,6 +18,11 @@ import {
   isAbortError,
   withAutoRetry,
 } from './src/utils/retryEngine';
+import {
+  fetchWithSsrfProtection,
+  sanitizeOutgoingHeaders,
+  validateExternalHttpUrl,
+} from './src/utils/ssrfGuard';
 
 dotenv.config();
 
@@ -1079,24 +1084,15 @@ app.post('/api/url/preview', async (req, res) => {
     const rawUrl = String((req.body as { url?: string })?.url || '').trim();
     let parsed: URL;
     try {
-      parsed = new URL(rawUrl);
-    } catch {
-      res.status(400).json({ error: 'Invalid URL.' });
-      return;
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      res.status(400).json({ error: 'Only HTTP/HTTPS URLs are supported.' });
-      return;
-    }
-    const host = parsed.hostname.toLowerCase();
-    if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.endsWith('.local')) {
-      res.status(400).json({ error: 'Private hostnames cannot be fetched.' });
+      parsed = validateExternalHttpUrl(rawUrl);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
       return;
     }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
-    const resp = await fetch(parsed.toString(), {
+    const resp = await fetchWithSsrfProtection(parsed.toString(), {
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; SoulEngineLinkReader/1.0)',
@@ -1160,6 +1156,130 @@ app.post('/api/url/preview', async (req, res) => {
       description: 'Shared URL for Gemini Live Web Context reading.',
       siteName: hostname,
     });
+  }
+});
+
+// 16. External .ics Calendar Proxy (RFC 5545 calendar fetch avoiding browser CORS)
+app.all('/api/ics-proxy', async (req, res) => {
+  try {
+    const rawUrl = String(req.query.url || (req.body as { url?: string })?.url || '').trim();
+    let parsed: URL;
+    try {
+      parsed = validateExternalHttpUrl(rawUrl);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+
+    let upstream: Response;
+    try {
+      upstream = await fetchWithSsrfProtection(parsed.toString(), {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; SoulEngineCalendarSync/1.0)',
+          Accept: 'text/calendar, application/calendar, text/plain, */*',
+        },
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({
+        error: `Upstream calendar server returned HTTP ${upstream.status} ${upstream.statusText}`,
+      });
+      return;
+    }
+
+    const icsText = (await upstream.text()).slice(0, 1000000);
+    res.json({
+      icsText,
+      sizeBytes: icsText.length,
+      contentType: upstream.headers.get('content-type') || 'text/calendar',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = /private|loopback|invalid url|allowed|credentials|redirects/i.test(msg) ? 400 : 500;
+    res.status(status).json({ error: `Failed to fetch .ics calendar: ${msg}` });
+  }
+});
+
+// 17. Custom Webhook & REST API Proxy (Avoids browser CORS for user-supplied endpoints)
+app.post('/api/webhook-proxy', async (req, res) => {
+  try {
+    const { url, method = 'GET', headers = {}, body } = req.body as {
+      url?: string;
+      method?: string;
+      headers?: Record<string, string>;
+      body?: unknown;
+    };
+
+    const allowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH']);
+    const normalizedMethod = String(method || 'GET').toUpperCase();
+    if (!allowedMethods.has(normalizedMethod)) {
+      res.status(400).json({ error: `Unsupported HTTP method: ${normalizedMethod}` });
+      return;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = validateExternalHttpUrl(url || '');
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+
+    let cleanHeaders: Record<string, string>;
+    try {
+      cleanHeaders = {
+        'User-Agent': 'SoulEngineWebhookConnector/1.0',
+        ...sanitizeOutgoingHeaders(headers),
+      };
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+
+    let upstream: Response;
+    try {
+      upstream = await fetchWithSsrfProtection(parsed.toString(), {
+        method: normalizedMethod,
+        signal: controller.signal,
+        headers: cleanHeaders,
+        body:
+          body && (normalizedMethod === 'POST' || normalizedMethod === 'PUT' || normalizedMethod === 'PATCH')
+            ? JSON.stringify(body)
+            : undefined,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    let data: unknown = null;
+    const contentType = upstream.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      data = await upstream.json().catch(() => null);
+    } else {
+      data = (await upstream.text().catch(() => '')).slice(0, 100000);
+    }
+
+    res.status(upstream.status).json({
+      status: upstream.status,
+      ok: upstream.ok,
+      data,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = /private|loopback|invalid url|allowed|credentials|redirects|newline/i.test(msg)
+      ? 400
+      : 500;
+    res.status(status).json({ error: `Webhook proxy error: ${msg}` });
   }
 });
 

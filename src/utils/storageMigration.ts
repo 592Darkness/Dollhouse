@@ -1,15 +1,19 @@
-import type {
-  AppSettings,
-  CalendarEvent,
-  ChatBranch,
-  ChatMessage,
-  DiaryEntry,
-  GeminiModelId,
-  GroupRoom,
-  JournalEntry,
-  MemoryItem,
-  Soul,
-  SoulEngineState,
+import {
+  DEFAULT_SOUL_PERMISSIONS,
+  type AppSettings,
+  type CalendarEvent,
+  type ChatBranch,
+  type ChatMessage,
+  type DiaryEntry,
+  type GeminiModelId,
+  type GroupRoom,
+  type JournalEntry,
+  type MemoryItem,
+  type PersonalContextHubState,
+  type ProposedActionState,
+  type Soul,
+  type SoulEngineState,
+  type SoulServicePermissions,
 } from '../types/soul';
 import { normalizeMindMap } from './mindMapEngine';
 
@@ -50,6 +54,9 @@ function migrateMessage(raw: unknown): ChatMessage | null {
       ? { urlPreviews: m.urlPreviews as ChatMessage['urlPreviews'] }
       : {}),
     ...(typeof m.thoughtBubble === 'string' ? { thoughtBubble: m.thoughtBubble } : {}),
+    ...(Array.isArray(m.actionProposals)
+      ? { actionProposals: m.actionProposals as ProposedActionState[] }
+      : {}),
   };
 }
 
@@ -117,6 +124,12 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
       googleCalendarSync: false,
       ...(s.proactive && typeof s.proactive === 'object'
         ? (s.proactive as Partial<Soul['proactive']>)
+        : {}),
+    },
+    permissions: {
+      ...DEFAULT_SOUL_PERMISSIONS,
+      ...(s.permissions && typeof s.permissions === 'object'
+        ? (s.permissions as Partial<SoulServicePermissions>)
         : {}),
     },
     createdAt: typeof s.createdAt === 'number' ? s.createdAt : now,
@@ -320,6 +333,49 @@ export function migrateLegacyState(
       ? obj.activeGroupId
       : null;
 
+  const rawPersonal =
+    obj.personalContext && typeof obj.personalContext === 'object'
+      ? (obj.personalContext as Partial<PersonalContextHubState>)
+      : {};
+  const fallbackPersonal = fallback.personalContext || {
+    icsCalendar: { url: '', label: '', cachedEvents: [] },
+    github: { username: '', token: '' },
+    localNotes: [],
+    customWebhook: { url: '', bearerToken: '' },
+  };
+
+  const personalContext: PersonalContextHubState = {
+    icsCalendar: {
+      url: String(rawPersonal.icsCalendar?.url || ''),
+      label: String(rawPersonal.icsCalendar?.label || ''),
+      ...(typeof rawPersonal.icsCalendar?.lastSynced === 'number'
+        ? { lastSynced: rawPersonal.icsCalendar.lastSynced }
+        : {}),
+      cachedEvents: Array.isArray(rawPersonal.icsCalendar?.cachedEvents)
+        ? rawPersonal.icsCalendar.cachedEvents
+        : [],
+    },
+    github: {
+      username: String(rawPersonal.github?.username || ''),
+      token: String(rawPersonal.github?.token || ''),
+      ...(typeof rawPersonal.github?.lastSynced === 'number'
+        ? { lastSynced: rawPersonal.github.lastSynced }
+        : {}),
+      ...(rawPersonal.github?.cachedData ? { cachedData: rawPersonal.github.cachedData } : {}),
+    },
+    localNotes: Array.isArray(rawPersonal.localNotes) ? rawPersonal.localNotes : fallbackPersonal.localNotes,
+    customWebhook: {
+      url: String(rawPersonal.customWebhook?.url || ''),
+      bearerToken: String(rawPersonal.customWebhook?.bearerToken || ''),
+      ...(typeof rawPersonal.customWebhook?.lastSynced === 'number'
+        ? { lastSynced: rawPersonal.customWebhook.lastSynced }
+        : {}),
+      ...(typeof rawPersonal.customWebhook?.cachedData === 'string'
+        ? { cachedData: rawPersonal.customWebhook.cachedData }
+        : {}),
+    },
+  };
+
   return {
     souls,
     activeSoulId,
@@ -335,26 +391,40 @@ export function migrateLegacyState(
     activePersonaId,
     shortcuts,
     settings,
+    personalContext,
   };
 }
 
 /**
- * Loads `soul_engine_state_v1`, or transparently migrates legacy `dollhouse_studio_v2`
- * from localStorage into `soul_engine_state_v1` without dropping existing Souls or chats.
+ * Loads `soul_engine_state_v1` (or user-scoped key), or transparently migrates legacy `dollhouse_studio_v2`
+ * from localStorage into the target key without dropping existing Souls or chats.
  */
-export function loadAndMigrateSoulEngineState(fallback: SoulEngineState): SoulEngineState {
+export function loadAndMigrateSoulEngineState(
+  fallback: SoulEngineState,
+  storageKey: string = SOUL_ENGINE_STORAGE_KEY
+): SoulEngineState {
   if (typeof window === 'undefined') return fallback;
   try {
-    const currentRaw = window.localStorage.getItem(SOUL_ENGINE_STORAGE_KEY);
+    const currentRaw = window.localStorage.getItem(storageKey);
     if (currentRaw) {
       return migrateLegacyState(JSON.parse(currentRaw), fallback);
+    }
+
+    // If reading scoped user state for the first time, check if default storage key has state to inherit
+    if (storageKey !== SOUL_ENGINE_STORAGE_KEY) {
+      const defaultRaw = window.localStorage.getItem(SOUL_ENGINE_STORAGE_KEY);
+      if (defaultRaw) {
+        const inherited = migrateLegacyState(JSON.parse(defaultRaw), fallback);
+        window.localStorage.setItem(storageKey, JSON.stringify(inherited));
+        return inherited;
+      }
     }
 
     for (const legacyKey of LEGACY_DOLLHOUSE_STORAGE_KEYS) {
       const legacyRaw = window.localStorage.getItem(legacyKey);
       if (!legacyRaw) continue;
       const migrated = migrateLegacyState(JSON.parse(legacyRaw), fallback);
-      window.localStorage.setItem(SOUL_ENGINE_STORAGE_KEY, JSON.stringify(migrated));
+      window.localStorage.setItem(storageKey, JSON.stringify(migrated));
       return migrated;
     }
 

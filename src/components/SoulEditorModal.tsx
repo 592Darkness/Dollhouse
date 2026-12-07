@@ -13,16 +13,17 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type {
-  AccessoryPreset,
-  ExpressionState,
-  JournalEntry,
-  MemoryItem,
-  OutfitPreset,
-  RoomPreset,
-  Soul,
-  SoulTrait,
-  VoiceName,
+import {
+  DEFAULT_SOUL_PERMISSIONS,
+  type AccessoryPreset,
+  type ExpressionState,
+  type JournalEntry,
+  type MemoryItem,
+  type OutfitPreset,
+  type RoomPreset,
+  type Soul,
+  type SoulTrait,
+  type VoiceName,
 } from '../types/soul';
 import { SOUL_STARTER_TEMPLATES, buildSoulFromTemplate } from '../data/starterTemplates';
 import {
@@ -35,6 +36,7 @@ import { exportSoulCard, renderExportPngBlob } from '../utils/cardFormat';
 import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
 import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
+import { PermissionsMatrixPanel } from './PermissionsMatrixPanel';
 import { SoulAvatar } from './SoulAvatar';
 import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from './ThreeAvatarScene';
 
@@ -44,10 +46,11 @@ interface SoulEditorModalProps {
   memories: MemoryItem[];
   onSave: (soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
   onDelete?: (soulId: string) => void;
+  onInspectRawContext?: (draftSoul: Soul) => void;
   onClose: () => void;
 }
 
-type EditorTab = 'identity' | 'backstory' | 'studio3d' | 'voice' | 'proactive';
+type EditorTab = 'identity' | 'backstory' | 'studio3d' | 'voice' | 'proactive' | 'permissions';
 
 const VOICES: Array<{ name: VoiceName; note: string }> = [
   { name: 'Kore', note: 'Warm, grounded alto' },
@@ -87,6 +90,7 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
   memories,
   onSave,
   onDelete,
+  onInspectRawContext,
   onClose,
 }) => {
   const [form, setForm] = useState<Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>>(() =>
@@ -397,6 +401,7 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
               ['studio3d', '3D Avatar & Room'],
               ['voice', 'Voice & Card'],
               ['proactive', 'Proactive & Sleep'],
+              ['permissions', 'Permissions & Context'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -1305,6 +1310,39 @@ export const SoulEditorModal: React.FC<SoulEditorModalProps> = ({
                   </label>
                 </div>
               </div>
+            </div>
+          )}
+
+          {tab === 'permissions' && (
+            <div className="space-y-4">
+              <PermissionsMatrixPanel
+                soulName={form.name || 'New Soul'}
+                permissions={{
+                  ...DEFAULT_SOUL_PERMISSIONS,
+                  ...(form.permissions || {}),
+                }}
+                onChange={(key, level) =>
+                  setForm((p) => ({
+                    ...p,
+                    permissions: {
+                      ...DEFAULT_SOUL_PERMISSIONS,
+                      ...(p.permissions || {}),
+                      [key]: level,
+                    },
+                  }))
+                }
+                onInspectRawContext={
+                  onInspectRawContext
+                    ? () =>
+                        onInspectRawContext({
+                          ...form,
+                          id: initialSoul?.id || 'draft-soul',
+                          createdAt: initialSoul?.createdAt || Date.now(),
+                          updatedAt: Date.now(),
+                        })
+                    : undefined
+                }
+              />
             </div>
           )}
 

@@ -4,12 +4,18 @@ import {
   Command,
   Download,
   Globe,
+  Key,
   Layout,
+  Link2,
+  LogIn,
+  LogOut,
   Moon,
   Plus,
+  ShieldCheck,
   Sun,
   Trash2,
   User,
+  Zap,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -21,6 +27,7 @@ import type {
   UserPersona,
 } from '../types/soul';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useAuth } from '../context/AuthContext';
 import {
   buildSoulNotificationPayload,
   dispatchSoulNotification,
@@ -43,6 +50,7 @@ interface StudioSettingsViewProps {
   onDeleteShortcut: (id: string) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenSoulFromNotification?: (soulId: string) => void;
+  onOpenConnectedAccounts?: () => void;
 }
 
 const DISPLAY_PRESETS: Array<{ id: DisplayPreset; label: string; desc: string }> = [
@@ -65,7 +73,9 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
   onDeleteShortcut,
   onUpdateSettings,
   onOpenSoulFromNotification,
+  onOpenConnectedAccounts,
 }) => {
+  const { user, profile, isConfigured, setAuthModalOpen, setConfigModalOpen, signOut } = useAuth();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -167,6 +177,134 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             </button>
           )}
         </div>
+
+        {/* User Account & Production Auth */}
+        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <ShieldCheck className="w-4 h-4 text-[#D94A56]" />
+              User Authentication &amp; Production Identity
+              <HelpTip
+                title="Production Supabase & GIS"
+                body="Every Soul, 6-layer Mind Map, and conversation is securely scoped to your authenticated account."
+              />
+            </div>
+            {user ? (
+              <span className="text-[11px] font-medium text-emerald-400">
+                Active Account
+              </span>
+            ) : (
+              <span className="text-[11px] font-medium text-[#71717A]">
+                {isConfigured ? 'Not Signed In' : 'Setup Required'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217]">
+            {user && profile ? (
+              <div className="flex items-center gap-3 min-w-0">
+                {profile.avatarUrl ? (
+                  <img
+                    src={profile.avatarUrl}
+                    alt={profile.fullName}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-xl object-cover bg-black/40 border border-[#272730] shrink-0"
+                  />
+                ) : (
+                  <span className="w-10 h-10 rounded-xl bg-[#D94A56]/20 text-[#D94A56] border border-[#D94A56]/30 flex items-center justify-center text-sm font-semibold shrink-0">
+                    {(profile.fullName || profile.email || 'S').charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                    {profile.fullName}
+                  </div>
+                  <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                    {profile.email}
+                  </div>
+                  <div className="text-[10px] font-mono-tabular text-[#71717A] truncate mt-0.5">
+                    UID: {user.id}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                <div className="font-semibold text-xs text-[#1A1715] dark:text-[#F2F2F5]">
+                  Not signed in
+                </div>
+                <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                  Sign in with Email or Google to scope Souls and Google Workspace tokens to your account.
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 shrink-0">
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="min-h-[36px] px-3.5 rounded-xl border border-rose-900/60 bg-rose-950/20 hover:bg-rose-950/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true, 'sign_in')}
+                  className="min-h-[36px] px-4 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  Sign In / Sign Up
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onOpenConnectedAccounts}
+              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-lg bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center">
+                  <Link2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-xs text-[#1A1715] dark:text-[#F2F2F5]">
+                    Connected Accounts &amp; Context
+                  </div>
+                  <div className="text-[10px] text-[#6B635B] dark:text-[#9898A6]">
+                    Google Workspace &amp; External slots
+                  </div>
+                </div>
+              </div>
+              <Zap className="w-3.5 h-3.5 text-[#D94A56]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfigModalOpen(true)}
+              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center">
+                  <Key className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-xs text-[#1A1715] dark:text-[#F2F2F5]">
+                    API &amp; OAuth Configuration
+                  </div>
+                  <div className="text-[10px] text-[#6B635B] dark:text-[#9898A6]">
+                    {isConfigured ? 'Keys Configured' : 'Configure Credentials'}
+                  </div>
+                </div>
+              </div>
+              <Key className="w-3.5 h-3.5 text-[#9898A6]" />
+            </button>
+          </div>
+        </section>
 
         {/* Installed-PWA Text-Message Notifications */}
         <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">

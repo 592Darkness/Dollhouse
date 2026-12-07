@@ -264,6 +264,7 @@ export function buildSoulSystemInstruction(params: {
   calendarEvents: CalendarEvent[];
   lastMessageAt?: number;
   oocDirective?: string;
+  liveContextBlock?: string;
   groupContext?: {
     roomTitle: string;
     roomBackstory: string;
@@ -280,6 +281,7 @@ export function buildSoulSystemInstruction(params: {
     calendarEvents,
     lastMessageAt,
     oocDirective,
+    liveContextBlock,
     groupContext,
   } = params;
   const userName = persona.name.trim() || 'You';
@@ -363,6 +365,10 @@ export function buildSoulSystemInstruction(params: {
     lines.push(
       `\n[Group Chat: ${groupContext.roomTitle}]\nGroup Backstory: ${groupContext.roomBackstory || 'Shared friend group'}\nScene: ${groupContext.roomScenario || 'Group text thread'}\nGroup Directive: ${groupContext.roomDirective || 'Keep banter natural'}\nOther Souls in chat: ${groupContext.otherSouls.map((s) => `${s.name} (${s.tagline})`).join(', ') || 'None'}\nText ONLY as ${soul.name}. Do not speak for others.`
     );
+  }
+
+  if (liveContextBlock?.trim()) {
+    lines.push(`\n${liveContextBlock.trim()}`);
   }
 
   if (soul.responseDirective.trim()) {

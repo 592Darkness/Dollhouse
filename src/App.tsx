@@ -10,12 +10,19 @@ import {
   MessageCircle,
   Plus,
   Settings,
+  ShieldCheck,
   UserCheck,
   Users,
   WifiOff,
 } from 'lucide-react';
 import { useSoulEngineStore } from './hooks/useSoulEngineStore';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
+import { useAuth } from './context/AuthContext';
+import { AuthModal } from './components/AuthModal';
+import { ApiConfigModal } from './components/ApiConfigModal';
+import { ConnectedAccountsModal } from './components/ConnectedAccountsModal';
+import { InspectRawContextModal } from './components/InspectRawContextModal';
+import { UserProfileMenu } from './components/UserProfileMenu';
 import {
   consolidateSoulMemories,
   embedTexts,
@@ -63,6 +70,16 @@ type WorkspaceTab = 'chat' | 'souls' | 'memory' | 'studio';
 
 export default function App() {
   const {
+    user,
+    profile,
+    authNotice,
+    clearAuthNotice,
+    configModalOpen,
+    setConfigModalOpen,
+    setAuthModalOpen,
+  } = useAuth();
+
+  const {
     state,
     activeSoul,
     activeGroup,
@@ -71,6 +88,7 @@ export default function App() {
     selectGroup,
     saveSoul,
     updateSoulPatch,
+    updateSoulPermissions,
     deleteSoul,
     appendMessage,
     updateMessageVariant,
@@ -105,13 +123,20 @@ export default function App() {
     addShortcut,
     deleteShortcut,
     updateSettings,
+    updateIcsConfig,
+    updateGitHubConfig,
+    addLocalNote,
+    deleteLocalNote,
+    updateWebhookConfig,
     importSoulWithExtras,
-  } = useSoulEngineStore();
+  } = useSoulEngineStore(user?.id);
 
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('chat');
+  const [connectedAccountsOpen, setConnectedAccountsOpen] = useState(false);
+  const [inspectContextSoul, setInspectContextSoul] = useState<Soul | null>(null);
   const [editorState, setEditorState] = useState<{ open: boolean; soul: Soul | null }>({
     open: false,
     soul: null,
@@ -192,6 +217,13 @@ export default function App() {
     setStatusNotice(msg);
     window.setTimeout(() => setStatusNotice(null), 4500);
   };
+
+  useEffect(() => {
+    if (authNotice) {
+      showToast(authNotice);
+      clearAuthNotice();
+    }
+  }, [authNotice, clearAuthNotice]);
 
   const activeMessages = activeGroup
     ? activeGroup.messages
@@ -418,6 +450,28 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] w-full flex flex-col bg-[#FAF8F5] text-[#1A1715] dark:bg-[#0E0E11] dark:text-[#F2F2F5] overflow-hidden">
+      {/* Slim Mobile Top Header (<= 44px, keeps total sticky <= 12% of 844px) */}
+      <header className="lg:hidden shrink-0 h-11 px-3 border-b border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] flex items-center justify-between gap-2">
+        <span className="font-display text-sm font-semibold tracking-tight whitespace-nowrap shrink-0">
+          Soul Engine
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setConnectedAccountsOpen(true)}
+            aria-label="Connected Accounts and Context"
+            title="Connected Accounts & Context"
+            className="h-9 w-9 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#18181B] flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]"
+          >
+            <ShieldCheck className="w-4 h-4" />
+          </button>
+          <UserProfileMenu
+            onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
+            align="right"
+          />
+        </div>
+      </header>
+
       {/* Main Four-Zone Collapsible Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* 1. Far-Left Slim Icon Rail (Global Navigation) */}
@@ -426,6 +480,15 @@ export default function App() {
           className="hidden lg:flex flex-col items-center justify-between w-14 shrink-0 py-3 border-r border-[#E6E1DA] dark:border-[#272730] bg-[#EFEAE2] dark:bg-[#121217]"
         >
           <div className="flex flex-col items-center gap-2">
+            <UserProfileMenu
+              compact
+              align="left"
+              onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
+              className="mb-1"
+            />
+
+            <div className="w-6 h-px bg-[#E6E1DA] dark:bg-[#272730] mb-0.5" />
+
             <button
               type="button"
               onClick={() => {
@@ -462,6 +525,16 @@ export default function App() {
               }`}
             >
               <Users className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConnectedAccountsOpen(true)}
+              title="Connected Accounts & Context (GIS OAuth)"
+              aria-label="Connected Accounts & Context (GIS OAuth)"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+            >
+              <ShieldCheck className="w-4 h-4" />
             </button>
 
             <button
@@ -618,6 +691,7 @@ export default function App() {
               persona={activePersona}
               shortcuts={state.shortcuts}
               settings={state.settings}
+              personalContext={state.personalContext}
               onAppendMessage={appendMessage}
               onUpdateMessage={updateMessageVariant}
               onDeleteMessage={deleteMessage}
@@ -630,6 +704,7 @@ export default function App() {
               onUpdateGroupRoom={updateGroupRoom}
               onUpdateSettings={updateSettings}
               onOpenSoulEditor={(soul) => setEditorState({ open: true, soul })}
+              onOpenInspectContext={(soul) => setInspectContextSoul(soul)}
               onCreateNewSoul={() => setEditorState({ open: true, soul: null })}
               onOpenCommunity={() => setCommunityOpen(true)}
               onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
@@ -737,6 +812,7 @@ export default function App() {
               onDeleteShortcut={deleteShortcut}
               onUpdateSettings={updateSettings}
               onOpenSoulFromNotification={openSoulFromNotification}
+              onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
             />
           )}
         </main>
@@ -765,6 +841,8 @@ export default function App() {
               onToggleMemoryPin={toggleMemoryPin}
               onDeleteMemory={deleteMemory}
               onUpdateSoulPatch={updateSoulPatch}
+              onUpdateSoulPermissions={updateSoulPermissions}
+              onInspectRawContext={(soul) => setInspectContextSoul(soul)}
               onSelectPersona={selectPersona}
               onOpenAvatarStudio={() => setAvatarStudioOpen(true)}
               onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
@@ -834,6 +912,8 @@ export default function App() {
               onToggleMemoryPin={toggleMemoryPin}
               onDeleteMemory={deleteMemory}
               onUpdateSoulPatch={updateSoulPatch}
+              onUpdateSoulPermissions={updateSoulPermissions}
+              onInspectRawContext={(soul) => setInspectContextSoul(soul)}
               onSelectPersona={selectPersona}
               onOpenAvatarStudio={() => {
                 setMobileInspectorOpen(false);
@@ -867,6 +947,7 @@ export default function App() {
             deleteSoul(soulId);
             showToast('Soul deleted.');
           }}
+          onInspectRawContext={(draftSoul) => setInspectContextSoul(draftSoul)}
           onClose={() => setEditorState({ open: false, soul: null })}
         />
       )}
@@ -956,6 +1037,33 @@ export default function App() {
         busy={calendarBusy}
         onConfirm={handleConfirmCalendarAction}
         onCancel={() => setPendingCalendarAction(null)}
+      />
+
+      {/* Production Authentication & Google Workspace Modals */}
+      <AuthModal />
+
+      <ApiConfigModal
+        open={configModalOpen}
+        onClose={() => setConfigModalOpen(false)}
+      />
+
+      <ConnectedAccountsModal
+        open={connectedAccountsOpen}
+        onClose={() => setConnectedAccountsOpen(false)}
+        personalContext={state.personalContext}
+        onUpdateIcsConfig={updateIcsConfig}
+        onUpdateGitHubConfig={updateGitHubConfig}
+        onAddLocalNote={addLocalNote}
+        onDeleteLocalNote={deleteLocalNote}
+        onUpdateWebhookConfig={updateWebhookConfig}
+      />
+
+      <InspectRawContextModal
+        open={Boolean(inspectContextSoul)}
+        soul={inspectContextSoul}
+        personalContext={state.personalContext}
+        onClose={() => setInspectContextSoul(null)}
+        onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
       />
 
       {!isOnline && (

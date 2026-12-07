@@ -13,17 +13,20 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import type {
-  ChatMessage,
-  JournalEntry,
-  MemoryCategory,
-  MemoryItem,
-  MemoryTier,
-  Soul,
-  UserPersona,
+import {
+  DEFAULT_SOUL_PERMISSIONS,
+  type ChatMessage,
+  type JournalEntry,
+  type MemoryCategory,
+  type MemoryItem,
+  type MemoryTier,
+  type Soul,
+  type SoulServicePermissions,
+  type UserPersona,
 } from '../types/soul';
 import { HelpTip } from './HelpTip';
 import { MindMapInspector } from './MindMapInspector';
+import { PermissionsMatrixPanel } from './PermissionsMatrixPanel';
 import { SoulAvatar } from './SoulAvatar';
 
 interface MemoryHubSidebarProps {
@@ -40,6 +43,8 @@ interface MemoryHubSidebarProps {
   onToggleMemoryPin: (id: string) => void;
   onDeleteMemory: (id: string) => void;
   onUpdateSoulPatch: (soulId: string, patch: Partial<Soul>) => void;
+  onUpdateSoulPermissions?: (soulId: string, patch: Partial<SoulServicePermissions>) => void;
+  onInspectRawContext?: (soul: Soul) => void;
   onSelectPersona: (id: string) => void;
   onOpenAvatarStudio: () => void;
   onOpenCall: (withVideo: boolean) => void;
@@ -61,13 +66,15 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
   onToggleMemoryPin,
   onDeleteMemory,
   onUpdateSoulPatch,
+  onUpdateSoulPermissions,
+  onInspectRawContext,
   onSelectPersona,
   onOpenAvatarStudio,
   onOpenCall,
   onOpenSoulEditor,
   onCloseMobile,
 }) => {
-  const [identityTab, setIdentityTab] = useState<'mindmap' | 'backstory' | 'keys' | 'persona'>('mindmap');
+  const [identityTab, setIdentityTab] = useState<'mindmap' | 'access' | 'backstory' | 'keys' | 'persona'>('mindmap');
   const [memQuery, setMemQuery] = useState('');
   const [newMemText, setNewMemText] = useState('');
   const [newMemTier, setNewMemTier] = useState<MemoryTier>('long');
@@ -184,10 +191,11 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-0.5 rounded-xl bg-black/5 dark:bg-[#16161B] p-0.5 text-[11px]">
+            <div className="grid grid-cols-5 gap-0.5 rounded-xl bg-black/5 dark:bg-[#16161B] p-0.5 text-[11px]">
               {(
                 [
                   ['mindmap', 'Mind'],
+                  ['access', 'Access'],
                   ['backstory', 'Bio'],
                   ['keys', 'Notes'],
                   ['persona', 'You'],
@@ -215,6 +223,33 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
                 isConsolidating={isConsolidating}
                 onConsolidateNow={onConsolidateNow}
                 onResetMindMap={() => onResetMindMap(soul.id)}
+              />
+            )}
+
+            {identityTab === 'access' && (
+              <PermissionsMatrixPanel
+                compact
+                soulName={soul.name}
+                permissions={{
+                  ...DEFAULT_SOUL_PERMISSIONS,
+                  ...(soul.permissions || {}),
+                }}
+                onChange={(key, level) => {
+                  if (onUpdateSoulPermissions) {
+                    onUpdateSoulPermissions(soul.id, { [key]: level });
+                  } else {
+                    onUpdateSoulPatch(soul.id, {
+                      permissions: {
+                        ...DEFAULT_SOUL_PERMISSIONS,
+                        ...(soul.permissions || {}),
+                        [key]: level,
+                      },
+                    });
+                  }
+                }}
+                onInspectRawContext={
+                  onInspectRawContext ? () => onInspectRawContext(soul) : undefined
+                }
               />
             )}
 

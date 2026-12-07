@@ -4,6 +4,7 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Edit3,
   ExternalLink,
   Film,
@@ -44,6 +45,8 @@ import type {
   GroupRoom,
   JournalEntry,
   MemoryItem,
+  PersonalContextHubState,
+  ProposedActionPayload,
   Soul,
   UserPersona,
 } from '../types/soul';
@@ -58,6 +61,19 @@ import {
   matchJournalEntries,
   retrieveRelevantMemories,
 } from '../utils/memoryEngine';
+import {
+  compileLiveSoulContext,
+  parseActionProposalsFromReply,
+  resolveSoulPermissions,
+} from '../utils/liveContextCompiler';
+import {
+  completeGoogleTask,
+  createGmailDraft,
+  createGoogleCalendarEvent,
+  createGoogleTask,
+  getWorkspaceSnapshot,
+  sendGmailMessage,
+} from '../services/workspaceContextService';
 import {
   MAX_AUTONOMOUS_TURNS_PER_SOUL,
   canSoulSpeakAutonomously,
@@ -79,6 +95,7 @@ import {
   type RetryStatusInfo,
 } from '../services/geminiClient';
 import { uid } from '../hooks/useSoulEngineStore';
+import { ActionProposalCard } from './ActionProposalCard';
 import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
 import { Live2DSprite } from './Live2DSprite';
@@ -97,6 +114,7 @@ interface ChatViewProps {
   persona: UserPersona;
   shortcuts: ChatShortcut[];
   settings: AppSettings;
+  personalContext?: PersonalContextHubState;
   onAppendMessage: (
     target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     message: ChatMessage
@@ -122,6 +140,7 @@ interface ChatViewProps {
   onUpdateGroupRoom: (groupId: string, patch: Partial<GroupRoom>) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenSoulEditor: (soul: Soul) => void;
+  onOpenInspectContext?: (soul: Soul) => void;
   onCreateNewSoul: () => void;
   onOpenCommunity: () => void;
   onOpenCall: (withVideo: boolean) => void;
@@ -151,6 +170,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   persona,
   shortcuts,
   settings,
+  personalContext,
   onAppendMessage,
   onUpdateMessage,
   onDeleteMessage,
@@ -162,6 +182,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onUpdateGroupRoom,
   onUpdateSettings,
   onOpenSoulEditor,
+  onOpenInspectContext,
   onCreateNewSoul,
   onOpenCommunity,
   onOpenCall,
@@ -490,6 +511,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       const speakerEvents = calendarEvents.filter((c) => c.soulId === speaker.id);
       const lastMsgAt = historyMessages[historyMessages.length - 1]?.createdAt;
+      const workspaceSnapshot = getWorkspaceSnapshot();
+      const compiledLive = compileLiveSoulContext({
+        soul: speaker,
+        workspace: workspaceSnapshot,
+        personalContext,
+        selectedDriveIds: workspaceSnapshot.drive.selectedIds,
+      });
 
       const systemInstruction = buildSoulSystemInstruction({
         soul: speaker,
@@ -500,6 +528,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         calendarEvents: speakerEvents,
         lastMessageAt: lastMsgAt,
         oocDirective: options?.oocDirective,
+        liveContextBlock: compiledLive.promptBlock,
         groupContext: activeGroup
           ? {
               roomTitle: activeGroup.title,
@@ -531,12 +560,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
         signal,
         onChunk: (partial) => {
           setRetryStatus(null);
-          setStreamingText(partial);
+          const idx = partial.indexOf('[[PROPOSED_ACTION');
+          setStreamingText(idx >= 0 ? partial.slice(0, idx).trimEnd() : partial);
         },
         onRetryStatus: (st) => setRetryStatus(st),
       });
 
-      const cleanReply = finalReply.trim();
+      const { cleanText, proposals } = parseActionProposalsFromReply(
+        finalReply,
+        resolveSoulPermissions(speaker)
+      );
+      const cleanReply =
+        cleanText || (proposals.length > 0 ? 'Proposed a Workspace action below for your approval.' : '');
       if (!cleanReply) {
         throw new Error('The model returned an empty reply. Please try again.');
       }
@@ -552,6 +587,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           variants: [...msg.variants, cleanReply],
           activeVariantIndex: msg.variants.length,
           sources: sources.length > 0 ? sources : msg.sources,
+          ...(proposals.length > 0 ? { actionProposals: proposals } : {}),
         }));
         return null;
       }
@@ -564,6 +600,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         activeVariantIndex: 0,
         createdAt: Date.now(),
         ...(sources.length > 0 ? { sources } : {}),
+        ...(proposals.length > 0 ? { actionProposals: proposals } : {}),
       };
       onAppendMessage(target, replyMsg);
 
@@ -1176,6 +1213,104 @@ export const ChatView: React.FC<ChatViewProps> = ({
     onUpdateSettings({ displayPreset: order[(idx + 1) % order.length] });
   };
 
+  const handleApproveActionProposal = async (
+    messageId: string,
+    actionId: string,
+    editedPayload: ProposedActionPayload
+  ) => {
+    if (!target) return;
+    onUpdateMessage(target, messageId, (m) => ({
+      ...m,
+      actionProposals: (m.actionProposals || []).map((p) =>
+        p.id === actionId
+          ? { ...p, payload: editedPayload, status: 'executing', error: undefined }
+          : p
+      ),
+    }));
+
+    try {
+      let resultMessage = '';
+      switch (editedPayload.type) {
+        case 'create_task': {
+          const task = await createGoogleTask({
+            title: editedPayload.title || 'New Task',
+            notes: editedPayload.notes,
+            due: editedPayload.due,
+          });
+          resultMessage = `Created Google Task "${task.title}" (ID: ${task.id})`;
+          break;
+        }
+        case 'complete_task': {
+          const updated = await completeGoogleTask(editedPayload.taskId || '');
+          resultMessage = `Completed task "${updated.title || editedPayload.title || updated.id}"`;
+          break;
+        }
+        case 'create_calendar_event': {
+          const created = await createGoogleCalendarEvent({
+            title: editedPayload.title || 'Calendar Event',
+            start: editedPayload.start || new Date().toISOString(),
+            end: editedPayload.end,
+            location: editedPayload.location,
+            description: editedPayload.description,
+          });
+          resultMessage = `Scheduled event (ID: ${created.id})${created.htmlLink ? ` ${created.htmlLink}` : ''}`;
+          break;
+        }
+        case 'create_email_draft': {
+          const draftRes = await createGmailDraft({
+            to: editedPayload.to || '',
+            subject: editedPayload.subject || '',
+            body: editedPayload.body || '',
+          });
+          resultMessage = `Saved Gmail Draft (ID: ${draftRes.draftId})`;
+          break;
+        }
+        case 'send_email': {
+          const sendRes = await sendGmailMessage({
+            to: editedPayload.to || '',
+            subject: editedPayload.subject || '',
+            body: editedPayload.body || '',
+          });
+          resultMessage = `Sent Gmail message (ID: ${sendRes.messageId})`;
+          break;
+        }
+      }
+
+      onUpdateMessage(target, messageId, (m) => ({
+        ...m,
+        actionProposals: (m.actionProposals || []).map((p) =>
+          p.id === actionId
+            ? {
+                ...p,
+                payload: editedPayload,
+                status: 'executed',
+                resultMessage,
+                executedAt: Date.now(),
+              }
+            : p
+        ),
+      }));
+    } catch (err) {
+      const errMsg = (err as Error).message || 'Google Workspace API write call failed.';
+      onUpdateMessage(target, messageId, (m) => ({
+        ...m,
+        actionProposals: (m.actionProposals || []).map((p) =>
+          p.id === actionId ? { ...p, payload: editedPayload, status: 'failed', error: errMsg } : p
+        ),
+      }));
+    }
+  };
+
+  const handleDismissActionProposal = (messageId: string, actionId: string) => {
+    if (!target) return;
+    onUpdateMessage(target, messageId, (m) => ({
+      ...m,
+      actionProposals: (m.actionProposals || []).map((p) =>
+        p.id === actionId ? { ...p, status: 'dismissed' } : p
+      ),
+    }));
+  };
+
   const renderWhatsAppText = (raw: string) => {
     const parts = raw.split(/(https?:\/\/[^\s)>\]"']+)/gi);
     return (
@@ -1418,6 +1553,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <Sliders className="w-3.5 h-3.5 text-[#D94A56]" />
                       Fine-Tune {activeSoul.name}
                     </button>
+
+                    {onOpenInspectContext && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenInspectContext(activeSoul);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                      >
+                        <Code2 className="w-3.5 h-3.5 text-[#D94A56]" />
+                        Inspect Raw Context
+                      </button>
+                    )}
 
                     <div className="my-1 h-px bg-[#E6E1DA] dark:bg-[#272730]" />
                   </>
@@ -1785,6 +1934,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {!isUser && msg.actionProposals && msg.actionProposals.length > 0 && (
+                    <div className="w-full space-y-2 mt-1">
+                      {msg.actionProposals.map((prop) => (
+                        <ActionProposalCard
+                          key={prop.id}
+                          proposal={prop}
+                          soulName={speaker?.name || 'Soul'}
+                          onApprove={(edited) =>
+                            handleApproveActionProposal(msg.id, prop.id, edited)
+                          }
+                          onDismiss={() => handleDismissActionProposal(msg.id, prop.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
 
                   {/* Message Action Toolbar (subtle, reveals on hover/touch) */}
                   {!isEditing && target && (

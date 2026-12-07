@@ -50,4 +50,10 @@ export const INITIAL_SOUL_ENGINE_STATE: SoulEngineState = {
     notificationsEnabled: false,
     theme: 'dark',
   },
+  personalContext: {
+    icsCalendar: { url: '', label: '', cachedEvents: [] },
+    github: { username: '', token: '' },
+    localNotes: [],
+    customWebhook: { url: '', bearerToken: '' },
+  },
 };

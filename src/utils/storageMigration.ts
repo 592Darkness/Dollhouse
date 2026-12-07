@@ -159,7 +159,8 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
 
 function normalizeModelId(rawModel: unknown): GeminiModelId {
   if (rawModel === 'gemini-4-hydrogen') return 'gemini-4-hydrogen';
-  return 'gemini-3.1-flash-lite';
+  if (rawModel === 'gemini-3.1-flash-lite-preview') return 'gemini-3.1-flash-lite-preview';
+  return 'gemini-flash-lite-latest';
 }
 
 /**

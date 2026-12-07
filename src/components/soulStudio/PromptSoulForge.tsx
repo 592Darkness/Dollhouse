@@ -81,10 +81,19 @@ export const PromptSoulForge: React.FC<PromptSoulForgeProps> = ({
         onRetryStatus: (st) => setRetryStatus(st),
       });
 
+      if (!generated || typeof generated !== 'object') {
+        throw new Error('Generated Soul response is empty or invalid.');
+      }
+
       const normalized = normalizeGeneratedSoulPayload(generated, {
         autoSeedMindMap,
         sourceLabel: 'Forged via Prompt-to-Soul Forge',
       });
+
+      if (!normalized.name || normalized.name === 'Unnamed Soul') {
+        console.error('PromptSoulForge invalid/empty payload received:', generated);
+        throw new Error('Schema parse failure: Generated Soul payload lacks a valid name or required fields.');
+      }
 
       onForged(
         normalized,
@@ -92,7 +101,9 @@ export const PromptSoulForge: React.FC<PromptSoulForgeProps> = ({
       );
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        setErrorMsg((err as Error).message || 'Could not forge Soul right now.');
+        const errObj = err as Error;
+        console.error('PromptSoulForge generation error:', errObj);
+        setErrorMsg(errObj.message || 'Could not forge Soul right now.');
       }
     } finally {
       setRetryStatus(null);
@@ -148,9 +159,19 @@ export const PromptSoulForge: React.FC<PromptSoulForgeProps> = ({
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2.5 text-xs text-red-300"
+            className="rounded-2xl border border-red-600/70 bg-red-950/60 px-5 py-3.5 text-xs text-red-200 shadow-xl flex items-center justify-between gap-3 animate-in fade-in duration-200"
           >
-            {errorMsg}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-semibold uppercase tracking-wider text-red-400 shrink-0">Forge Error:</span>
+              <span className="break-words font-medium">{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              className="text-red-400 hover:text-white text-sm font-bold px-1.5 shrink-0"
+            >
+              ×
+            </button>
           </div>
         )}
 

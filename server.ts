@@ -36,8 +36,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const DEFAULT_CHAT_MODEL = 'gemini-3.1-flash-lite';
-const ALLOWED_CHAT_MODELS = new Set(['gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
+const DEFAULT_CHAT_MODEL = 'gemini-flash-lite-latest';
+const ALLOWED_CHAT_MODELS = new Set([
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-4-hydrogen',
+]);
 const VALID_VOICES = ALL_VOICE_IDS;
 
 function ensureWavBuffer(
@@ -128,7 +132,7 @@ function resolveThinkingLevel(
   model: string,
   requested?: string
 ): ThinkingLevel | undefined {
-  if (model === 'gemini-3.1-flash-lite') {
+  if (model === 'gemini-flash-lite-latest' || model === 'gemini-3.1-flash-lite-preview') {
     return ThinkingLevel.MINIMAL;
   }
   if (requested === 'HIGH') return ThinkingLevel.HIGH;
@@ -1250,7 +1254,7 @@ async function generateStructuredSoulWithRetry(contents: string, signal: AbortSi
     return await runForModel('gemini-4-hydrogen', ThinkingLevel.LOW);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/not found|404|unsupported model/i.test(msg)) {
+    if (/not found|404|unsupported model|RESOURCE_EXHAUSTED|429/i.test(msg)) {
       return await runForModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL);
     }
     throw err;

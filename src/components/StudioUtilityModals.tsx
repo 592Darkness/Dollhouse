@@ -646,13 +646,18 @@ export const SystemSettingsModal: React.FC<{
               {(
                 [
                   [
-                    'gemini-3.1-flash-lite',
-                    'Gemini 3.5 Flash Lite (Default)',
+                    'gemini-flash-lite-latest',
+                    'Gemini Flash Lite (Default)',
                     'Ultra-fast replies, Mind Map synthesis & group banter',
                   ],
                   [
+                    'gemini-3.1-flash-lite-preview',
+                    'Gemini Flash Lite Preview',
+                    'Preview flash-lite reasoning model',
+                  ],
+                  [
                     'gemini-4-hydrogen',
-                    'Gemini Flash (Deep Mode)',
+                    'Gemini Flash (Hydrogen)',
                     'Extended thinking budget for intricate nuance',
                   ],
                 ] as Array<[GeminiModelId, string, string]>

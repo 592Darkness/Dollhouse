@@ -2,7 +2,10 @@ import type { GeminiVoiceId } from '../constants/geminiVoices';
 
 export type VoiceName = GeminiVoiceId;
 
-export type GeminiModelId = 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
+export type GeminiModelId =
+  | 'gemini-flash-lite-latest'
+  | 'gemini-3.1-flash-lite-preview'
+  | 'gemini-4-hydrogen';
 
 export type ThinkingMode = 'LOW' | 'MEDIUM' | 'HIGH';
 

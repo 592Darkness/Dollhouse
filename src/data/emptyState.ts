@@ -41,7 +41,7 @@ export const INITIAL_SOUL_ENGINE_STATE: SoulEngineState = {
     },
   ],
   settings: {
-    model: 'gemini-3.1-flash-lite',
+    model: 'gemini-flash-lite-latest',
     thinkingMode: 'LOW',
     autoConsolidateEvery: 4,
     contextWindowMessages: 28,

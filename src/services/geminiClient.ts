@@ -172,7 +172,7 @@ export async function streamSoulReply(params: {
           }
 
           if (payload.error) {
-            throw new RetryableError(payload.error);
+            throw new FatalApiError(payload.error);
           }
 
           if (payload.chunk) {

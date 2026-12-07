@@ -12,6 +12,7 @@ export const ApiConfigModal: React.FC<{
   const [supabaseUrl, setSupabaseUrl] = useState(config.supabaseUrl);
   const [supabaseAnonKey, setSupabaseAnonKey] = useState(config.supabaseAnonKey);
   const [googleClientId, setGoogleClientId] = useState(config.googleClientId);
+  const [geminiApiKey, setGeminiApiKey] = useState(config.geminiApiKey || '');
   const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -21,10 +22,11 @@ export const ApiConfigModal: React.FC<{
       setSupabaseUrl(config.supabaseUrl);
       setSupabaseAnonKey(config.supabaseAnonKey);
       setGoogleClientId(config.googleClientId);
+      setGeminiApiKey(config.geminiApiKey || '');
       setValidationError(null);
       setSaveSuccess(false);
     }
-  }, [open, config.supabaseUrl, config.supabaseAnonKey, config.googleClientId]);
+  }, [open, config.supabaseUrl, config.supabaseAnonKey, config.googleClientId, config.geminiApiKey]);
 
   if (!open) return null;
 
@@ -33,7 +35,8 @@ export const ApiConfigModal: React.FC<{
   const hasLocalOverride =
     config.supabaseUrl !== envDefaults.supabaseUrl ||
     config.supabaseAnonKey !== envDefaults.supabaseAnonKey ||
-    config.googleClientId !== envDefaults.googleClientId;
+    config.googleClientId !== envDefaults.googleClientId ||
+    (config.geminiApiKey || '') !== (envDefaults.geminiApiKey || '');
 
   const liveWarnings = getAuthConfigWarnings({
     supabaseUrl: supabaseUrl.trim(),
@@ -55,6 +58,7 @@ export const ApiConfigModal: React.FC<{
     const trimmedUrl = supabaseUrl.trim();
     const trimmedKey = supabaseAnonKey.trim();
     const trimmedClientId = googleClientId.trim();
+    const trimmedGeminiKey = geminiApiKey.trim();
 
     if (trimmedUrl) {
       if (/\s/.test(trimmedUrl)) {
@@ -91,6 +95,7 @@ export const ApiConfigModal: React.FC<{
       supabaseUrl: trimmedUrl,
       supabaseAnonKey: trimmedKey,
       googleClientId: trimmedClientId,
+      geminiApiKey: trimmedGeminiKey,
     });
 
     setSaveSuccess(true);
@@ -254,6 +259,34 @@ export const ApiConfigModal: React.FC<{
             />
             <p className="text-[10px] text-[#71717A]">
               Env var: <code className="text-[#A1A1AA]">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>
+            </p>
+          </div>
+
+          {/* Gemini API Key */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label htmlFor="cfg-gemini-key" className="font-medium text-[#D4D4D8]">
+                Gemini API Key
+              </label>
+              <a
+                href="https://aistudio.google.com/app/apikey"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[10px] text-[#9898A6] hover:text-[#D94A56] flex items-center gap-0.5"
+              >
+                AI Studio <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </div>
+            <input
+              id="cfg-gemini-key"
+              type="password"
+              placeholder="AIzaSy..."
+              value={geminiApiKey}
+              onChange={(e) => setGeminiApiKey(e.target.value)}
+              className="w-full min-h-[40px] rounded-xl border border-[#272730] bg-[#18181B] px-3 text-xs text-[#F2F2F5] placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
+            />
+            <p className="text-[10px] text-[#71717A]">
+              Env var: <code className="text-[#A1A1AA]">VITE_GEMINI_API_KEY</code> / <code className="text-[#A1A1AA]">GEMINI_API_KEY</code>
             </p>
           </div>
 

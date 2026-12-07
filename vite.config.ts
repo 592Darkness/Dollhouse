@@ -16,8 +16,10 @@ export default defineConfig(() => {
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
+          'icon-192x192.png',
+          'icon-512x512.png',
+          'maskable-icon-192x192.png',
+          'maskable-icon-512x512.png',
           'sw-notifications.js',
         ],
         manifest: {
@@ -26,26 +28,32 @@ export default defineConfig(() => {
           short_name: 'Soul Engine',
           description:
             'Fine-tuned AI Souls with 6-layer Mind Maps, persistent memory, keyword journals, voice messages, and group chats.',
-          theme_color: '#0E0E11',
+          theme_color: '#570b1f',
           background_color: '#0E0E11',
           display: 'standalone',
           start_url: '/',
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/icon-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/icon-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/maskable-icon-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: '/maskable-icon-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

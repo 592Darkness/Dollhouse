@@ -393,6 +393,7 @@ export const GEMINI_VOICES: readonly GeminiVoiceMeta[] = [
 ] as const;
 
 export type GeminiVoiceId = (typeof GEMINI_VOICES)[number]['id'];
+export type VoiceName = GeminiVoiceId;
 
 export const ALL_VOICE_IDS = new Set<string>(GEMINI_VOICES.map((v) => v.id));
 

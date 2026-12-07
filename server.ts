@@ -319,7 +319,6 @@ app.post('/api/chat/stream', async (req, res) => {
 
     const sourceMap = new Map<string, { title: string; uri: string }>();
     let fullText = '';
-    let usedModel = model;
     let finishReason = '';
 
     const collectGroundingSources = (
@@ -343,7 +342,6 @@ app.post('/api/chat/stream', async (req, res) => {
     };
 
     const runStreamPass = async (targetModel: string, includeThinking: boolean) => {
-      usedModel = targetModel;
       const targetThinkingLevel = includeThinking
         ? resolveThinkingLevel(targetModel, thinkingMode)
         : undefined;
@@ -410,30 +408,14 @@ app.post('/api/chat/stream', async (req, res) => {
         clientClosed ||
         abortController.signal.aborted ||
         isAuthError(primaryErr) ||
-        fullText.length > 0
+        fullText.length > 0 ||
+        !isStreamModelOrConfigError(primaryErr)
       ) {
         throw primaryErr;
       }
     }
 
     if (!fullText.trim() && !clientClosed && !abortController.signal.aborted) {
-      try {
-        await runStreamPass(STREAM_FALLBACK_MODEL, false);
-      } catch (streamFallbackErr) {
-        if (
-          isAbortError(streamFallbackErr) ||
-          clientClosed ||
-          abortController.signal.aborted ||
-          isAuthError(streamFallbackErr) ||
-          fullText.length > 0
-        ) {
-          throw streamFallbackErr;
-        }
-      }
-    }
-
-    if (!fullText.trim() && !clientClosed && !abortController.signal.aborted) {
-      usedModel = STREAM_FALLBACK_MODEL;
       const fallbackResponse = await ai.models.generateContent({
         model: STREAM_FALLBACK_MODEL,
         contents,
@@ -459,7 +441,7 @@ app.post('/api/chat/stream', async (req, res) => {
         collectGroundingSources(fallbackResponse.candidates);
       } else {
         sendEvent({
-          error: `Empty response from model "${usedModel}" (finishReason=${finishReason || 'unknown'}, keyConfigured=${Boolean(apiKey)})`,
+          error: `Empty response from ${model} (finishReason=${finishReason || 'none'})`,
         });
         if (!res.writableEnded) res.end();
         return;

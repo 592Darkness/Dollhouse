@@ -331,6 +331,7 @@ export function migrateLegacyState(
     notificationsEnabled: Boolean(
       rawSettings.notificationsEnabled ?? fallback.settings.notificationsEnabled
     ),
+    autoSpeak: Boolean(rawSettings.autoSpeak ?? fallback.settings.autoSpeak),
   };
 
   const personas =

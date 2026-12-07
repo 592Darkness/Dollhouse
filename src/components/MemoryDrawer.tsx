@@ -28,6 +28,7 @@ import {
   getActiveMessageText,
   matchJournalEntries,
 } from '../utils/memoryEngine';
+import { tryUploadSoulAsset } from '../services/supabaseStorageService';
 import { ConfirmModal } from './ConfirmModal';
 import { MindMapInspector } from './MindMapInspector';
 
@@ -176,9 +177,14 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
     setMemPinned(false);
   };
 
-  const handleJournalPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleJournalPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const remoteUrl = await tryUploadSoulAsset('journals', file, file.name);
+    if (remoteUrl) {
+      setJourPhotoUrl(remoteUrl);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') setJourPhotoUrl(reader.result);

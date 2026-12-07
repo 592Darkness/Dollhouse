@@ -8,7 +8,9 @@ import {
   type DiaryEntry,
   type GroupRoom,
   type JournalEntry,
+  type MemoryCategory,
   type MemoryItem,
+  type MemoryTier,
   type MindMapState,
   type PersonalContextHubState,
   type Soul,
@@ -31,6 +33,7 @@ export interface SupabaseSoulRow {
   id: string;
   user_id: string;
   name: string;
+  category?: string;
   data: Soul;
   created_at: string;
   updated_at: string;
@@ -73,10 +76,108 @@ export interface SupabaseMindMapRow {
   updated_at: string;
 }
 
+export interface SupabaseMemoryRow {
+  id: string;
+  user_id: string;
+  soul_id: string;
+  summary: string;
+  category: MemoryCategory;
+  tier: MemoryTier;
+  importance: 1 | 2 | 3;
+  pinned: boolean;
+  embedding: number[] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseJournalRow {
+  id: string;
+  user_id: string;
+  soul_id: string;
+  title: string;
+  keywords: string[];
+  content: string;
+  photo_url: string | null;
+  pinned_always: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseDiaryRow {
+  id: string;
+  user_id: string;
+  soul_id: string;
+  date_str: string;
+  title: string;
+  entry: string;
+  mood: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseCalendarEventRow {
+  id: string;
+  user_id: string;
+  soul_id: string;
+  title: string;
+  date_time_iso: string;
+  notes: string;
+  source: 'local' | 'google';
+  google_event_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseChatBranchRow {
+  id: string;
+  user_id: string;
+  soul_id: string;
+  title: string;
+  messages: ChatMessage[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabasePersonaRow {
+  id: string;
+  user_id: string;
+  name: string;
+  pronouns: string;
+  bio: string;
+  avatar_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseChatShortcutRow {
+  id: string;
+  user_id: string;
+  label: string;
+  command: string;
+  prompt: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseCommunitySoulRow {
+  id: string;
+  author_user_id: string | null;
+  author_handle: string;
+  soul_name: string;
+  category: string;
+  featured: boolean;
+  likes: number;
+  downloads: number;
+  soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
+  created_at: string;
+  updated_at: string;
+}
+
 /**
  * Non-secret settings JSONB persisted in `public.user_settings`.
  * Sensitive credentials (GitHub PAT, webhook Bearer token, Google OAuth tokens, Gemini API keys)
- * are strictly excluded and kept only in local browser storage.
+ * and local file contents are strictly excluded and kept only in local browser storage.
+ * Legacy list fields remain optional for backward-compatible hydration & migration.
  */
 export interface CloudUserSettingsPayload {
   appSettings: AppSettings;
@@ -99,13 +200,14 @@ export interface CloudUserSettingsPayload {
   activeSoulId: string;
   activeGroupId: string | null;
   activePersonaId: string;
-  personas: UserPersona[];
-  shortcuts: ChatShortcut[];
-  memories: MemoryItem[];
-  diaries: DiaryEntry[];
-  journals: JournalEntry[];
-  calendarEvents: CalendarEvent[];
-  branches: ChatBranch[];
+  // Legacy optional blobs retained only for one-time promotion into dedicated tables
+  personas?: UserPersona[];
+  shortcuts?: ChatShortcut[];
+  memories?: MemoryItem[];
+  diaries?: DiaryEntry[];
+  journals?: JournalEntry[];
+  calendarEvents?: CalendarEvent[];
+  branches?: ChatBranch[];
 }
 
 export interface SupabaseUserSettingsRow {
@@ -119,6 +221,13 @@ export interface CloudStateSnapshot {
   threads: Record<string, ChatMessage[]>;
   groups: GroupRoom[];
   mindMaps: Record<string, MindMapState>;
+  memories?: MemoryItem[];
+  journals?: JournalEntry[];
+  diaries?: DiaryEntry[];
+  calendarEvents?: CalendarEvent[];
+  branches?: ChatBranch[];
+  personas?: UserPersona[];
+  shortcuts?: ChatShortcut[];
   settingsRow: CloudUserSettingsPayload | null;
 }
 
@@ -128,6 +237,13 @@ export interface MigrationPlan {
   messagesToUpsert: SupabaseMessageRow[];
   groupsToUpsert: SupabaseGroupRow[];
   groupMessagesToUpsert: SupabaseGroupMessageRow[];
+  memoriesToUpsert: SupabaseMemoryRow[];
+  journalsToUpsert: SupabaseJournalRow[];
+  diariesToUpsert: SupabaseDiaryRow[];
+  calendarEventsToUpsert: SupabaseCalendarEventRow[];
+  branchesToUpsert: SupabaseChatBranchRow[];
+  personasToUpsert: SupabasePersonaRow[];
+  shortcutsToUpsert: SupabaseChatShortcutRow[];
   mergedSettings: CloudUserSettingsPayload | null;
   totalItems: number;
 }
@@ -137,9 +253,16 @@ function toIso(ms?: number): string {
   return new Date(safe).toISOString();
 }
 
+function parseMs(iso?: string | null, fallback = Date.now()): number {
+  if (!iso) return fallback;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 export function serializeSoulRow(userId: string, soul: Soul): SupabaseSoulRow {
   const normalized: Soul = {
     ...soul,
+    category: soul.category || 'Creative',
     permissions: {
       ...DEFAULT_SOUL_PERMISSIONS,
       ...(soul.permissions || {}),
@@ -150,6 +273,7 @@ export function serializeSoulRow(userId: string, soul: Soul): SupabaseSoulRow {
     id: soul.id,
     user_id: userId,
     name: soul.name,
+    category: normalized.category,
     data: normalized,
     created_at: toIso(soul.createdAt),
     updated_at: toIso(soul.updatedAt),
@@ -164,22 +288,15 @@ export function deserializeSoulRow(row: Partial<SupabaseSoulRow>): Soul | null {
   if (!id || !name) return null;
 
   const createdMs =
-    typeof raw.createdAt === 'number'
-      ? raw.createdAt
-      : row.created_at
-        ? Date.parse(row.created_at) || Date.now()
-        : Date.now();
+    typeof raw.createdAt === 'number' ? raw.createdAt : parseMs(row.created_at);
   const updatedMs =
-    typeof raw.updatedAt === 'number'
-      ? raw.updatedAt
-      : row.updated_at
-        ? Date.parse(row.updated_at) || createdMs
-        : createdMs;
+    typeof raw.updatedAt === 'number' ? raw.updatedAt : parseMs(row.updated_at, createdMs);
 
   return {
     ...raw,
     id,
     name,
+    category: String(raw.category || row.category || 'Creative'),
     mindMap: normalizeMindMap(raw.mindMap, updatedMs),
     permissions: {
       ...DEFAULT_SOUL_PERMISSIONS,
@@ -212,11 +329,7 @@ export function deserializeMessageRow(row: Partial<SupabaseMessageRow>): ChatMes
     const id = String(raw.id || row.id || '').trim();
     if (!id) return null;
     const createdMs =
-      typeof raw.createdAt === 'number'
-        ? raw.createdAt
-        : row.created_at
-          ? Date.parse(row.created_at) || Date.now()
-          : Date.now();
+      typeof raw.createdAt === 'number' ? raw.createdAt : parseMs(row.created_at);
     const variants =
       Array.isArray(raw.variants) && raw.variants.length > 0
         ? raw.variants.map((v) => String(v ?? ''))
@@ -238,7 +351,7 @@ export function deserializeMessageRow(row: Partial<SupabaseMessageRow>): ChatMes
     role: row.role === 'soul' ? 'soul' : 'user',
     variants: [String(row.content || '')],
     activeVariantIndex: 0,
-    createdAt: row.created_at ? Date.parse(row.created_at) || Date.now() : Date.now(),
+    createdAt: parseMs(row.created_at),
   };
 }
 
@@ -276,11 +389,7 @@ export function deserializeGroupRow(
     focusSoulId: meta.focusSoulId ? String(meta.focusSoulId) : null,
     messages,
     updatedAt:
-      typeof meta.updatedAt === 'number'
-        ? meta.updatedAt
-        : row.updated_at
-          ? Date.parse(row.updated_at) || Date.now()
-          : Date.now(),
+      typeof meta.updatedAt === 'number' ? meta.updatedAt : parseMs(row.updated_at),
   };
 }
 
@@ -328,13 +437,240 @@ export function serializeMindMapRow(
 
 export function deserializeMindMapRow(row: Partial<SupabaseMindMapRow>): MindMapState | null {
   if (!row.mind_map || typeof row.mind_map !== 'object') return null;
-  const fallbackMs = row.updated_at ? Date.parse(row.updated_at) || Date.now() : Date.now();
+  const fallbackMs = parseMs(row.updated_at);
   return normalizeMindMap(row.mind_map, fallbackMs);
+}
+
+export function serializeMemoryRow(userId: string, item: MemoryItem): SupabaseMemoryRow {
+  const iso = toIso(item.createdAt);
+  return {
+    id: item.id,
+    user_id: userId,
+    soul_id: item.soulId,
+    summary: String(item.summary || ''),
+    category: item.category || 'fact',
+    tier: item.tier || 'medium',
+    importance: item.importance === 1 || item.importance === 3 ? item.importance : 2,
+    pinned: Boolean(item.pinned),
+    embedding: Array.isArray(item.embedding) ? item.embedding : null,
+    created_at: iso,
+    updated_at: iso,
+  };
+}
+
+export function deserializeMemoryRow(row: Partial<SupabaseMemoryRow>): MemoryItem | null {
+  const id = String(row.id || '').trim();
+  const soulId = String(row.soul_id || '').trim();
+  if (!id || !soulId) return null;
+  const category: MemoryCategory =
+    row.category === 'episode' || row.category === 'preference' || row.category === 'relationship'
+      ? row.category
+      : 'fact';
+  const tier: MemoryTier =
+    row.tier === 'long' || row.tier === 'cascaded' ? row.tier : 'medium';
+  const imp = row.importance === 1 || row.importance === 3 ? row.importance : 2;
+  return {
+    id,
+    soulId,
+    summary: String(row.summary || ''),
+    category,
+    tier,
+    importance: imp,
+    pinned: Boolean(row.pinned),
+    ...(Array.isArray(row.embedding) ? { embedding: row.embedding.map(Number) } : {}),
+    createdAt: parseMs(row.created_at),
+  };
+}
+
+export function serializeJournalRow(userId: string, entry: JournalEntry): SupabaseJournalRow {
+  const iso = toIso(entry.createdAt);
+  return {
+    id: entry.id,
+    user_id: userId,
+    soul_id: String(entry.soulId || 'global').trim() || 'global',
+    title: String(entry.title || ''),
+    keywords: Array.isArray(entry.keywords) ? entry.keywords.map(String) : [],
+    content: String(entry.content || ''),
+    photo_url: entry.photoUrl ? String(entry.photoUrl) : null,
+    pinned_always: Boolean(entry.pinnedAlways),
+    created_at: iso,
+    updated_at: iso,
+  };
+}
+
+export function deserializeJournalRow(row: Partial<SupabaseJournalRow>): JournalEntry | null {
+  const id = String(row.id || '').trim();
+  const title = String(row.title || '').trim();
+  if (!id || !title) return null;
+  return {
+    id,
+    soulId: String(row.soul_id || 'global').trim() || 'global',
+    title,
+    keywords: Array.isArray(row.keywords) ? row.keywords.map(String) : [],
+    content: String(row.content || ''),
+    ...(row.photo_url ? { photoUrl: String(row.photo_url) } : {}),
+    pinnedAlways: Boolean(row.pinned_always),
+    createdAt: parseMs(row.created_at),
+  };
+}
+
+export function serializeDiaryRow(userId: string, entry: DiaryEntry): SupabaseDiaryRow {
+  const iso = toIso(entry.createdAt);
+  return {
+    id: entry.id,
+    user_id: userId,
+    soul_id: entry.soulId,
+    date_str: String(entry.dateStr || ''),
+    title: String(entry.title || ''),
+    entry: String(entry.entry || ''),
+    mood: String(entry.mood || ''),
+    created_at: iso,
+    updated_at: iso,
+  };
+}
+
+export function deserializeDiaryRow(row: Partial<SupabaseDiaryRow>): DiaryEntry | null {
+  const id = String(row.id || '').trim();
+  const soulId = String(row.soul_id || '').trim();
+  if (!id || !soulId) return null;
+  return {
+    id,
+    soulId,
+    dateStr: String(row.date_str || ''),
+    title: String(row.title || ''),
+    entry: String(row.entry || ''),
+    mood: String(row.mood || ''),
+    createdAt: parseMs(row.created_at),
+  };
+}
+
+export function serializeCalendarEventRow(
+  userId: string,
+  ev: CalendarEvent
+): SupabaseCalendarEventRow {
+  const nowIso = new Date().toISOString();
+  return {
+    id: ev.id,
+    user_id: userId,
+    soul_id: ev.soulId,
+    title: String(ev.title || ''),
+    date_time_iso: String(ev.dateTimeISO || nowIso),
+    notes: String(ev.notes || ''),
+    source: ev.source === 'google' ? 'google' : 'local',
+    google_event_id: ev.googleEventId ? String(ev.googleEventId) : null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function deserializeCalendarEventRow(
+  row: Partial<SupabaseCalendarEventRow>
+): CalendarEvent | null {
+  const id = String(row.id || '').trim();
+  const soulId = String(row.soul_id || '').trim();
+  if (!id || !soulId) return null;
+  return {
+    id,
+    soulId,
+    title: String(row.title || ''),
+    dateTimeISO: String(row.date_time_iso || ''),
+    notes: String(row.notes || ''),
+    source: row.source === 'google' ? 'google' : 'local',
+    ...(row.google_event_id ? { googleEventId: String(row.google_event_id) } : {}),
+  };
+}
+
+export function serializeChatBranchRow(
+  userId: string,
+  branch: ChatBranch
+): SupabaseChatBranchRow {
+  const iso = toIso(branch.createdAt);
+  return {
+    id: branch.id,
+    user_id: userId,
+    soul_id: branch.soulId,
+    title: String(branch.title || 'Saved thread'),
+    messages: Array.isArray(branch.messages) ? branch.messages : [],
+    created_at: iso,
+    updated_at: iso,
+  };
+}
+
+export function deserializeChatBranchRow(
+  row: Partial<SupabaseChatBranchRow>
+): ChatBranch | null {
+  const id = String(row.id || '').trim();
+  const soulId = String(row.soul_id || '').trim();
+  if (!id || !soulId) return null;
+  return {
+    id,
+    soulId,
+    title: String(row.title || 'Saved thread'),
+    messages: Array.isArray(row.messages) ? (row.messages as ChatMessage[]) : [],
+    createdAt: parseMs(row.created_at),
+  };
+}
+
+export function serializePersonaRow(userId: string, persona: UserPersona): SupabasePersonaRow {
+  const nowIso = new Date().toISOString();
+  return {
+    id: persona.id,
+    user_id: userId,
+    name: String(persona.name || 'User'),
+    pronouns: String(persona.pronouns || 'they/them'),
+    bio: String(persona.bio || ''),
+    avatar_url: persona.avatarUrl ? String(persona.avatarUrl) : null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function deserializePersonaRow(row: Partial<SupabasePersonaRow>): UserPersona | null {
+  const id = String(row.id || '').trim();
+  if (!id) return null;
+  return {
+    id,
+    name: String(row.name || 'User'),
+    pronouns: String(row.pronouns || 'they/them'),
+    bio: String(row.bio || ''),
+    ...(row.avatar_url ? { avatarUrl: String(row.avatar_url) } : {}),
+  };
+}
+
+export function serializeChatShortcutRow(
+  userId: string,
+  shortcut: ChatShortcut
+): SupabaseChatShortcutRow {
+  const nowIso = new Date().toISOString();
+  return {
+    id: shortcut.id,
+    user_id: userId,
+    label: String(shortcut.label || ''),
+    command: String(shortcut.command || ''),
+    prompt: String(shortcut.prompt || ''),
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function deserializeChatShortcutRow(
+  row: Partial<SupabaseChatShortcutRow>
+): ChatShortcut | null {
+  const id = String(row.id || '').trim();
+  if (!id) return null;
+  return {
+    id,
+    label: String(row.label || ''),
+    command: String(row.command || ''),
+    prompt: String(row.prompt || ''),
+  };
 }
 
 /**
  * Strips any sensitive tokens, bearer secrets, or local-only file blobs before syncing
  * user preferences and studio metadata to `public.user_settings`.
+ * Lists (memories, diaries, journals, calendarEvents, branches, personas, shortcuts)
+ * are stored in their dedicated Postgres tables rather than packed into `user_settings`.
  */
 export function sanitizeUserSettingsForCloud(state: SoulEngineState): CloudUserSettingsPayload {
   const perSoulPermissions: Record<string, SoulServicePermissions> = {};
@@ -373,25 +709,20 @@ export function sanitizeUserSettingsForCloud(state: SoulEngineState): CloudUserS
     activeSoulId: state.activeSoulId,
     activeGroupId: state.activeGroupId,
     activePersonaId: state.activePersonaId,
-    personas: state.personas,
-    shortcuts: state.shortcuts,
-    memories: state.memories,
-    diaries: state.diaries,
-    journals: state.journals,
-    calendarEvents: state.calendarEvents,
-    branches: state.branches,
   };
 }
 
-function mergeById<T extends { id: string }>(remote: T[] = [], local: T[] = []): T[] {
+function mergeById<T extends { id: string }>(remote: T[] = [], secondary: T[] = []): T[] {
   const seen = new Set(remote.map((item) => item.id));
-  const missingLocal = local.filter((item) => !seen.has(item.id));
-  return [...remote, ...missingLocal];
+  const extra = secondary.filter((item) => !seen.has(item.id));
+  return [...remote, ...extra];
 }
 
 /**
  * Merges synced cloud state with browser-local state while preserving sensitive local tokens
  * (`github.token`, `customWebhook.bearerToken`, `localNotes`, cached connector payloads).
+ * Reads dedicated normalized tables first, seamlessly folding in any legacy arrays stored
+ * in `user_settings.settings` from older deployments.
  */
 export function hydrateCloudStateIntoLocal(
   remote: CloudStateSnapshot,
@@ -433,7 +764,6 @@ export function hydrateCloudStateIntoLocal(
       username: remoteSettings?.connectors?.github?.username || localPersonal.github.username,
       lastSynced:
         remoteSettings?.connectors?.github?.lastSynced ?? localPersonal.github.lastSynced,
-      // Token strictly stays local!
       token: localPersonal.github.token || '',
     },
     localNotes: localPersonal.localNotes || [],
@@ -443,7 +773,6 @@ export function hydrateCloudStateIntoLocal(
       lastSynced:
         remoteSettings?.connectors?.customWebhook?.lastSynced ??
         localPersonal.customWebhook.lastSynced,
-      // Bearer token strictly stays local!
       bearerToken: localPersonal.customWebhook.bearerToken || '',
     },
   };
@@ -459,16 +788,42 @@ export function hydrateCloudStateIntoLocal(
       ? remoteSettings.activeGroupId
       : null;
 
-  const personas =
-    remoteSettings?.personas && remoteSettings.personas.length > 0
-      ? remoteSettings.personas
-      : localState.personas;
+  const mergedPersonas = mergeById(remote.personas || [], remoteSettings?.personas || []);
+  const personas = mergedPersonas.length > 0 ? mergedPersonas : localState.personas;
 
   const activePersonaId =
     remoteSettings?.activePersonaId &&
     personas.some((p) => p.id === remoteSettings.activePersonaId)
       ? remoteSettings.activePersonaId
       : personas[0]?.id || localState.activePersonaId;
+
+  const mergedShortcuts = mergeById(remote.shortcuts || [], remoteSettings?.shortcuts || []);
+  const shortcuts = mergedShortcuts.length > 0 ? mergedShortcuts : localState.shortcuts;
+
+  const memories =
+    remote.memories !== undefined
+      ? mergeById(remote.memories, remoteSettings?.memories || [])
+      : (remoteSettings?.memories ?? localState.memories);
+
+  const diaries =
+    remote.diaries !== undefined
+      ? mergeById(remote.diaries, remoteSettings?.diaries || [])
+      : (remoteSettings?.diaries ?? localState.diaries);
+
+  const journals =
+    remote.journals !== undefined
+      ? mergeById(remote.journals, remoteSettings?.journals || [])
+      : (remoteSettings?.journals ?? localState.journals);
+
+  const calendarEvents =
+    remote.calendarEvents !== undefined
+      ? mergeById(remote.calendarEvents, remoteSettings?.calendarEvents || [])
+      : (remoteSettings?.calendarEvents ?? localState.calendarEvents);
+
+  const branches =
+    remote.branches !== undefined
+      ? mergeById(remote.branches, remoteSettings?.branches || [])
+      : (remoteSettings?.branches ?? localState.branches);
 
   return {
     ...localState,
@@ -479,26 +834,30 @@ export function hydrateCloudStateIntoLocal(
     activeGroupId,
     personas,
     activePersonaId,
-    shortcuts:
-      remoteSettings?.shortcuts && remoteSettings.shortcuts.length > 0
-        ? remoteSettings.shortcuts
-        : localState.shortcuts,
-    memories: remoteSettings?.memories ?? localState.memories,
-    diaries: remoteSettings?.diaries ?? localState.diaries,
-    journals: remoteSettings?.journals ?? localState.journals,
-    calendarEvents: remoteSettings?.calendarEvents ?? localState.calendarEvents,
-    branches: remoteSettings?.branches ?? localState.branches,
+    shortcuts,
+    memories,
+    diaries,
+    journals,
+    calendarEvents,
+    branches,
     settings: remoteSettings?.appSettings
-      ? { ...localState.settings, ...remoteSettings.appSettings }
+      ? {
+          ...localState.settings,
+          ...remoteSettings.appSettings,
+          autoSpeak: Boolean(
+            remoteSettings.appSettings.autoSpeak ?? localState.settings.autoSpeak
+          ),
+        }
       : localState.settings,
     personalContext,
   };
 }
 
 /**
- * Computes a non-destructive one-time local-to-cloud migration diff:
- * only uploads local Souls, messages, groups, group messages, Mind Maps, and settings items
- * that do not yet exist in Supabase. Never overwrites existing remote rows.
+ * Computes a non-destructive local-to-cloud migration diff:
+ * uploads local Souls, messages, groups, Mind Maps, and dedicated per-feature items
+ * (plus promotes any legacy items found inside remote `user_settings.settings`)
+ * without ever overwriting existing rows in the dedicated tables.
  */
 export function planLocalToCloudMigration(
   userId: string,
@@ -506,10 +865,12 @@ export function planLocalToCloudMigration(
   remote: CloudStateSnapshot
 ): MigrationPlan {
   const remoteSoulIds = new Set(remote.souls.map((s) => s.id));
+  const knownSoulIds = new Set<string>(remoteSoulIds);
   const soulsToUpsert: SupabaseSoulRow[] = [];
   const mindMapsToUpsert: SupabaseMindMapRow[] = [];
 
   for (const soul of localState.souls) {
+    knownSoulIds.add(soul.id);
     if (!remoteSoulIds.has(soul.id)) {
       soulsToUpsert.push(serializeSoulRow(userId, soul));
     }
@@ -520,6 +881,7 @@ export function planLocalToCloudMigration(
 
   const messagesToUpsert: SupabaseMessageRow[] = [];
   for (const [soulId, msgs] of Object.entries(localState.threads)) {
+    if (!knownSoulIds.has(soulId)) continue;
     const remoteMsgIds = new Set((remote.threads[soulId] || []).map((m) => m.id));
     for (const msg of msgs) {
       if (!remoteMsgIds.has(msg.id)) {
@@ -545,10 +907,58 @@ export function planLocalToCloudMigration(
     }
   }
 
+  const r = remote.settingsRow;
+
+  // Dedicated tables + legacy settings JSONB fallback promotion
+  const remoteMemoryIds = new Set((remote.memories || []).map((m) => m.id));
+  const combinedMemories = mergeById(localState.memories, r?.memories || []);
+  const memoriesToUpsert = combinedMemories
+    .filter((m) => knownSoulIds.has(m.soulId) && !remoteMemoryIds.has(m.id))
+    .map((m) => serializeMemoryRow(userId, m));
+
+  const remoteJournalIds = new Set((remote.journals || []).map((j) => j.id));
+  const combinedJournals = mergeById(localState.journals, r?.journals || []);
+  const journalsToUpsert = combinedJournals
+    .filter(
+      (j) =>
+        (j.soulId === 'global' || knownSoulIds.has(j.soulId)) && !remoteJournalIds.has(j.id)
+    )
+    .map((j) => serializeJournalRow(userId, j));
+
+  const remoteDiaryIds = new Set((remote.diaries || []).map((d) => d.id));
+  const combinedDiaries = mergeById(localState.diaries, r?.diaries || []);
+  const diariesToUpsert = combinedDiaries
+    .filter((d) => knownSoulIds.has(d.soulId) && !remoteDiaryIds.has(d.id))
+    .map((d) => serializeDiaryRow(userId, d));
+
+  const remoteEventIds = new Set((remote.calendarEvents || []).map((c) => c.id));
+  const combinedEvents = mergeById(localState.calendarEvents, r?.calendarEvents || []);
+  const calendarEventsToUpsert = combinedEvents
+    .filter((c) => knownSoulIds.has(c.soulId) && !remoteEventIds.has(c.id))
+    .map((c) => serializeCalendarEventRow(userId, c));
+
+  const remoteBranchIds = new Set((remote.branches || []).map((b) => b.id));
+  const combinedBranches = mergeById(localState.branches, r?.branches || []);
+  const branchesToUpsert = combinedBranches
+    .filter((b) => knownSoulIds.has(b.soulId) && !remoteBranchIds.has(b.id))
+    .map((b) => serializeChatBranchRow(userId, b));
+
+  const remotePersonaIds = new Set((remote.personas || []).map((p) => p.id));
+  const combinedPersonas = mergeById(localState.personas, r?.personas || []);
+  const personasToUpsert = combinedPersonas
+    .filter((p) => !remotePersonaIds.has(p.id))
+    .map((p) => serializePersonaRow(userId, p));
+
+  const remoteShortcutIds = new Set((remote.shortcuts || []).map((s) => s.id));
+  const combinedShortcuts = mergeById(localState.shortcuts, r?.shortcuts || []);
+  const shortcutsToUpsert = combinedShortcuts
+    .filter((s) => !remoteShortcutIds.has(s.id))
+    .map((s) => serializeChatShortcutRow(userId, s));
+
   const localPayload = sanitizeUserSettingsForCloud(localState);
   let mergedSettings: CloudUserSettingsPayload | null = null;
 
-  if (!remote.settingsRow) {
+  if (!r) {
     const hasLocalSettingsData =
       localState.souls.length > 0 ||
       localState.memories.length > 0 ||
@@ -562,18 +972,9 @@ export function planLocalToCloudMigration(
       mergedSettings = localPayload;
     }
   } else {
-    const r = remote.settingsRow;
-    const memories = mergeById(r.memories, localPayload.memories);
-    const diaries = mergeById(r.diaries, localPayload.diaries);
-    const journals = mergeById(r.journals, localPayload.journals);
-    const calendarEvents = mergeById(r.calendarEvents, localPayload.calendarEvents);
-    const branches = mergeById(r.branches, localPayload.branches);
-    const personas = mergeById(r.personas, localPayload.personas);
-    const shortcuts = mergeById(r.shortcuts, localPayload.shortcuts);
-
     const permissions = {
       ...localPayload.perSoulPermissions,
-      ...r.perSoulPermissions,
+      ...(r.perSoulPermissions || {}),
     };
 
     const connectorsChanged =
@@ -581,20 +982,15 @@ export function planLocalToCloudMigration(
       (!r.connectors?.github?.username && Boolean(localPayload.connectors.github.username)) ||
       (!r.connectors?.customWebhook?.url && Boolean(localPayload.connectors.customWebhook.url));
 
-    const listsGrew =
-      memories.length !== r.memories.length ||
-      diaries.length !== r.diaries.length ||
-      journals.length !== r.journals.length ||
-      calendarEvents.length !== r.calendarEvents.length ||
-      branches.length !== r.branches.length ||
-      personas.length !== r.personas.length ||
-      shortcuts.length !== r.shortcuts.length ||
-      Object.keys(permissions).length !== Object.keys(r.perSoulPermissions || {}).length ||
-      connectorsChanged;
+    const permsChanged =
+      Object.keys(permissions).length !== Object.keys(r.perSoulPermissions || {}).length;
 
-    if (listsGrew) {
+    if (permsChanged || connectorsChanged) {
       mergedSettings = {
-        ...r,
+        appSettings: r.appSettings || localPayload.appSettings,
+        activeSoulId: r.activeSoulId || localPayload.activeSoulId,
+        activeGroupId: r.activeGroupId ?? localPayload.activeGroupId,
+        activePersonaId: r.activePersonaId || localPayload.activePersonaId,
         perSoulPermissions: permissions,
         connectors: {
           icsCalendar: {
@@ -615,13 +1011,6 @@ export function planLocalToCloudMigration(
               localPayload.connectors.customWebhook.lastSynced,
           },
         },
-        memories,
-        diaries,
-        journals,
-        calendarEvents,
-        branches,
-        personas,
-        shortcuts,
       };
     }
   }
@@ -632,6 +1021,13 @@ export function planLocalToCloudMigration(
     messagesToUpsert.length +
     groupsToUpsert.length +
     groupMessagesToUpsert.length +
+    memoriesToUpsert.length +
+    journalsToUpsert.length +
+    diariesToUpsert.length +
+    calendarEventsToUpsert.length +
+    branchesToUpsert.length +
+    personasToUpsert.length +
+    shortcutsToUpsert.length +
     (mergedSettings ? 1 : 0);
 
   return {
@@ -640,6 +1036,13 @@ export function planLocalToCloudMigration(
     messagesToUpsert,
     groupsToUpsert,
     groupMessagesToUpsert,
+    memoriesToUpsert,
+    journalsToUpsert,
+    diariesToUpsert,
+    calendarEventsToUpsert,
+    branchesToUpsert,
+    personasToUpsert,
+    shortcutsToUpsert,
     mergedSettings,
     totalItems,
   };

@@ -3,7 +3,9 @@ import { Globe, Heart, Plus, Search, Share2, Sparkles, Upload, X } from 'lucide-
 import type { Soul } from '../types/soul';
 import {
   fetchCommunitySouls,
+  likeCommunitySoul,
   publishSoulToCommunity,
+  trackCommunityDownload,
   type CommunityFeedItem,
 } from '../services/geminiClient';
 import { importCharacterCardFile, type parseImportedCard } from '../utils/cardFormat';
@@ -248,19 +250,35 @@ export function CommunityHubModal({
 
                 <div className="pt-2.5 border-t border-[#E6E1DA] dark:border-[#272730] flex items-center justify-between text-xs">
                   <div className="flex items-center gap-3 text-[#9898A6]">
-                    <span className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void likeCommunitySoul(item.id).then((nextCount) => {
+                          setItems((prev) =>
+                            prev.map((row) =>
+                              row.id === item.id
+                                ? { ...row, likes: nextCount ?? row.likes + 1 }
+                                : row
+                            )
+                          );
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 hover:text-[#D94A56] transition-colors"
+                      aria-label={`Like ${item.soul.name}`}
+                    >
                       <Heart className="w-3.5 h-3.5" />
-                      {item.likes}
-                    </span>
-                    <span>{item.downloads} adds</span>
+                      <span className="tabular-nums">{item.likes}</span>
+                    </button>
+                    <span className="tabular-nums">{item.downloads} adds</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
+                      void trackCommunityDownload(item.id);
                       onImportSoul(item.soul);
                       onClose();
                     }}
-                    className="min-h-[36px] px-3.5 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center gap-1"
+                    className="min-h-[36px] px-3.5 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add to Roster

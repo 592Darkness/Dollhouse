@@ -95,4 +95,14 @@ test('migrateLegacyState keeps empty souls array without injecting fake characte
   assert.equal(migrated.souls.length, 0);
   assert.equal(migrated.activeSoulId, '');
   assert.equal(migrated.settings.model, 'gemini-3.1-flash-lite');
+  assert.equal(migrated.settings.autoSpeak, false);
+});
+
+test('migrateLegacyState preserves autoSpeak boolean when enabled in saved settings', () => {
+  const migrated = migrateLegacyState(
+    { souls: [], threads: {}, settings: { autoSpeak: true } },
+    INITIAL_SOUL_ENGINE_STATE,
+    9999
+  );
+  assert.equal(migrated.settings.autoSpeak, true);
 });

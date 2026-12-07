@@ -1,41 +1,85 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { UserProfileData } from './supabaseClient';
+import { getSupabaseClient, type UserProfileData } from './supabaseClient';
 import type {
+  CalendarEvent,
+  ChatBranch,
   ChatMessage,
+  ChatShortcut,
+  DiaryEntry,
   GroupRoom,
+  JournalEntry,
+  MemoryItem,
   MindMapState,
   Soul,
   SoulEngineState,
+  UserPersona,
 } from '../types/soul';
 import {
   classifySupabaseSyncError,
+  deserializeCalendarEventRow,
+  deserializeChatBranchRow,
+  deserializeChatShortcutRow,
+  deserializeDiaryRow,
   deserializeGroupMessageRow,
   deserializeGroupRow,
+  deserializeJournalRow,
+  deserializeMemoryRow,
   deserializeMessageRow,
   deserializeMindMapRow,
+  deserializePersonaRow,
   deserializeSoulRow,
   planLocalToCloudMigration,
   sanitizeUserSettingsForCloud,
+  serializeCalendarEventRow,
+  serializeChatBranchRow,
+  serializeChatShortcutRow,
+  serializeDiaryRow,
   serializeGroupMessageRow,
   serializeGroupRow,
+  serializeJournalRow,
+  serializeMemoryRow,
   serializeMessageRow,
   serializeMindMapRow,
+  serializePersonaRow,
   serializeSoulRow,
   type CloudStateSnapshot,
   type CloudUserSettingsPayload,
+  type SupabaseCalendarEventRow,
+  type SupabaseChatBranchRow,
+  type SupabaseChatShortcutRow,
+  type SupabaseCommunitySoulRow,
+  type SupabaseDiaryRow,
   type SupabaseGroupMessageRow,
   type SupabaseGroupRow,
+  type SupabaseJournalRow,
+  type SupabaseMemoryRow,
   type SupabaseMessageRow,
   type SupabaseMindMapRow,
+  type SupabasePersonaRow,
   type SupabaseSoulRow,
   type SupabaseUserSettingsRow,
 } from '../utils/supabaseSyncUtils';
 
-const MIGRATION_FLAG_PREFIX = 'soul_engine_cloud_migrated_v1_';
+const MIGRATION_FLAG_PREFIX = 'soul_engine_cloud_migrated_v2_';
+export const SOUL_ASSETS_BUCKET = 'soul-assets';
 
-export const SUPABASE_SCHEMA_SQL = `-- Run in Supabase SQL Editor to enable Part 3 Cloud Persistence + RLS
+export const SUPABASE_SCHEMA_SQL = `-- Soul Engine Production Supabase Postgres Schema, Triggers, Storage & Row Level Security
+-- Safe & idempotent: can be pasted and re-run cleanly in Supabase SQL Editor without losing data.
+
 create extension if not exists pgcrypto;
 
+-- Shared updated_at trigger function
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+-- 1. Authenticated user profiles (auto-synced from auth.users + client updates)
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text,
@@ -43,25 +87,94 @@ create table if not exists public.profiles (
   avatar_url text,
   updated_at timestamptz not null default now()
 );
-alter table public.profiles enable row level security;
-drop policy if exists "Users can manage own profile" on public.profiles;
-create policy "Users can manage own profile" on public.profiles
-  for all using (auth.uid() = id) with check (auth.uid() = id);
 
+alter table public.profiles enable row level security;
+
+drop policy if exists "Users can manage own profile" on public.profiles;
+create policy "Users can manage own profile"
+  on public.profiles
+  for all
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+drop trigger if exists set_profiles_updated_at on public.profiles;
+create trigger set_profiles_updated_at
+  before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, email, full_name, avatar_url)
+  values (
+    new.id,
+    new.email,
+    coalesce(
+      nullif(new.raw_user_meta_data->>'full_name', ''),
+      nullif(new.raw_user_meta_data->>'name', ''),
+      nullif(new.raw_user_meta_data->>'display_name', ''),
+      split_part(coalesce(new.email, 'user'), '@', 1)
+    ),
+    coalesce(
+      nullif(new.raw_user_meta_data->>'avatar_url', ''),
+      nullif(new.raw_user_meta_data->>'picture', ''),
+      ''
+    )
+  )
+  on conflict (id) do update
+  set email = excluded.email,
+      full_name = coalesce(nullif(excluded.full_name, ''), public.profiles.full_name),
+      avatar_url = coalesce(nullif(excluded.avatar_url, ''), public.profiles.avatar_url),
+      updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 2. Souls (full personality, psychology, cadence, voice, VRM/3D config, proactive rules, permissions)
 create table if not exists public.souls (
   id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
+  category text not null default 'Creative',
   data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (user_id, id)
 );
-alter table public.souls enable row level security;
-drop policy if exists "Users can manage own souls" on public.souls;
-create policy "Users can manage own souls" on public.souls
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+alter table public.souls
+  add column if not exists category text not null default 'Creative';
+
+create index if not exists souls_user_updated_idx
+  on public.souls (user_id, updated_at desc);
+
+create index if not exists souls_user_category_idx
+  on public.souls (user_id, category);
+
+alter table public.souls enable row level security;
+
+drop policy if exists "Users can manage own souls" on public.souls;
+create policy "Users can manage own souls"
+  on public.souls
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_souls_updated_at on public.souls;
+create trigger set_souls_updated_at
+  before update on public.souls
+  for each row execute function public.set_updated_at();
+
+-- 3. 1-on-1 Messages (ordered chronologically per soul_id)
 create table if not exists public.messages (
   id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -71,14 +184,25 @@ create table if not exists public.messages (
   data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   primary key (user_id, id),
-  foreign key (user_id, soul_id) references public.souls(user_id, id) on delete cascade
+  constraint messages_soul_fk
+    foreign key (user_id, soul_id)
+    references public.souls(user_id, id)
+    on delete cascade
 );
-create index if not exists messages_user_soul_created_idx on public.messages (user_id, soul_id, created_at asc);
-alter table public.messages enable row level security;
-drop policy if exists "Users can manage own messages" on public.messages;
-create policy "Users can manage own messages" on public.messages
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+create index if not exists messages_user_soul_created_idx
+  on public.messages (user_id, soul_id, created_at asc);
+
+alter table public.messages enable row level security;
+
+drop policy if exists "Users can manage own messages" on public.messages;
+create policy "Users can manage own messages"
+  on public.messages
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 4. Multi-Soul Group Rooms
 create table if not exists public.groups (
   id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -88,11 +212,25 @@ create table if not exists public.groups (
   updated_at timestamptz not null default now(),
   primary key (user_id, id)
 );
-alter table public.groups enable row level security;
-drop policy if exists "Users can manage own groups" on public.groups;
-create policy "Users can manage own groups" on public.groups
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+create index if not exists groups_user_updated_idx
+  on public.groups (user_id, updated_at desc);
+
+alter table public.groups enable row level security;
+
+drop policy if exists "Users can manage own groups" on public.groups;
+create policy "Users can manage own groups"
+  on public.groups
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_groups_updated_at on public.groups;
+create trigger set_groups_updated_at
+  before update on public.groups
+  for each row execute function public.set_updated_at();
+
+-- 5. Group Chat Messages
 create table if not exists public.group_messages (
   id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -103,36 +241,440 @@ create table if not exists public.group_messages (
   data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   primary key (user_id, id),
-  foreign key (user_id, group_id) references public.groups(user_id, id) on delete cascade
+  constraint group_messages_group_fk
+    foreign key (user_id, group_id)
+    references public.groups(user_id, id)
+    on delete cascade
 );
-create index if not exists group_messages_user_group_created_idx on public.group_messages (user_id, group_id, created_at asc);
-alter table public.group_messages enable row level security;
-drop policy if exists "Users can manage own group messages" on public.group_messages;
-create policy "Users can manage own group messages" on public.group_messages
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+create index if not exists group_messages_user_group_created_idx
+  on public.group_messages (user_id, group_id, created_at asc);
+
+alter table public.group_messages enable row level security;
+
+drop policy if exists "Users can manage own group messages" on public.group_messages;
+create policy "Users can manage own group messages"
+  on public.group_messages
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 6. Cumulative Mind Maps (unique per user_id + soul_id)
 create table if not exists public.mind_maps (
   user_id uuid not null references auth.users(id) on delete cascade,
   soul_id text not null,
   mind_map jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now(),
   primary key (user_id, soul_id),
-  foreign key (user_id, soul_id) references public.souls(user_id, id) on delete cascade
+  constraint mind_maps_soul_fk
+    foreign key (user_id, soul_id)
+    references public.souls(user_id, id)
+    on delete cascade
 );
-alter table public.mind_maps enable row level security;
-drop policy if exists "Users can manage own mind maps" on public.mind_maps;
-create policy "Users can manage own mind maps" on public.mind_maps
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+alter table public.mind_maps enable row level security;
+
+drop policy if exists "Users can manage own mind maps" on public.mind_maps;
+create policy "Users can manage own mind maps"
+  on public.mind_maps
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_mind_maps_updated_at on public.mind_maps;
+create trigger set_mind_maps_updated_at
+  before update on public.mind_maps
+  for each row execute function public.set_updated_at();
+
+-- 7. Per-Soul Extracted & Pinned Memories
+create table if not exists public.memories (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  soul_id text not null,
+  summary text not null default '',
+  category text not null default 'fact' check (category in ('fact', 'episode', 'preference', 'relationship')),
+  tier text not null default 'medium' check (tier in ('medium', 'long', 'cascaded')),
+  importance smallint not null default 2 check (importance between 1 and 3),
+  pinned boolean not null default false,
+  embedding jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id),
+  constraint memories_soul_fk
+    foreign key (user_id, soul_id)
+    references public.souls(user_id, id)
+    on delete cascade
+);
+
+create index if not exists memories_user_soul_created_idx
+  on public.memories (user_id, soul_id, created_at desc);
+
+create index if not exists memories_user_soul_pinned_idx
+  on public.memories (user_id, soul_id, pinned);
+
+alter table public.memories enable row level security;
+
+drop policy if exists "Users can manage own memories" on public.memories;
+create policy "Users can manage own memories"
+  on public.memories
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_memories_updated_at on public.memories;
+create trigger set_memories_updated_at
+  before update on public.memories
+  for each row execute function public.set_updated_at();
+
+-- 8. Lorebook & Journals (supports soul_id = 'global' or specific Soul ID)
+create table if not exists public.journals (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  soul_id text not null default 'global',
+  title text not null,
+  keywords jsonb not null default '[]'::jsonb,
+  content text not null default '',
+  photo_url text,
+  pinned_always boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create index if not exists journals_user_soul_created_idx
+  on public.journals (user_id, soul_id, created_at desc);
+
+alter table public.journals enable row level security;
+
+drop policy if exists "Users can manage own journals" on public.journals;
+create policy "Users can manage own journals"
+  on public.journals
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_journals_updated_at on public.journals;
+create trigger set_journals_updated_at
+  before update on public.journals
+  for each row execute function public.set_updated_at();
+
+-- 9. Soul Auto-Generated Diary Entries
+create table if not exists public.diaries (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  soul_id text not null,
+  date_str text not null,
+  title text not null,
+  entry text not null default '',
+  mood text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id),
+  constraint diaries_soul_fk
+    foreign key (user_id, soul_id)
+    references public.souls(user_id, id)
+    on delete cascade
+);
+
+create index if not exists diaries_user_soul_created_idx
+  on public.diaries (user_id, soul_id, created_at desc);
+
+alter table public.diaries enable row level security;
+
+drop policy if exists "Users can manage own diaries" on public.diaries;
+create policy "Users can manage own diaries"
+  on public.diaries
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_diaries_updated_at on public.diaries;
+create trigger set_diaries_updated_at
+  before update on public.diaries
+  for each row execute function public.set_updated_at();
+
+-- 10. Per-Soul Calendar & Scheduled Check-In Events
+create table if not exists public.calendar_events (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  soul_id text not null,
+  title text not null,
+  date_time_iso text not null,
+  notes text not null default '',
+  source text not null default 'local' check (source in ('local', 'google')),
+  google_event_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id),
+  constraint calendar_events_soul_fk
+    foreign key (user_id, soul_id)
+    references public.souls(user_id, id)
+    on delete cascade
+);
+
+create index if not exists calendar_events_user_soul_time_idx
+  on public.calendar_events (user_id, soul_id, date_time_iso asc);
+
+alter table public.calendar_events enable row level security;
+
+drop policy if exists "Users can manage own calendar events" on public.calendar_events;
+create policy "Users can manage own calendar events"
+  on public.calendar_events
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_calendar_events_updated_at on public.calendar_events;
+create trigger set_calendar_events_updated_at
+  before update on public.calendar_events
+  for each row execute function public.set_updated_at();
+
+-- 11. Saved Conversation Branches & Rewind Snapshots
+create table if not exists public.chat_branches (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  soul_id text not null,
+  title text not null,
+  messages jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id),
+  constraint chat_branches_soul_fk
+    foreign key (user_id, soul_id)
+    references public.souls(user_id, id)
+    on delete cascade
+);
+
+create index if not exists chat_branches_user_soul_created_idx
+  on public.chat_branches (user_id, soul_id, created_at desc);
+
+alter table public.chat_branches enable row level security;
+
+drop policy if exists "Users can manage own chat branches" on public.chat_branches;
+create policy "Users can manage own chat branches"
+  on public.chat_branches
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_chat_branches_updated_at on public.chat_branches;
+create trigger set_chat_branches_updated_at
+  before update on public.chat_branches
+  for each row execute function public.set_updated_at();
+
+-- 12. User Texting Personas
+create table if not exists public.personas (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  pronouns text not null default 'they/them',
+  bio text not null default '',
+  avatar_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.personas enable row level security;
+
+drop policy if exists "Users can manage own personas" on public.personas;
+create policy "Users can manage own personas"
+  on public.personas
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_personas_updated_at on public.personas;
+create trigger set_personas_updated_at
+  before update on public.personas
+  for each row execute function public.set_updated_at();
+
+-- 13. Custom Chat Slash Shortcuts
+create table if not exists public.chat_shortcuts (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  label text not null,
+  command text not null,
+  prompt text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.chat_shortcuts enable row level security;
+
+drop policy if exists "Users can manage own chat shortcuts" on public.chat_shortcuts;
+create policy "Users can manage own chat shortcuts"
+  on public.chat_shortcuts
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_chat_shortcuts_updated_at on public.chat_shortcuts;
+create trigger set_chat_shortcuts_updated_at
+  before update on public.chat_shortcuts
+  for each row execute function public.set_updated_at();
+
+-- 14. Non-secret User Settings & Active Studio Selections
 create table if not exists public.user_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
   settings jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
+
 alter table public.user_settings enable row level security;
+
 drop policy if exists "Users can manage own settings" on public.user_settings;
-create policy "Users can manage own settings" on public.user_settings
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
+create policy "Users can manage own settings"
+  on public.user_settings
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop trigger if exists set_user_settings_updated_at on public.user_settings;
+create trigger set_user_settings_updated_at
+  before update on public.user_settings
+  for each row execute function public.set_updated_at();
+
+-- 15. Public Community Souls Directory
+create table if not exists public.community_souls (
+  id text primary key,
+  author_user_id uuid references auth.users(id) on delete set null,
+  author_handle text not null default '@you',
+  soul_name text not null,
+  category text not null default 'Creative',
+  featured boolean not null default false,
+  likes integer not null default 0,
+  downloads integer not null default 0,
+  soul jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists community_souls_category_created_idx
+  on public.community_souls (category, created_at desc);
+
+create index if not exists community_souls_featured_likes_idx
+  on public.community_souls (featured desc, likes desc);
+
+alter table public.community_souls enable row level security;
+
+drop policy if exists "Community souls are publicly readable" on public.community_souls;
+create policy "Community souls are publicly readable"
+  on public.community_souls
+  for select
+  using (true);
+
+drop policy if exists "Authenticated users can publish community souls" on public.community_souls;
+create policy "Authenticated users can publish community souls"
+  on public.community_souls
+  for insert
+  to authenticated
+  with check (auth.uid() is not null and (author_user_id is null or author_user_id = auth.uid()));
+
+drop policy if exists "Authors can update own community souls" on public.community_souls;
+create policy "Authors can update own community souls"
+  on public.community_souls
+  for update
+  to authenticated
+  using (auth.uid() = author_user_id)
+  with check (auth.uid() = author_user_id);
+
+drop policy if exists "Authors can delete own community souls" on public.community_souls;
+create policy "Authors can delete own community souls"
+  on public.community_souls
+  for delete
+  to authenticated
+  using (auth.uid() = author_user_id);
+
+drop trigger if exists set_community_souls_updated_at on public.community_souls;
+create trigger set_community_souls_updated_at
+  before update on public.community_souls
+  for each row execute function public.set_updated_at();
+
+create or replace function public.increment_community_soul_downloads(target_id text)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_count integer;
+begin
+  update public.community_souls
+  set downloads = downloads + 1
+  where id = target_id
+  returning downloads into next_count;
+  return coalesce(next_count, 0);
+end;
+$$;
+
+create or replace function public.increment_community_soul_likes(target_id text)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_count integer;
+begin
+  update public.community_souls
+  set likes = likes + 1
+  where id = target_id
+  returning likes into next_count;
+  return coalesce(next_count, 0);
+end;
+$$;
+
+grant execute on function public.increment_community_soul_downloads(text) to anon, authenticated;
+grant execute on function public.increment_community_soul_likes(text) to anon, authenticated;
+
+-- 16. Supabase Storage Bucket for Avatars, Journal Photos, Attachments & .vrm 3D Models
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('soul-assets', 'soul-assets', true, 52428800)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit;
+
+drop policy if exists "Public read access for soul assets" on storage.objects;
+create policy "Public read access for soul assets"
+  on storage.objects
+  for select
+  using (bucket_id = 'soul-assets');
+
+drop policy if exists "Authenticated users can upload own soul assets" on storage.objects;
+create policy "Authenticated users can upload own soul assets"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'soul-assets'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Authenticated users can update own soul assets" on storage.objects;
+create policy "Authenticated users can update own soul assets"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'soul-assets'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'soul-assets'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Authenticated users can delete own soul assets" on storage.objects;
+create policy "Authenticated users can delete own soul assets"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'soul-assets'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );`;
 
 async function withSupabaseRetry<T>(operation: () => Promise<T>, maxAttempts = 3): Promise<T> {
   let lastErr: unknown;
@@ -200,44 +742,99 @@ export async function fetchUserCloudState(
   userId: string
 ): Promise<CloudStateSnapshot> {
   return withSupabaseRetry(async () => {
-    const [soulsRes, messagesRes, groupsRes, groupMessagesRes, mindMapsRes, settingsRes] =
-      await Promise.all([
-        client
-          .from('souls')
-          .select('id, user_id, name, data, created_at, updated_at')
-          .eq('user_id', userId)
-          .order('updated_at', { ascending: false }),
-        client
-          .from('messages')
-          .select('id, user_id, soul_id, role, content, data, created_at')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: true }),
-        client
-          .from('groups')
-          .select('id, user_id, title, data, created_at, updated_at')
-          .eq('user_id', userId)
-          .order('updated_at', { ascending: false }),
-        client
-          .from('group_messages')
-          .select('id, user_id, group_id, role, speaker_soul_id, content, data, created_at')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: true }),
-        client
-          .from('mind_maps')
-          .select('user_id, soul_id, mind_map, updated_at')
-          .eq('user_id', userId),
-        client
-          .from('user_settings')
-          .select('user_id, settings, updated_at')
-          .eq('user_id', userId)
-          .maybeSingle(),
-      ]);
+    const [
+      soulsRes,
+      messagesRes,
+      groupsRes,
+      groupMessagesRes,
+      mindMapsRes,
+      memoriesRes,
+      journalsRes,
+      diariesRes,
+      calendarEventsRes,
+      branchesRes,
+      personasRes,
+      shortcutsRes,
+      settingsRes,
+    ] = await Promise.all([
+      client
+        .from('souls')
+        .select('id, user_id, name, category, data, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false }),
+      client
+        .from('messages')
+        .select('id, user_id, soul_id, role, content, data, created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+      client
+        .from('groups')
+        .select('id, user_id, title, data, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false }),
+      client
+        .from('group_messages')
+        .select('id, user_id, group_id, role, speaker_soul_id, content, data, created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+      client
+        .from('mind_maps')
+        .select('user_id, soul_id, mind_map, updated_at')
+        .eq('user_id', userId),
+      client
+        .from('memories')
+        .select('id, user_id, soul_id, summary, category, tier, importance, pinned, embedding, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('journals')
+        .select('id, user_id, soul_id, title, keywords, content, photo_url, pinned_always, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('diaries')
+        .select('id, user_id, soul_id, date_str, title, entry, mood, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('calendar_events')
+        .select('id, user_id, soul_id, title, date_time_iso, notes, source, google_event_id, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('date_time_iso', { ascending: true }),
+      client
+        .from('chat_branches')
+        .select('id, user_id, soul_id, title, messages, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('personas')
+        .select('id, user_id, name, pronouns, bio, avatar_url, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+      client
+        .from('chat_shortcuts')
+        .select('id, user_id, label, command, prompt, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+      client
+        .from('user_settings')
+        .select('user_id, settings, updated_at')
+        .eq('user_id', userId)
+        .maybeSingle(),
+    ]);
 
     assertNoError(soulsRes);
     assertNoError(messagesRes);
     assertNoError(groupsRes);
     assertNoError(groupMessagesRes);
     assertNoError(mindMapsRes);
+    assertNoError(memoriesRes);
+    assertNoError(journalsRes);
+    assertNoError(diariesRes);
+    assertNoError(calendarEventsRes);
+    assertNoError(branchesRes);
+    assertNoError(personasRes);
+    assertNoError(shortcutsRes);
     assertNoError(settingsRes);
 
     const souls: Soul[] = ((soulsRes.data || []) as SupabaseSoulRow[])
@@ -282,6 +879,36 @@ export async function fetchUserCloudState(
       }
     }
 
+    const memories: MemoryItem[] = ((memoriesRes.data || []) as SupabaseMemoryRow[])
+      .map(deserializeMemoryRow)
+      .filter((m): m is MemoryItem => Boolean(m));
+
+    const journals: JournalEntry[] = ((journalsRes.data || []) as SupabaseJournalRow[])
+      .map(deserializeJournalRow)
+      .filter((j): j is JournalEntry => Boolean(j));
+
+    const diaries: DiaryEntry[] = ((diariesRes.data || []) as SupabaseDiaryRow[])
+      .map(deserializeDiaryRow)
+      .filter((d): d is DiaryEntry => Boolean(d));
+
+    const calendarEvents: CalendarEvent[] = (
+      (calendarEventsRes.data || []) as SupabaseCalendarEventRow[]
+    )
+      .map(deserializeCalendarEventRow)
+      .filter((c): c is CalendarEvent => Boolean(c));
+
+    const branches: ChatBranch[] = ((branchesRes.data || []) as SupabaseChatBranchRow[])
+      .map(deserializeChatBranchRow)
+      .filter((b): b is ChatBranch => Boolean(b));
+
+    const personas: UserPersona[] = ((personasRes.data || []) as SupabasePersonaRow[])
+      .map(deserializePersonaRow)
+      .filter((p): p is UserPersona => Boolean(p));
+
+    const shortcuts: ChatShortcut[] = ((shortcutsRes.data || []) as SupabaseChatShortcutRow[])
+      .map(deserializeChatShortcutRow)
+      .filter((s): s is ChatShortcut => Boolean(s));
+
     const settingsRow = settingsRes.data
       ? ((settingsRes.data as SupabaseUserSettingsRow).settings ?? null)
       : null;
@@ -291,6 +918,13 @@ export async function fetchUserCloudState(
       threads,
       groups,
       mindMaps,
+      memories,
+      journals,
+      diaries,
+      calendarEvents,
+      branches,
+      personas,
+      shortcuts,
       settingsRow,
     };
   });
@@ -324,20 +958,43 @@ export async function runFirstTimeLocalMigration(
     return { snapshot: remoteSnapshot, migratedItems: 0 };
   }
 
+  // Upsert parent tables first to satisfy foreign keys
   if (plan.soulsToUpsert.length > 0) {
     await upsertInChunks(client, 'souls', plan.soulsToUpsert, 'user_id,id');
   }
+  if (plan.groupsToUpsert.length > 0) {
+    await upsertInChunks(client, 'groups', plan.groupsToUpsert, 'user_id,id');
+  }
+
   if (plan.mindMapsToUpsert.length > 0) {
     await upsertInChunks(client, 'mind_maps', plan.mindMapsToUpsert, 'user_id,soul_id');
   }
   if (plan.messagesToUpsert.length > 0) {
     await upsertInChunks(client, 'messages', plan.messagesToUpsert, 'user_id,id');
   }
-  if (plan.groupsToUpsert.length > 0) {
-    await upsertInChunks(client, 'groups', plan.groupsToUpsert, 'user_id,id');
-  }
   if (plan.groupMessagesToUpsert.length > 0) {
     await upsertInChunks(client, 'group_messages', plan.groupMessagesToUpsert, 'user_id,id');
+  }
+  if (plan.memoriesToUpsert.length > 0) {
+    await upsertInChunks(client, 'memories', plan.memoriesToUpsert, 'user_id,id');
+  }
+  if (plan.journalsToUpsert.length > 0) {
+    await upsertInChunks(client, 'journals', plan.journalsToUpsert, 'user_id,id');
+  }
+  if (plan.diariesToUpsert.length > 0) {
+    await upsertInChunks(client, 'diaries', plan.diariesToUpsert, 'user_id,id');
+  }
+  if (plan.calendarEventsToUpsert.length > 0) {
+    await upsertInChunks(client, 'calendar_events', plan.calendarEventsToUpsert, 'user_id,id');
+  }
+  if (plan.branchesToUpsert.length > 0) {
+    await upsertInChunks(client, 'chat_branches', plan.branchesToUpsert, 'user_id,id');
+  }
+  if (plan.personasToUpsert.length > 0) {
+    await upsertInChunks(client, 'personas', plan.personasToUpsert, 'user_id,id');
+  }
+  if (plan.shortcutsToUpsert.length > 0) {
+    await upsertInChunks(client, 'chat_shortcuts', plan.shortcutsToUpsert, 'user_id,id');
   }
   if (plan.mergedSettings) {
     await upsertUserSettings(client, userId, plan.mergedSettings);
@@ -366,19 +1023,11 @@ export async function deleteSoulCascade(
   soulId: string
 ): Promise<void> {
   await withSupabaseRetry(async () => {
-    const msgRes = await client
-      .from('messages')
-      .delete()
-      .eq('user_id', userId)
-      .eq('soul_id', soulId);
-    assertNoError(msgRes);
-
-    const mindRes = await client
-      .from('mind_maps')
-      .delete()
-      .eq('user_id', userId)
-      .eq('soul_id', soulId);
-    assertNoError(mindRes);
+    const tables = ['messages', 'mind_maps', 'memories', 'journals', 'diaries', 'calendar_events', 'chat_branches'];
+    for (const tbl of tables) {
+      const res = await client.from(tbl).delete().eq('user_id', userId).eq('soul_id', soulId);
+      assertNoError(res);
+    }
 
     const soulRes = await client
       .from('souls')
@@ -554,6 +1203,234 @@ export async function upsertMindMap(
   });
 }
 
+export async function upsertMemories(
+  client: SupabaseClient,
+  userId: string,
+  items: MemoryItem[]
+): Promise<void> {
+  if (!items.length) return;
+  const rows = items.map((item) => serializeMemoryRow(userId, item));
+  await upsertInChunks(client, 'memories', rows, 'user_id,id');
+}
+
+export async function deleteMemoryRow(
+  client: SupabaseClient,
+  userId: string,
+  memoryId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('memories')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', memoryId);
+    assertNoError(res);
+  });
+}
+
+export async function clearSoulMemoriesRemote(
+  client: SupabaseClient,
+  userId: string,
+  soulId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('memories')
+      .delete()
+      .eq('user_id', userId)
+      .eq('soul_id', soulId);
+    assertNoError(res);
+  });
+}
+
+export async function upsertJournals(
+  client: SupabaseClient,
+  userId: string,
+  entries: JournalEntry[]
+): Promise<void> {
+  if (!entries.length) return;
+  const rows = entries.map((e) => serializeJournalRow(userId, e));
+  await upsertInChunks(client, 'journals', rows, 'user_id,id');
+}
+
+export async function deleteJournalRow(
+  client: SupabaseClient,
+  userId: string,
+  journalId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('journals')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', journalId);
+    assertNoError(res);
+  });
+}
+
+export async function upsertDiaryEntry(
+  client: SupabaseClient,
+  userId: string,
+  entry: DiaryEntry
+): Promise<void> {
+  const row = serializeDiaryRow(userId, entry);
+  await withSupabaseRetry(async () => {
+    const res = await client.from('diaries').upsert(row, { onConflict: 'user_id,id' });
+    assertNoError(res);
+  });
+}
+
+export async function deleteDiaryRow(
+  client: SupabaseClient,
+  userId: string,
+  diaryId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('diaries')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', diaryId);
+    assertNoError(res);
+  });
+}
+
+export async function upsertCalendarEvent(
+  client: SupabaseClient,
+  userId: string,
+  ev: CalendarEvent
+): Promise<void> {
+  const row = serializeCalendarEventRow(userId, ev);
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('calendar_events')
+      .upsert(row, { onConflict: 'user_id,id' });
+    assertNoError(res);
+  });
+}
+
+export async function deleteCalendarEventRow(
+  client: SupabaseClient,
+  userId: string,
+  eventId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('calendar_events')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', eventId);
+    assertNoError(res);
+  });
+}
+
+export async function replaceGoogleCalendarEventsRemote(
+  client: SupabaseClient,
+  userId: string,
+  soulId: string,
+  googleEvents: CalendarEvent[]
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const delRes = await client
+      .from('calendar_events')
+      .delete()
+      .eq('user_id', userId)
+      .eq('soul_id', soulId)
+      .eq('source', 'google');
+    assertNoError(delRes);
+  });
+
+  if (googleEvents.length > 0) {
+    const rows = googleEvents.map((ev) => serializeCalendarEventRow(userId, ev));
+    await upsertInChunks(client, 'calendar_events', rows, 'user_id,id');
+  }
+}
+
+export async function upsertChatBranch(
+  client: SupabaseClient,
+  userId: string,
+  branch: ChatBranch
+): Promise<void> {
+  const row = serializeChatBranchRow(userId, branch);
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('chat_branches')
+      .upsert(row, { onConflict: 'user_id,id' });
+    assertNoError(res);
+  });
+}
+
+export async function deleteChatBranchRow(
+  client: SupabaseClient,
+  userId: string,
+  branchId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('chat_branches')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', branchId);
+    assertNoError(res);
+  });
+}
+
+export async function upsertPersona(
+  client: SupabaseClient,
+  userId: string,
+  persona: UserPersona
+): Promise<void> {
+  const row = serializePersonaRow(userId, persona);
+  await withSupabaseRetry(async () => {
+    const res = await client.from('personas').upsert(row, { onConflict: 'user_id,id' });
+    assertNoError(res);
+  });
+}
+
+export async function deletePersonaRow(
+  client: SupabaseClient,
+  userId: string,
+  personaId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('personas')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', personaId);
+    assertNoError(res);
+  });
+}
+
+export async function upsertChatShortcut(
+  client: SupabaseClient,
+  userId: string,
+  shortcut: ChatShortcut
+): Promise<void> {
+  const row = serializeChatShortcutRow(userId, shortcut);
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('chat_shortcuts')
+      .upsert(row, { onConflict: 'user_id,id' });
+    assertNoError(res);
+  });
+}
+
+export async function deleteChatShortcutRow(
+  client: SupabaseClient,
+  userId: string,
+  shortcutId: string
+): Promise<void> {
+  await withSupabaseRetry(async () => {
+    const res = await client
+      .from('chat_shortcuts')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', shortcutId);
+    assertNoError(res);
+  });
+}
+
 export async function upsertUserSettings(
   client: SupabaseClient,
   userId: string,
@@ -577,6 +1454,8 @@ export async function syncFullBackupSnapshotToCloud(
   userId: string,
   state: SoulEngineState
 ): Promise<void> {
+  const knownSoulIds = new Set(state.souls.map((s) => s.id));
+
   if (state.souls.length > 0) {
     await upsertInChunks(
       client,
@@ -591,8 +1470,10 @@ export async function syncFullBackupSnapshotToCloud(
       'user_id,soul_id'
     );
   }
+
   const msgRows: SupabaseMessageRow[] = [];
   for (const [soulId, msgs] of Object.entries(state.threads)) {
+    if (!knownSoulIds.has(soulId)) continue;
     for (const m of msgs) {
       msgRows.push(serializeMessageRow(userId, soulId, m));
     }
@@ -600,6 +1481,7 @@ export async function syncFullBackupSnapshotToCloud(
   if (msgRows.length > 0) {
     await upsertInChunks(client, 'messages', msgRows, 'user_id,id');
   }
+
   if (state.groups.length > 0) {
     await upsertInChunks(
       client,
@@ -617,5 +1499,205 @@ export async function syncFullBackupSnapshotToCloud(
       await upsertInChunks(client, 'group_messages', gMsgRows, 'user_id,id');
     }
   }
+
+  const memRows = state.memories
+    .filter((m) => knownSoulIds.has(m.soulId))
+    .map((m) => serializeMemoryRow(userId, m));
+  if (memRows.length > 0) {
+    await upsertInChunks(client, 'memories', memRows, 'user_id,id');
+  }
+
+  const jourRows = state.journals
+    .filter((j) => j.soulId === 'global' || knownSoulIds.has(j.soulId))
+    .map((j) => serializeJournalRow(userId, j));
+  if (jourRows.length > 0) {
+    await upsertInChunks(client, 'journals', jourRows, 'user_id,id');
+  }
+
+  const diaryRows = state.diaries
+    .filter((d) => knownSoulIds.has(d.soulId))
+    .map((d) => serializeDiaryRow(userId, d));
+  if (diaryRows.length > 0) {
+    await upsertInChunks(client, 'diaries', diaryRows, 'user_id,id');
+  }
+
+  const calRows = state.calendarEvents
+    .filter((c) => knownSoulIds.has(c.soulId))
+    .map((c) => serializeCalendarEventRow(userId, c));
+  if (calRows.length > 0) {
+    await upsertInChunks(client, 'calendar_events', calRows, 'user_id,id');
+  }
+
+  const branchRows = state.branches
+    .filter((b) => knownSoulIds.has(b.soulId))
+    .map((b) => serializeChatBranchRow(userId, b));
+  if (branchRows.length > 0) {
+    await upsertInChunks(client, 'chat_branches', branchRows, 'user_id,id');
+  }
+
+  if (state.personas.length > 0) {
+    await upsertInChunks(
+      client,
+      'personas',
+      state.personas.map((p) => serializePersonaRow(userId, p)),
+      'user_id,id'
+    );
+  }
+
+  if (state.shortcuts.length > 0) {
+    await upsertInChunks(
+      client,
+      'chat_shortcuts',
+      state.shortcuts.map((s) => serializeChatShortcutRow(userId, s)),
+      'user_id,id'
+    );
+  }
+
   await upsertUserSettings(client, userId, sanitizeUserSettingsForCloud(state));
+}
+
+export async function uploadSoulAsset(
+  client: SupabaseClient,
+  userId: string,
+  folder: 'avatars' | 'vrm' | 'journals' | 'chat',
+  file: File | Blob,
+  fileNameHint?: string
+): Promise<string> {
+  const rawName = fileNameHint || (file instanceof File ? file.name : 'asset');
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'asset';
+  const objectPath = `${userId}/${folder}/${Date.now()}-${safeName}`;
+
+  const uploadRes = await client.storage
+    .from(SOUL_ASSETS_BUCKET)
+    .upload(objectPath, file, {
+      upsert: true,
+      contentType: file.type || undefined,
+    });
+  assertNoError(uploadRes);
+
+  const { data } = client.storage.from(SOUL_ASSETS_BUCKET).getPublicUrl(objectPath);
+  if (!data?.publicUrl) {
+    throw new Error('Could not resolve public asset URL from Supabase Storage.');
+  }
+  return data.publicUrl;
+}
+
+export interface CommunitySoulRecord {
+  id: string;
+  featured: boolean;
+  author: string;
+  likes: number;
+  downloads: number;
+  soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
+}
+
+export async function fetchCommunitySoulsFromSupabase(
+  client: SupabaseClient,
+  q = '',
+  category = 'All'
+): Promise<CommunitySoulRecord[]> {
+  let builder = client
+    .from('community_souls')
+    .select('id, author_user_id, author_handle, soul_name, category, featured, likes, downloads, soul, created_at, updated_at')
+    .order('featured', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(60);
+
+  if (category && category !== 'All') {
+    builder = builder.eq('category', category);
+  }
+
+  const res = await builder;
+  assertNoError(res);
+
+  const query = q.trim().toLowerCase();
+  const rows = (res.data || []) as SupabaseCommunitySoulRow[];
+  return rows
+    .filter((row) => {
+      if (!query) return true;
+      const soulObj = row.soul as { name?: string; tagline?: string; backstory?: string } | undefined;
+      return (
+        (row.soul_name || '').toLowerCase().includes(query) ||
+        (soulObj?.name || '').toLowerCase().includes(query) ||
+        (soulObj?.tagline || '').toLowerCase().includes(query) ||
+        (soulObj?.backstory || '').toLowerCase().includes(query)
+      );
+    })
+    .map((row) => ({
+      id: row.id,
+      featured: Boolean(row.featured),
+      author: row.author_handle || '@you',
+      likes: Number(row.likes || 0),
+      downloads: Number(row.downloads || 0),
+      soul: row.soul,
+    }));
+}
+
+export async function publishCommunitySoulToSupabase(
+  client: SupabaseClient,
+  userId: string,
+  authorHandle: string,
+  soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<CommunitySoulRecord> {
+  const id = `comm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const row: Omit<SupabaseCommunitySoulRow, 'created_at' | 'updated_at'> = {
+    id,
+    author_user_id: userId,
+    author_handle: authorHandle.trim() || '@you',
+    soul_name: soul.name,
+    category: soul.category || 'Creative',
+    featured: false,
+    likes: 1,
+    downloads: 1,
+    soul,
+  };
+
+  const res = await client
+    .from('community_souls')
+    .insert(row)
+    .select('id, author_user_id, author_handle, soul_name, category, featured, likes, downloads, soul, created_at, updated_at')
+    .single();
+  assertNoError(res);
+
+  const inserted = res.data as SupabaseCommunitySoulRow;
+  return {
+    id: inserted.id,
+    featured: Boolean(inserted.featured),
+    author: inserted.author_handle,
+    likes: Number(inserted.likes || 1),
+    downloads: Number(inserted.downloads || 1),
+    soul: inserted.soul,
+  };
+}
+
+export async function trackCommunityDownloadInSupabase(
+  client: SupabaseClient,
+  targetId: string
+): Promise<void> {
+  await client.rpc('increment_community_soul_downloads', { target_id: targetId });
+}
+
+export async function trackCommunityLikeInSupabase(
+  client: SupabaseClient,
+  targetId: string
+): Promise<number> {
+  const res = await client.rpc('increment_community_soul_likes', { target_id: targetId });
+  return typeof res.data === 'number' ? res.data : 0;
+}
+
+export async function tryUploadSoulAsset(
+  folder: 'avatars' | 'vrm' | 'journals' | 'chat',
+  file: File | Blob,
+  fileNameHint?: string
+): Promise<string | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data } = await client.auth.getUser();
+    const uid = data?.user?.id;
+    if (!uid) return null;
+    return await uploadSoulAsset(client, uid, folder, file, fileNameHint);
+  } catch {
+    return null;
+  }
 }

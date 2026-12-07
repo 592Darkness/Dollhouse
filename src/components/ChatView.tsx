@@ -50,6 +50,7 @@ import type {
   Soul,
   UserPersona,
 } from '../types/soul';
+import { tryUploadSoulAsset } from '../services/supabaseStorageService';
 import {
   buildGeminiContents,
   buildSoulSystemInstruction,
@@ -231,6 +232,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }>
   >([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackSeqRef = useRef(0);
+  const spokenAutoReplyKeysRef = useRef<Set<string>>(new Set());
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const activeGroupRef = useRef(activeGroup);
+  activeGroupRef.current = activeGroup;
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -245,6 +252,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (activeSoul) return { type: 'soul', soulId: activeSoul.id } as const;
     return null;
   }, [activeGroup, activeSoul]);
+
+  const activeTargetKeyRef = useRef<string | null>(null);
+  activeTargetKeyRef.current = target
+    ? target.type === 'soul'
+      ? `soul:${target.soulId}`
+      : `group:${target.groupId}`
+    : null;
 
   const soulsById = useMemo(() => {
     const map: Record<string, Soul> = {};
@@ -292,6 +306,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     abortRef.current?.abort();
     pendingTurnQueueRef.current = [];
+    playbackSeqRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setPlayingMsgId(null);
+    setLoadingTtsId(null);
     setQueuedCount(0);
     setRetryStatus(null);
     setErrorMsg(null);
@@ -301,6 +322,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setMenuOpen(false);
     setAttachOpen(false);
   }, [activeSoul?.id, activeGroup?.id]);
+
+  useEffect(() => {
+    return () => {
+      playbackSeqRef.current += 1;
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -466,6 +497,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   ): Promise<ChatMessage | null> => {
     if (!target) return null;
+    const requestTargetKey =
+      target.type === 'soul' ? `soul:${target.soulId}` : `group:${target.groupId}`;
     setErrorMsg(null);
     isProcessingRef.current = true;
     setIsStreaming(true);
@@ -582,6 +615,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       });
 
       if (options?.regenerateMessageId) {
+        const existingMsg = latestMessagesRef.current.find(
+          (m) => m.id === options.regenerateMessageId
+        );
+        const nextVariantIndex = existingMsg ? existingMsg.variants.length : 0;
         onUpdateMessage(target, options.regenerateMessageId, (msg) => ({
           ...msg,
           variants: [...msg.variants, cleanReply],
@@ -589,6 +626,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
           sources: sources.length > 0 ? sources : msg.sources,
           ...(proposals.length > 0 ? { actionProposals: proposals } : {}),
         }));
+        if (!activeGroup && !signal.aborted) {
+          maybeAutoSpeakActiveReply(
+            {
+              id: options.regenerateMessageId,
+              role: 'soul',
+              speakerSoulId: speaker.id,
+              variants: [...(existingMsg?.variants || []), cleanReply],
+              activeVariantIndex: nextVariantIndex,
+              createdAt: existingMsg?.createdAt || Date.now(),
+            },
+            speaker,
+            requestTargetKey
+          );
+        }
         return null;
       }
 
@@ -603,6 +654,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ...(proposals.length > 0 ? { actionProposals: proposals } : {}),
       };
       onAppendMessage(target, replyMsg);
+
+      if (!activeGroup && !signal.aborted) {
+        maybeAutoSpeakActiveReply(replyMsg, speaker, requestTargetKey);
+      }
 
       if (
         !activeGroup &&
@@ -1105,17 +1160,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
-  const handleSpeak = async (msg: ChatMessage) => {
-    if (!fallbackSoul) return;
-    if (playingMsgId === msg.id) {
-      audioRef.current?.pause();
-      setPlayingMsgId(null);
-      return;
+  const playReplyVoice = async (
+    msg: ChatMessage,
+    speakerOverride?: Soul | null,
+    options?: { silent?: boolean }
+  ) => {
+    const speaker =
+      speakerOverride || (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
+    if (!speaker) return;
+
+    const text = getActiveMessageText(msg).trim();
+    if (!text) return;
+
+    const seq = ++playbackSeqRef.current;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
     }
-    const speaker = (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
-    const text = getActiveMessageText(msg);
+
     setLoadingTtsId(msg.id);
-    setErrorMsg(null);
+    if (!options?.silent) {
+      setErrorMsg(null);
+    }
 
     try {
       const dataUrl =
@@ -1127,19 +1193,83 @@ export const ChatView: React.FC<ChatViewProps> = ({
           emotive: Boolean(speaker.clonedVoiceProfile),
           clonedVoiceProfile: speaker.clonedVoiceProfile,
         }));
-      if (audioRef.current) audioRef.current.pause();
+
+      if (playbackSeqRef.current !== seq) return;
+      if (options?.silent && (!settingsRef.current.autoSpeak || activeGroupRef.current)) {
+        return;
+      }
+
       const audio = new Audio(dataUrl);
       audioRef.current = audio;
       setPlayingMsgId(msg.id);
-      audio.onended = () => setPlayingMsgId(null);
-      audio.onerror = () => setPlayingMsgId(null);
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setPlayingMsgId(null);
+        }
+      };
+      audio.onerror = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setPlayingMsgId(null);
+        }
+      };
       await audio.play();
     } catch (err) {
-      setErrorMsg((err as Error).message);
-      setPlayingMsgId(null);
+      if (playbackSeqRef.current === seq) {
+        if (audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current = null;
+        }
+        setPlayingMsgId(null);
+        if (!options?.silent) {
+          setErrorMsg((err as Error).message || 'Could not play voice reply.');
+        }
+      }
     } finally {
+      if (playbackSeqRef.current === seq) {
+        setLoadingTtsId((curr) => (curr === msg.id ? null : curr));
+      }
+    }
+  };
+
+  const maybeAutoSpeakActiveReply = (
+    msg: ChatMessage,
+    speaker: Soul,
+    expectedTargetKey: string
+  ) => {
+    if (!settingsRef.current.autoSpeak || activeGroupRef.current) return;
+    if (activeTargetKeyRef.current !== expectedTargetKey) return;
+    const dedupeKey = `${msg.id}:${msg.activeVariantIndex}`;
+    if (spokenAutoReplyKeysRef.current.has(dedupeKey)) return;
+    spokenAutoReplyKeysRef.current.add(dedupeKey);
+    void playReplyVoice(msg, speaker, { silent: true });
+  };
+
+  const handleToggleAutoSpeak = () => {
+    const next = !settings.autoSpeak;
+    if (!next) {
+      playbackSeqRef.current += 1;
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      setPlayingMsgId(null);
       setLoadingTtsId(null);
     }
+    onUpdateSettings({ autoSpeak: next });
+  };
+
+  const handleSpeak = async (msg: ChatMessage) => {
+    if (!fallbackSoul) return;
+    if (playingMsgId === msg.id) {
+      playbackSeqRef.current += 1;
+      audioRef.current?.pause();
+      audioRef.current = null;
+      setPlayingMsgId(null);
+      return;
+    }
+    await playReplyVoice(msg, undefined, { silent: false });
   };
 
   const toggleVoiceRecording = async () => {
@@ -1191,20 +1321,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handlePhotoAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    const isCouple = coupleCapturePending;
+    if (!isCouple) {
+      void tryUploadSoulAsset('chat', file, file.name).then((remoteUrl) => {
+        if (remoteUrl) {
+          setPendingImageUrl(remoteUrl);
+          setAttachOpen(false);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setPendingImageUrl(reader.result);
+            setAttachOpen(false);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        if (coupleCapturePending) {
-          setCoupleCapturePending(false);
-          void handleSelfieAction('couple', undefined, reader.result);
-        } else {
-          setPendingImageUrl(reader.result);
-          setAttachOpen(false);
-        }
+        setCoupleCapturePending(false);
+        void handleSelfieAction('couple', undefined, reader.result);
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const cycleDisplayPreset = () => {
@@ -1421,6 +1565,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           {!activeGroup && activeSoul && (
             <>
+              <button
+                type="button"
+                onClick={handleToggleAutoSpeak}
+                aria-pressed={settings.autoSpeak}
+                aria-label={
+                  settings.autoSpeak ? 'Disable auto-read replies' : 'Enable auto-read replies'
+                }
+                title={
+                  settings.autoSpeak
+                    ? 'Auto-read replies: On (tap to mute)'
+                    : 'Auto-read replies: Off (tap to auto-read)'
+                }
+                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
+                  settings.autoSpeak
+                    ? 'border-[#D94A56]/50 bg-[#D94A56]/12 text-[#D94A56]'
+                    : 'border-transparent text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                {settings.autoSpeak ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => onOpenCall(false)}

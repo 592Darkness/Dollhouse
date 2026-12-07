@@ -333,6 +333,7 @@ export interface AppSettings {
   displayPreset: DisplayPreset;
   webSearchEnabled: boolean;
   notificationsEnabled: boolean;
+  autoSpeak: boolean;
   theme: 'dark' | 'light';
 }
 

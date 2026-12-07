@@ -21,6 +21,7 @@ import {
   Sun,
   Trash2,
   User,
+  Volume2,
   Zap,
 } from 'lucide-react';
 import type {
@@ -339,47 +340,76 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
             <button
               type="button"
               onClick={onOpenConnectedAccounts}
-              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between"
+              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
                   <Link2 className="w-4 h-4" />
                 </div>
-                <div>
-                  <div className="font-semibold text-xs text-[#1A1715] dark:text-[#F2F2F5]">
-                    Connected Accounts &amp; Context
+                <div className="min-w-0">
+                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                    Connected Accounts
                   </div>
-                  <div className="text-[10px] text-[#6B635B] dark:text-[#9898A6]">
-                    Google Workspace &amp; External slots
+                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                    Google &amp; External slots
                   </div>
                 </div>
               </div>
-              <Zap className="w-3.5 h-3.5 text-[#D94A56]" />
+              <Zap className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={() => setConfigModalOpen(true)}
-              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between"
+              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center shrink-0">
                   <Key className="w-4 h-4" />
                 </div>
-                <div>
-                  <div className="font-semibold text-xs text-[#1A1715] dark:text-[#F2F2F5]">
-                    API &amp; OAuth Configuration
+                <div className="min-w-0">
+                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                    API &amp; OAuth Keys
                   </div>
-                  <div className="text-[10px] text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
                     {isConfigured ? 'Keys Configured' : 'Configure Credentials'}
                   </div>
                 </div>
               </div>
-              <Key className="w-3.5 h-3.5 text-[#9898A6]" />
+              <Key className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopySchemaSql}
+              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center shrink-0">
+                  {copiedSchema ? (
+                    <Check className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                    {copiedSchema ? 'Schema SQL Copied' : 'Copy Schema SQL'}
+                  </div>
+                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                    Tables, RLS &amp; Storage
+                  </div>
+                </div>
+              </div>
+              {copiedSchema ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
+              )}
             </button>
           </div>
         </section>
@@ -710,37 +740,55 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E6E1DA] dark:border-[#272730]">
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.webSearchEnabled}
-                onChange={(e) => onUpdateSettings({ webSearchEnabled: e.target.checked })}
-                className="accent-[#D94A56]"
-              />
-              <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
-              Live Google Search & URL Reading
-            </label>
+          <div className="space-y-3 pt-2 border-t border-[#E6E1DA] dark:border-[#272730]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.autoSpeak}
+                  onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
+                  className="accent-[#D94A56] h-4 w-4"
+                />
+                <Volume2 className="w-3.5 h-3.5 text-[#D94A56]" />
+                <span>Auto-read active Soul replies aloud</span>
+              </label>
+              <span className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                Uses each Soul&apos;s configured voice
+              </span>
+            </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-              }
-              className="min-h-[40px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
-            >
-              {settings.theme === 'dark' ? (
-                <>
-                  <Sun className="w-4 h-4" />
-                  Switch to Light
-                </>
-              ) : (
-                <>
-                  <Moon className="w-4 h-4" />
-                  Switch to Dark
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.webSearchEnabled}
+                  onChange={(e) => onUpdateSettings({ webSearchEnabled: e.target.checked })}
+                  className="accent-[#D94A56] h-4 w-4"
+                />
+                <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
+                Live Google Search & URL Reading
+              </label>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+                }
+                className="min-h-[40px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
+              >
+                {settings.theme === 'dark' ? (
+                  <>
+                    <Sun className="w-4 h-4" />
+                    Switch to Light
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4" />
+                    Switch to Dark
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </section>
       </div>

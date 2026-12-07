@@ -299,7 +299,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#09090B]">
+    <div className="flex-1 flex flex-col min-h-0 bg-[#09090B] font-sans">
       {/* Header */}
       <div className="px-4 sm:px-6 py-3 border-b border-[#27272F] bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -323,7 +323,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 body="Tap descriptors that fit the vibe, layer custom nuances below any prompt, or randomize remaining prompts in a category. Every selection auto-saves locally."
               />
             </div>
-            <p className="text-[11px] text-[#71717A] font-mono tabular-nums truncate">
+            <p className="text-[11px] text-[#71717A] font-mono-tabular truncate">
               {progress.answeredCount}/{progress.totalQuestions} answered ·{' '}
               {progress.categoriesWithAnswers}/8 categories active
               {lastSavedAt > 0 ? ' · Auto-saved' : ''}
@@ -413,11 +413,11 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  <span className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#71717A]">
                     Category 0{cat.number}
                   </span>
                   <span
-                    className={`font-mono text-[11px] tabular-nums ${
+                    className={`font-mono-tabular text-[11px] ${
                       allDone
                         ? 'text-emerald-400'
                         : answered > 0
@@ -457,7 +457,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
           <div className="max-w-3xl flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1.5 min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs tabular-nums text-[#D94A56]">
+                <span className="font-mono-tabular text-xs text-[#D94A56]">
                   0{activeCategory.number} / 08
                 </span>
                 <h3 className="font-display text-xl font-semibold text-white">
@@ -508,7 +508,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-[11px] tabular-nums text-[#D94A56]">
+                        <span className="font-mono-tabular text-[11px] text-[#D94A56]">
                           Q{activeCategory.number}.{q.number}
                         </span>
                         <label
@@ -580,7 +580,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                       type="text"
                       value={customNote}
                       onChange={(e) => handleCustomNoteChange(q.id, e.target.value)}
-                      placeholder={`Add custom detail… (${q.placeholder})`}
+                      placeholder={`Add custom detail... (${q.placeholder})`}
                       aria-label={`${q.title} custom detail`}
                       className="w-full min-h-[38px] rounded-xl border border-[#27272F] bg-[#09090B] px-3 py-2 pr-8 text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
                     />

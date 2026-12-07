@@ -24,21 +24,37 @@ import {
 import { getSupabaseClient, type UserProfileData } from '../services/supabaseClient';
 import {
   clearGroupMessagesRemote,
+  clearSoulMemoriesRemote,
   clearSoulMessages,
+  deleteCalendarEventRow,
+  deleteChatBranchRow,
+  deleteChatShortcutRow,
+  deleteDiaryRow,
   deleteGroupCascade,
   deleteGroupMessageRow,
+  deleteJournalRow,
+  deleteMemoryRow,
   deleteMessageRow,
+  deletePersonaRow,
   deleteSoulCascade,
   fetchUserCloudState,
   hasCompletedCloudMigration,
   insertGroupMessage,
   insertMessage,
+  replaceGoogleCalendarEventsRemote,
   runFirstTimeLocalMigration,
   syncFullBackupSnapshotToCloud,
+  upsertCalendarEvent,
+  upsertChatBranch,
+  upsertChatShortcut,
+  upsertDiaryEntry,
   upsertGroup,
   upsertGroupMessage,
+  upsertJournals,
+  upsertMemories,
   upsertMessage,
   upsertMindMap,
+  upsertPersona,
   upsertSoul,
   upsertUserProfile,
   upsertUserSettings,
@@ -585,7 +601,7 @@ export function useSoulEngineStore(
       createdAt: Date.now(),
     };
     const truncated = list.slice(0, idx + 1);
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       branches: [snapshot, ...prev.branches],
       threads: {
@@ -594,10 +610,10 @@ export function useSoulEngineStore(
       },
     }));
 
-    enqueueCloudWrite((client, uidValue) =>
-      clearSoulMessages(client, uidValue, soulId, truncated)
-    );
-    scheduleSettingsSync(next);
+    enqueueCloudWrite(async (client, uidValue) => {
+      await clearSoulMessages(client, uidValue, soulId, truncated);
+      await upsertChatBranch(client, uidValue, snapshot);
+    });
     return snapshot.id;
   };
 
@@ -612,7 +628,7 @@ export function useSoulEngineStore(
       messages: currentList,
       createdAt: Date.now(),
     };
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       activeSoulId: branch.soulId,
       activeGroupId: null,
@@ -623,18 +639,19 @@ export function useSoulEngineStore(
       branches: [swapBranch, ...prev.branches.filter((b) => b.id !== branchId)],
     }));
 
-    enqueueCloudWrite((client, uidValue) =>
-      clearSoulMessages(client, uidValue, branch.soulId, branch.messages)
-    );
-    scheduleSettingsSync(next);
+    enqueueCloudWrite(async (client, uidValue) => {
+      await clearSoulMessages(client, uidValue, branch.soulId, branch.messages);
+      await upsertChatBranch(client, uidValue, swapBranch);
+      await deleteChatBranchRow(client, uidValue, branchId);
+    });
   };
 
   const deleteBranch = (branchId: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       branches: prev.branches.filter((b) => b.id !== branchId),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => deleteChatBranchRow(client, uidValue, branchId));
   };
 
   const rewindToMessage = (
@@ -715,14 +732,16 @@ export function useSoulEngineStore(
   const addMemories = (items: Array<Omit<MemoryItem, 'id' | 'createdAt'>>) => {
     if (!items.length) return;
     const now = Date.now();
-    const next = commitState((prev) => ({
-      ...prev,
-      memories: [
-        ...items.map((item) => ({ ...item, id: uid('mem'), createdAt: now })),
-        ...prev.memories,
-      ],
+    const created: MemoryItem[] = items.map((item) => ({
+      ...item,
+      id: uid('mem'),
+      createdAt: now,
     }));
-    scheduleSettingsSync(next);
+    commitState((prev) => ({
+      ...prev,
+      memories: [...created, ...prev.memories],
+    }));
+    enqueueCloudWrite((client, uidValue) => upsertMemories(client, uidValue, created));
   };
 
   const toggleMemoryPin = (memoryId: string) => {
@@ -732,23 +751,26 @@ export function useSoulEngineStore(
         m.id === memoryId ? { ...m, pinned: !m.pinned } : m
       ),
     }));
-    scheduleSettingsSync(next);
+    const updated = next.memories.find((m) => m.id === memoryId);
+    if (updated) {
+      enqueueCloudWrite((client, uidValue) => upsertMemories(client, uidValue, [updated]));
+    }
   };
 
   const deleteMemory = (memoryId: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.id !== memoryId),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => deleteMemoryRow(client, uidValue, memoryId));
   };
 
   const clearSoulMemories = (soulId: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.soulId !== soulId),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => clearSoulMemoriesRemote(client, uidValue, soulId));
   };
 
   const updateMindMap = (soulId: string, patch: MindMapPatch) => {
@@ -800,27 +822,29 @@ export function useSoulEngineStore(
   };
 
   const addDiaryEntry = (entry: Omit<DiaryEntry, 'id' | 'createdAt'>) => {
-    const next = commitState((prev) => ({
+    const created: DiaryEntry = { ...entry, id: uid('diary'), createdAt: Date.now() };
+    commitState((prev) => ({
       ...prev,
-      diaries: [{ ...entry, id: uid('diary'), createdAt: Date.now() }, ...prev.diaries],
+      diaries: [created, ...prev.diaries],
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => upsertDiaryEntry(client, uidValue, created));
   };
 
   const deleteDiaryEntry = (id: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       diaries: prev.diaries.filter((d) => d.id !== id),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => deleteDiaryRow(client, uidValue, id));
   };
 
   const addJournal = (entry: Omit<JournalEntry, 'id' | 'createdAt'>) => {
-    const next = commitState((prev) => ({
+    const created: JournalEntry = { ...entry, id: uid('jour'), createdAt: Date.now() };
+    commitState((prev) => ({
       ...prev,
-      journals: [{ ...entry, id: uid('jour'), createdAt: Date.now() }, ...prev.journals],
+      journals: [created, ...prev.journals],
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => upsertJournals(client, uidValue, [created]));
   };
 
   const toggleJournalPinned = (journalId: string) => {
@@ -830,35 +854,39 @@ export function useSoulEngineStore(
         j.id === journalId ? { ...j, pinnedAlways: !j.pinnedAlways } : j
       ),
     }));
-    scheduleSettingsSync(next);
+    const updated = next.journals.find((j) => j.id === journalId);
+    if (updated) {
+      enqueueCloudWrite((client, uidValue) => upsertJournals(client, uidValue, [updated]));
+    }
   };
 
   const deleteJournal = (journalId: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       journals: prev.journals.filter((j) => j.id !== journalId),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => deleteJournalRow(client, uidValue, journalId));
   };
 
   const addCalendarEvent = (ev: Omit<CalendarEvent, 'id'>) => {
-    const next = commitState((prev) => ({
+    const created: CalendarEvent = { ...ev, id: uid('cal') };
+    commitState((prev) => ({
       ...prev,
-      calendarEvents: [{ ...ev, id: uid('cal') }, ...prev.calendarEvents],
+      calendarEvents: [created, ...prev.calendarEvents],
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => upsertCalendarEvent(client, uidValue, created));
   };
 
   const deleteCalendarEvent = (id: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       calendarEvents: prev.calendarEvents.filter((c) => c.id !== id),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => deleteCalendarEventRow(client, uidValue, id));
   };
 
   const upsertGoogleCalendarEvents = (soulId: string, googleEvents: CalendarEvent[]) => {
-    const next = commitState((prev) => {
+    commitState((prev) => {
       const preserved = prev.calendarEvents.filter(
         (ev) => !(ev.soulId === soulId && ev.source === 'google')
       );
@@ -867,7 +895,9 @@ export function useSoulEngineStore(
         calendarEvents: [...googleEvents, ...preserved],
       };
     });
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) =>
+      replaceGoogleCalendarEventsRemote(client, uidValue, soulId, googleEvents)
+    );
   };
 
   const replaceEntireState = (nextState: unknown) => {
@@ -929,24 +959,31 @@ export function useSoulEngineStore(
       personas: [...prev.personas, created],
       activePersonaId: created.id,
     }));
+    enqueueCloudWrite((client, uidValue) => upsertPersona(client, uidValue, created));
     scheduleSettingsSync(next);
     return created;
   };
 
   const updatePersona = (patch: Partial<UserPersona>, id?: string) => {
+    let targetId = '';
     const next = commitState((prev) => {
-      const targetId = id || prev.activePersonaId;
+      targetId = id || prev.activePersonaId;
       return {
         ...prev,
         personas: prev.personas.map((p) => (p.id === targetId ? { ...p, ...patch } : p)),
       };
     });
-    scheduleSettingsSync(next);
+    const updated = next.personas.find((p) => p.id === targetId);
+    if (updated) {
+      enqueueCloudWrite((client, uidValue) => upsertPersona(client, uidValue, updated));
+    }
   };
 
   const deletePersona = (id: string) => {
+    let deleted = false;
     const next = commitState((prev) => {
       if (prev.personas.length <= 1) return prev;
+      deleted = true;
       const remaining = prev.personas.filter((p) => p.id !== id);
       return {
         ...prev,
@@ -954,23 +991,27 @@ export function useSoulEngineStore(
         activePersonaId: prev.activePersonaId === id ? remaining[0].id : prev.activePersonaId,
       };
     });
-    scheduleSettingsSync(next);
+    if (deleted) {
+      enqueueCloudWrite((client, uidValue) => deletePersonaRow(client, uidValue, id));
+      scheduleSettingsSync(next);
+    }
   };
 
   const addShortcut = (s: Omit<ChatShortcut, 'id'>) => {
-    const next = commitState((prev) => ({
+    const created: ChatShortcut = { ...s, id: uid('sc') };
+    commitState((prev) => ({
       ...prev,
-      shortcuts: [...prev.shortcuts, { ...s, id: uid('sc') }],
+      shortcuts: [...prev.shortcuts, created],
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => upsertChatShortcut(client, uidValue, created));
   };
 
   const deleteShortcut = (id: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       shortcuts: prev.shortcuts.filter((s) => s.id !== id),
     }));
-    scheduleSettingsSync(next);
+    enqueueCloudWrite((client, uidValue) => deleteChatShortcutRow(client, uidValue, id));
   };
 
   const updateSettings = (patch: Partial<AppSettings>) => {
@@ -1071,28 +1112,35 @@ export function useSoulEngineStore(
   }) => {
     const created = saveSoul(payload.soul);
     const now = Date.now();
-    const next = commitState((prev) => ({
-      ...prev,
-      journals: [
-        ...(payload.journals || []).map((j) => ({
-          ...j,
-          id: uid('jour'),
-          soulId: created.id,
-          createdAt: now,
-        })),
-        ...prev.journals,
-      ],
-      memories: [
-        ...(payload.memories || []).map((m) => ({
-          ...m,
-          id: uid('mem'),
-          soulId: created.id,
-          createdAt: now,
-        })),
-        ...prev.memories,
-      ],
+    const createdJournals: JournalEntry[] = (payload.journals || []).map((j) => ({
+      ...j,
+      id: uid('jour'),
+      soulId: created.id,
+      createdAt: now,
     }));
-    scheduleSettingsSync(next);
+    const createdMemories: MemoryItem[] = (payload.memories || []).map((m) => ({
+      ...m,
+      id: uid('mem'),
+      soulId: created.id,
+      createdAt: now,
+    }));
+
+    commitState((prev) => ({
+      ...prev,
+      journals: [...createdJournals, ...prev.journals],
+      memories: [...createdMemories, ...prev.memories],
+    }));
+
+    if (createdJournals.length > 0 || createdMemories.length > 0) {
+      enqueueCloudWrite(async (client, uidValue) => {
+        if (createdJournals.length > 0) {
+          await upsertJournals(client, uidValue, createdJournals);
+        }
+        if (createdMemories.length > 0) {
+          await upsertMemories(client, uidValue, createdMemories);
+        }
+      });
+    }
     return created;
   };
 

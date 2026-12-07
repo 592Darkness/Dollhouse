@@ -17,6 +17,13 @@ import {
   parseRetryAfterMs,
   withAutoRetry,
 } from '../utils/retryEngine';
+import { getSupabaseClient } from './supabaseClient';
+import {
+  fetchCommunitySoulsFromSupabase,
+  publishCommunitySoulToSupabase,
+  trackCommunityDownloadInSupabase,
+  trackCommunityLikeInSupabase,
+} from './supabaseStorageService';
 
 export interface GroundingSource {
   title: string;
@@ -596,6 +603,14 @@ export interface CommunityFeedItem {
 }
 
 export async function fetchCommunitySouls(q = '', category = 'All'): Promise<CommunityFeedItem[]> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      return await fetchCommunitySoulsFromSupabase(supabase, q, category);
+    } catch {
+      // Fall back cleanly if table hasn't been created yet or offline
+    }
+  }
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (category && category !== 'All') params.set('category', category);
@@ -608,6 +623,20 @@ export async function publishSoulToCommunity(
   author: string,
   soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>
 ): Promise<CommunityFeedItem> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (userData?.user?.id) {
+        return await publishCommunitySoulToSupabase(supabase, userData.user.id, author, soul);
+      }
+    } catch (err) {
+      const msg = (err as Error)?.message || '';
+      if (!/does not exist|42P01|schema cache/i.test(msg)) {
+        throw err;
+      }
+    }
+  }
   const res = await fetch('/api/community/souls', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -616,6 +645,26 @@ export async function publishSoulToCommunity(
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to publish Soul.');
   return data.item;
+}
+
+export async function trackCommunityDownload(id: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  try {
+    await trackCommunityDownloadInSupabase(supabase, id);
+  } catch {
+    // ignore non-critical counter errors
+  }
+}
+
+export async function likeCommunitySoul(id: string): Promise<number | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  try {
+    return await trackCommunityLikeInSupabase(supabase, id);
+  } catch {
+    return null;
+  }
 }
 
 export async function createInviteRoom(

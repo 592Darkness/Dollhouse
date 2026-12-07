@@ -13,6 +13,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -34,6 +35,7 @@ import {
   requestBrowserNotificationPermission,
 } from '../utils/notifications';
 import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
+import { tryUploadSoulAsset } from '../services/supabaseStorageService';
 import { HelpTip } from './HelpTip';
 import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from './ThreeAvatarScene';
 
@@ -61,9 +63,10 @@ export const AvatarStudioModal: React.FC<{
     });
   };
 
-  const handleVrmUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVrmUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     if (prevBlobRef.current && prevBlobRef.current !== soul.avatarConfig.vrmUrl) {
       URL.revokeObjectURL(prevBlobRef.current);
     }
@@ -71,7 +74,14 @@ export const AvatarStudioModal: React.FC<{
     prevBlobRef.current = blobUrl;
     setVrmInput(blobUrl);
     updateCfg({ vrmUrl: blobUrl });
-    e.target.value = '';
+
+    const remoteUrl = await tryUploadSoulAsset('vrm', file, file.name);
+    if (remoteUrl) {
+      URL.revokeObjectURL(blobUrl);
+      if (prevBlobRef.current === blobUrl) prevBlobRef.current = null;
+      setVrmInput(remoteUrl);
+      updateCfg({ vrmUrl: remoteUrl });
+    }
   };
 
   return (
@@ -762,37 +772,50 @@ export const SystemSettingsModal: React.FC<{
             />
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-[#272730]">
+          <div className="space-y-2.5 pt-2 border-t border-[#272730]">
             <label className="flex items-center gap-2 font-medium cursor-pointer">
               <input
                 type="checkbox"
-                checked={settings.webSearchEnabled}
-                onChange={(e) => onUpdateSettings({ webSearchEnabled: e.target.checked })}
+                checked={settings.autoSpeak}
+                onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
                 className="accent-[#D94A56]"
               />
-              <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
-              Live Web Grounding & URL Reader
+              <Volume2 className="w-3.5 h-3.5 text-[#D94A56]" />
+              <span>Auto-read active Soul replies aloud</span>
             </label>
 
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-              }
-              className="px-3 py-1.5 rounded-xl border border-[#272730] bg-[#0E0E11] flex items-center gap-1.5"
-            >
-              {settings.theme === 'dark' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5" />
-                  Light Mode
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5" />
-                  Obsidian Mode
-                </>
-              )}
-            </button>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.webSearchEnabled}
+                  onChange={(e) => onUpdateSettings({ webSearchEnabled: e.target.checked })}
+                  className="accent-[#D94A56]"
+                />
+                <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
+                Live Web Grounding & URL Reader
+              </label>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+                }
+                className="px-3 py-1.5 rounded-xl border border-[#272730] bg-[#0E0E11] flex items-center gap-1.5"
+              >
+                {settings.theme === 'dark' ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5" />
+                    Light Mode
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5" />
+                    Obsidian Mode
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3.5 space-y-2.5">

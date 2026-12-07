@@ -36,6 +36,7 @@ import {
   type TextSlangLevel,
   type VoiceName,
 } from '../../types/soul';
+import { tryUploadSoulAsset } from '../../services/supabaseStorageService';
 import {
   analyzeVoiceCloneSample,
   synthesizeSoulVoice,
@@ -230,9 +231,15 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
     }));
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    const remoteUrl = await tryUploadSoulAsset('avatars', file, file.name);
+    if (remoteUrl) {
+      setForm((prev) => ({ ...prev, avatarUrl: remoteUrl }));
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -240,12 +247,12 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
-  const handleVrmFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVrmFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     if (uploadedBlobRef.current && uploadedBlobRef.current !== existingSoul?.avatarConfig.vrmUrl) {
       URL.revokeObjectURL(uploadedBlobRef.current);
     }
@@ -256,7 +263,17 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       ...p,
       avatarConfig: { ...p.avatarConfig, vrmUrl: blobUrl },
     }));
-    e.target.value = '';
+
+    const remoteUrl = await tryUploadSoulAsset('vrm', file, file.name);
+    if (remoteUrl) {
+      URL.revokeObjectURL(blobUrl);
+      if (uploadedBlobRef.current === blobUrl) uploadedBlobRef.current = null;
+      setVrmUrlInput(remoteUrl);
+      setForm((p) => ({
+        ...p,
+        avatarConfig: { ...p.avatarConfig, vrmUrl: remoteUrl },
+      }));
+    }
   };
 
   const handleVoiceSampleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

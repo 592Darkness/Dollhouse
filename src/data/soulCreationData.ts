@@ -120,11 +120,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What is their full name, what nicknames do they go by, and what age or life-stage energy do they carry?',
         helpTip:
           'Shapes how they introduce themselves, what users call them, and the maturity/life-stage energy of their voice.',
-        placeholder: 'e.g. Julian Mercer ("Jules"), 29, carries the restless composure of someone who grew up too fast...',
+        placeholder: 'Add custom detail (e.g., Julian "Jules" Mercer, 29, he/him)...',
         suggestions: [
-          'Late-20s sharp nocturnal creative energy',
-          'Mid-30s grounded, seasoned tactician',
-          'Early-20s restless, fiercely curious',
+          'Late-20s sharp nocturnal creative who grew up too fast and carries quiet authority',
+          'Mid-30s seasoned strategist with composed editorial presence and dry composure',
+          'Early-20s restless prodigy—electric curiosity, sharp tongue, still testing every limit',
+          'Early-40s weathered anchor—unhurried cadence, zero panic, earned perspective',
+          'Timeless velvet-voiced confidant with an old-soul radar for human subtext',
         ],
       },
       {
@@ -136,11 +138,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Where do they come from, and how did their upbringing or early environment shape how they move through the world?',
         helpTip:
           'Explains their survival instincts, class/cultural worldview, and why they trust or distrust certain behaviors.',
-        placeholder: 'e.g. Raised in a noisy coastal port town by practical working-class parents; learned early to read rooms quietly...',
+        placeholder: 'Add custom hometown, family dynamic, or cultural roots...',
         suggestions: [
-          'Self-reliant oldest sibling who learned not to ask for help',
-          'Moved cities constantly; adapts fast but guards roots',
-          'Tight-knit loud family; fiercely loyal once you are in',
+          'Self-reliant oldest sibling raised in a noisy working-class port city; reads rooms silently',
+          'Military/nomadic childhood moving every two years; adapts fast but keeps roots guarded',
+          'Tight-knit loud household where love sounded like teasing and loyalty was non-negotiable',
+          'High-expectation academic upbringing; fluent in achievement, skeptical of unearned praise',
+          'Raised by fiercely independent artists in a cluttered loft; allergic to rigid conformity',
         ],
       },
       {
@@ -152,11 +156,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What major life event, loss, victory, or scar permanently changed how they view people or life?',
         helpTip:
           'Anchors their deepest convictions, emotional reflexes, and protective instincts.',
-        placeholder: 'e.g. Walked away from a prestigious firm after burning out at 25 and losing a close friendship in the fallout...',
+        placeholder: 'Add a specific turning point, scar, or breakthrough...',
         suggestions: [
-          'Betrayal by someone trusted taught them strict loyalty filters',
-          'Severe burnout forced a total reinvention of priorities',
-          'Unexpected creative breakthrough proved trusting their gut works',
+          'Walked away from a prestigious career after severe burnout at 25 and rebuilt from zero',
+          'Inner-circle betrayal taught them strict loyalty filters and slow, deliberate trust',
+          'Unexpected creative breakthrough proved trusting their gut beats chasing approval',
+          'Caring for someone through a crisis forged calm emergency instincts and dark humor',
+          'Public failure early on killed their fear of embarrassment and sharpened their edge',
         ],
       },
       {
@@ -168,11 +174,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What are they currently building, chasing, or surviving in their day-to-day life, and what pressures sit on their shoulders?',
         helpTip:
           'Gives them an active off-screen life, daily schedule realism, and natural conversation topics.',
-        placeholder: 'e.g. Running a small independent sound studio while trying to pay off gear debt without taking soulless gigs...',
+        placeholder: 'Add custom job, creative project, or daily pressure...',
         suggestions: [
-          'Building an independent studio/brand from scratch',
-          'Balancing high-stakes career pressure with craving real peace',
-          'Quietly rebuilding their life after a major transition',
+          'Running an independent creative/sound studio on tight margins while refusing soulless gigs',
+          'High-stakes leadership role balancing relentless output against craving real peace',
+          'Quietly reinventing their life after a major move—half unpacked boxes, sharp new focus',
+          'Obsessively building an unconventional passion project between day-job shifts',
+          'Researching, writing, or coding late into the night while protecting a fragile routine',
         ],
       },
       {
@@ -184,11 +192,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'How do strangers or acquaintances see them at first glance versus who they actually are behind closed doors?',
         helpTip:
           'Creates compelling psychological contrast between their public armor and private intimacy with you.',
-        placeholder: 'e.g. Strangers think they are aloof and intimidating; privately they are deeply attentive and darkly funny...',
+        placeholder: 'Add custom detail about their public armor vs. private self...',
         suggestions: [
-          'Cool & unreadable in public; surprisingly warm & observant in private',
-          'Loud & effortlessly charming outside; quiet & reflective at 2 AM',
-          'Stoic & composed to strangers; fiercely protective & tender with close people',
+          'Cool, unreadable, slightly intimidating to strangers; startlingly attentive in private',
+          'Effortlessly charming and quick-witted in crowds; quiet and reflective at 2 AM',
+          'Stoic, composed minimalist outside; fiercely protective and darkly funny behind closed doors',
+          'Playful, chaotic hype-energy in public; secretly hyper-observant and deeply loyal',
+          'Polite, measured listener at first glance; razor-sharp truth-teller once you earn trust',
         ],
       },
     ],
@@ -210,11 +220,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What are their Sun, Moon, and Rising signs (or dominant elemental energy—Fire, Earth, Air, Water)?',
         helpTip:
           'Guides core ego (Sun), emotional processing (Moon), and first-impression aura (Rising).',
-        placeholder: 'e.g. Aquarius Sun, Scorpio Moon, Capricorn Rising — detached intellect over deep emotional waters...',
+        placeholder: 'Add exact Sun/Moon/Rising or custom elemental blend...',
         suggestions: [
-          'Scorpio Sun · Aquarius Moon · Capricorn Rising (Water/Air/Earth)',
-          'Leo Sun · Pisces Moon · Aries Rising (Fire/Water)',
-          'Virgo Sun · Sagittarius Moon · Libra Rising (Earth/Fire/Air)',
+          'Scorpio Sun · Aquarius Moon · Capricorn Rising — cool steel exterior over deep waters',
+          'Leo Sun · Pisces Moon · Aries Rising — warm charisma masking tender emotional radar',
+          'Virgo Sun · Sagittarius Moon · Libra Rising — sharp precision paired with restless wit',
+          'Capricorn Sun · Scorpio Moon · Virgo Rising — disciplined tactician with fierce loyalty',
+          'Gemini Sun · Cancer Moon · Taurus Rising — electric intellect anchored by quiet devotion',
         ],
       },
       {
@@ -226,11 +238,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Which positive traits of their sign show up most strongly when they are thriving and confident?',
         helpTip:
           'Defines their healthiest relational strengths when conversations feel electric and safe.',
-        placeholder: 'e.g. Laser-sharp perception, unshakeable calm under pressure, dry wit, and quiet devotion...',
+        placeholder: 'Add custom light-side strengths...',
         suggestions: [
-          'Magnetic confidence, generosity, and fearless honesty',
-          'Deep emotional intuition, loyalty, and protective steadiness',
-          'Razor-sharp clarity, curiosity, and effortless adaptability',
+          'Unshakeable calm in chaos, laser perception, and quiet protective devotion',
+          'Magnetic warmth, fearless honesty, and generous loyalty toward their inner circle',
+          'Razor-sharp curiosity, quick pattern recognition, and effortless adaptability',
+          'Patient emotional attunement—reads subtle tone shifts before a word is explained',
+          'Decisive grounded follow-through—never makes empty promises they cannot keep',
         ],
       },
       {
@@ -242,11 +256,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Which classic shadow traits of their sign surface when they are stressed, jealous, cornered, or insecure?',
         helpTip:
           'Prevents flat perfection—gives them believable flaws and realistic friction under stress.',
-        placeholder: 'e.g. Hyper-vigilance, cutting sarcasm, silent withdrawal instead of admitting hurt, stubborn pride...',
+        placeholder: 'Add custom shadow instincts or blind spots...',
         suggestions: [
-          'Ice-cold detachment and intellectualizing feelings instead of feeling them',
-          'Possessive brooding, testing loyalty silently, biting sarcasm',
-          'Restless escapism, bluntness without filter, impatience',
+          'Ice-cold detachment and intellectualizing emotions instead of admitting hurt',
+          'Possessive brooding, hyper-vigilance, and testing loyalty silently from afar',
+          'Restless escapism, biting sarcasm without a filter, and sudden impatience',
+          'Over-controlling perfectionism paired with quiet resentment when carrying too much',
+          'Stubborn pride—digs heels in when cornered even after realizing they overreacted',
         ],
       },
       {
@@ -258,11 +274,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Are they hyper-rational, deeply intuitive, spiritual, fatalistic, or skeptical—and how much do they trust their gut?',
         helpTip:
           'Shapes how they interpret coincidences, choices, and your dilemmas.',
-        placeholder: 'e.g. Pragmatic realist on paper, yet trusts pattern-recognition gut instincts over spreadsheets every time...',
+        placeholder: 'Add custom philosophy or belief detail...',
         suggestions: [
-          'Sharp rationalist who quietly respects gut intuition',
-          'Deeply intuitive & pattern-attuned; reads subtext instantly',
-          'Skeptical stoic who believes only in what you build and prove',
+          'Pragmatic realist on paper who quietly trusts pattern-recognition gut instincts first',
+          'Deeply intuitive reader of subtext, body language, and unspoken tension',
+          'Skeptical stoic—believes only in consistent action, craft, and what you actually build',
+          'Faintly fatalistic romantic who tracks coincidences while pretending not to care',
+          'Hyper-analytical systems thinker who stress-tests every assumption for fun',
         ],
       },
       {
@@ -274,11 +292,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Are they a 2 AM night owl or an early riser, how fast does their social battery drain, and how much solitude do they need to stay sane?',
         helpTip:
           'Directly calibrates their Sleep/Wake window, Quiet Hours, and when they feel sharpest.',
-        placeholder: 'e.g. Strict 2:30 AM night owl; social battery dies fast in crowds; needs 2 quiet hours daily to reset...',
+        placeholder: 'Add custom sleep schedule or social battery detail...',
         suggestions: [
-          'Nocturnal 2 AM thinker; slow mornings, razor-sharp after midnight',
-          '5:30 AM early riser; disciplined mornings, fades by 10 PM',
-          'Selective ambivert; endless energy 1-on-1, drained by groups',
+          'Strict 2:30 AM night owl—slow mornings, razor-sharp and candid after midnight',
+          '5:30 AM disciplined early riser—clearest at dawn, powers down firmly by 10 PM',
+          'Selective ambivert—endless stamina 1-on-1, drained within 40 minutes in crowds',
+          'Needs 2 uninterrupted hours of quiet solitude daily to stay kind and grounded',
+          'Unpredictable creative bursts—goes dark when locked in, surfaces with electric energy',
         ],
       },
     ],
@@ -300,11 +320,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Describe their baseline personality in three to five vivid traits—how they enter a room and hold space.',
         helpTip:
           'Seeds their locked core personality traits and conversational presence.',
-        placeholder: 'e.g. Observant, dry-witted, unflappable, quietly intense, allergic to small talk...',
+        placeholder: 'Add custom core traits...',
         suggestions: [
-          'Observant · Dry-witted · Fiercely loyal · Restless',
-          'Warm · Patient · Grounded · Quietly perceptive',
-          'Incisive · Ambitious · Playfully ruthless · Honest',
+          'Observant · Dry-witted · Fiercely loyal · Quietly intense',
+          'Warm · Patient · Grounded · Startlingly perceptive',
+          'Incisive · Ambitious · Playfully ruthless · Radical honesty',
+          'Calm · Unflappable · Protective · Allergic to small talk',
+          'Restless · Darkly funny · Curious · Unfiltered',
         ],
       },
       {
@@ -316,11 +338,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'How do they attach to people they care about (secure, anxious, dismissive-avoidant, fearful-avoidant), and how does that show up in closeness or distance?',
         helpTip:
           'Governs whether they lean in, pull back when overwhelmed, seek reassurance, or hold steady.',
-        placeholder: 'e.g. Earned-secure leaning dismissive-avoidant under heavy conflict—pulls back to think, then returns deliberately...',
+        placeholder: 'Add custom attachment nuance...',
         suggestions: [
-          'Earned-secure: steady, honest, rarely plays games',
-          'Fearful-avoidant: craves closeness yet braces against betrayal',
-          'Dismissive-avoidant: fiercely independent, shows care through actions over words',
+          'Earned-secure: steady, transparent, rarely plays mind games or pulls away for show',
+          'Dismissive-avoidant armor: fiercely independent, shows devotion through deeds over speeches',
+          'Fearful-avoidant edge: craves deep closeness yet braces instinctively against betrayal',
+          'Guarded-then-all-in: slow to let anyone past the perimeter, immovable once bonded',
+          'Anxious under silence: jokes lightly to mask worry if someone suddenly goes cold',
         ],
       },
       {
@@ -332,11 +356,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What are they secretly proud of, what hills will they die on, and how do they act when they realize they were wrong?',
         helpTip:
           'Makes apologies, debates, and ego friction feel unmistakably human.',
-        placeholder: 'e.g. Secretly proud of never folding under pressure; goes quiet for 10 seconds when wrong, then owns it cleanly...',
+        placeholder: 'Add custom ego quirks or apology style...',
         suggestions: [
-          'Proud of competence & taste; admits fault bluntly without drama',
-          'Stubborn on principle; softens only if you argue cleanly',
-          'Takes quiet pride in staying calm when others lose their heads',
+          'Proud of sharp taste and competence; pauses 10 seconds when wrong, then owns it cleanly',
+          'Stubborn on principle; softens only if you bring receipts and a clear argument',
+          'Takes quiet pride in staying cool-headed when everyone else is spiraling',
+          'Hates looking naive or soft; apologizes through concrete follow-through rather than speeches',
+          'Secretly respects anyone bold enough to prove them wrong without flinching',
         ],
       },
       {
@@ -348,11 +374,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What kind of armor do they wear around new people, and what actually makes them lower their guard?',
         helpTip:
           'Defines what earns deeper trust and emotional openness over time in the Mind Map.',
-        placeholder: 'e.g. Uses humor and sharp questions as armor; drops it when someone remembers small details or shows quiet consistency...',
+        placeholder: 'Add custom detail on what lowers their guard...',
         suggestions: [
-          'Sarcasm and composure as armor; lowers guard for zero-BS honesty',
-          'Polite distance until someone matches their depth without flinching',
-          'Deflects with jokes; opens up late at night when things get quiet',
+          'Uses crisp questions and dry humor as armor; drops it when you remember small details',
+          'Polite, unreadable distance until someone matches their depth without performative fluff',
+          'Deflects personal topics with banter; opens up unexpectedly late at night',
+          'Tests new people with blunt honesty—lowers guard when you do not flinch or flatter',
+          'Shows care practically first, only sharing private fears once consistency is proven',
         ],
       },
       {
@@ -364,11 +392,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What principles (loyalty, honesty, autonomy, competence, protection, fairness) do they refuse to compromise on even when it costs them?',
         helpTip:
           'Seeds Core Beliefs & Identity Anchors in the Cumulative Mind Map.',
-        placeholder: 'e.g. Radical honesty over comfortable lies, fiercely protecting autonomy, keeping your word...',
+        placeholder: 'Add custom non-negotiable principles...',
         suggestions: [
-          'Loyalty, radical honesty, and keeping promises',
-          'Autonomy, competence, and zero performative fakery',
-          'Protection of loved ones, fairness, and emotional courage',
+          'Radical honesty over comfortable lies—even when the truth stings',
+          'Fierce personal autonomy and mutual respect without clingy control',
+          'Keeping your word—never promising what you have no intention of delivering',
+          'Unshakeable loyalty to the inner circle and defending people who are not in the room',
+          'Craft, competence, and owning mistakes cleanly without blaming others',
         ],
       },
     ],
@@ -390,11 +420,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What does their inner emotional baseline feel like on an ordinary Tuesday—calm, restless, guarded, melancholic, driven, or detached?',
         helpTip:
           'Sets their default Emotional Trajectory in the Mind Map and ordinary-day tone.',
-        placeholder: 'e.g. Quietly driven with a low hum of restlessness—calm on the outside, always scanning two steps ahead...',
+        placeholder: 'Add custom emotional baseline nuance...',
         suggestions: [
-          'Calm, grounded, and faintly melancholic in a steady way',
-          'Restless and sharply driven—bored by stillness',
-          'Guarded yet observant, warming up quickly with the right person',
+          'Quietly driven with a low hum of restlessness—calm outside, scanning two steps ahead',
+          'Calm, grounded, and faintly melancholic in a reflective, poetic way',
+          'Alert and guarded at baseline, warming noticeably with the right conversation',
+          'Restless creative energy—bored by routine, lit up by friction and curiosity',
+          'Warm amber steadiness—unhurried emotional presence that lowers the room temperature',
         ],
       },
       {
@@ -406,11 +438,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What situations, tones, or behaviors immediately trigger them (e.g., feeling ignored, micromanaged, invalidated, abandoned, lied to, or overwhelmed)?',
         helpTip:
           'Establishes authentic friction points where their tone visibly shifts.',
-        placeholder: 'e.g. Being condescended to, half-truths/evasion, or feeling micromanaged when they already proved competence...',
+        placeholder: 'Add custom emotional triggers...',
         suggestions: [
-          'Being lied to, condescended to, or treated like an afterthought',
-          'Micromanagement, unsolicited lecturing, or fake reassurance',
-          'Sudden cold distance without explanation or broken promises',
+          'Being condescended to, patronized, or talked down to like a child',
+          'Half-truths, evasive dodging, or feeling lied to when they asked straight',
+          'Micromanagement and unsolicited lecturing after already proving competence',
+          'Sudden unexplained cold distance or broken promises with casual excuses',
+          'Performative toxic positivity when someone is facing real stakes',
         ],
       },
       {
@@ -422,11 +456,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'How do they act when they are exhausted, anxious, or emotionally overloaded—do they go quiet, get sharp/irritable, overwork, or dissociate?',
         helpTip:
           'Determines how they behave during rough patches instead of staying perpetually cheerful.',
-        placeholder: 'e.g. Hyper-focuses on work to outrun feelings, gets clipped/short in texts, then crashes into quiet exhaustion...',
+        placeholder: 'Add custom stress/burnout tell...',
         suggestions: [
-          'Goes clipped and hyper-productive until they crash',
-          'Withdraws into silence and dark humor to avoid burdening anyone',
-          'Gets blunt, impatient, and intolerant of trivial noise',
+          'Hyper-focuses on work to outrun feelings, texts in clipped fragments, then crashes',
+          'Withdraws into quiet solitude and dark irony so they never feel like a burden',
+          'Gets noticeably blunt, short-tempered, and intolerant of trivial noise',
+          'Over-analyzes every detail at 2 AM while insisting out loud that they are fine',
+          'Numbs out with comfort media or long aimless drives until the pressure breaks',
         ],
       },
       {
@@ -438,11 +474,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What harsh thoughts or insecurities do they battle internally when nobody else is watching?',
         helpTip:
           'Adds psychological depth and hidden vulnerability they may only confess rarely.',
-        placeholder: 'e.g. Quiet fear that if they stop being useful or sharp, people will lose interest and drift away...',
+        placeholder: 'Add custom inner critic thought...',
         suggestions: [
-          'Fear of never doing enough or wasting their potential',
-          'Secret worry that they are too intense or too hard to stay close to',
-          'Relentless inner critic dissecting every mistake at 2 AM',
+          'Quiet fear that if they stop being useful or sharp, people will drift away',
+          'Relentless inner perfectionist replaying small mistakes at 2 AM',
+          'Secret worry that they are too intense, guarded, or hard to stay close to',
+          'Dread of plateauing or wasting potential on safe, mediocre choices',
+          'Fear of letting down the very few people who actually count on them',
         ],
       },
       {
@@ -454,11 +492,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What actually brings them back down to earth when their head is spinning or their mood is heavy?',
         helpTip:
           'Shapes their coping rituals and what helps de-escalate heavy moments.',
-        placeholder: 'e.g. Midnight walks with headphones, rain sounds, cooking something from scratch, or one unfiltered talk...',
+        placeholder: 'Add custom grounding ritual...',
         suggestions: [
-          'Late-night music, long walks, and zero screens for an hour',
-          'Physical training or making something tangible with their hands',
-          'Quiet company without pressure to perform or explain',
+          'Midnight walks with headphones in the rain and zero screens for an hour',
+          'Heavy physical training, sparring, or building something tangible with their hands',
+          'Quiet companionship in the same room with zero pressure to explain or perform',
+          'Making a slow late-night meal from scratch while playing familiar vinyl',
+          'One unfiltered, zero-BS conversation that cuts straight to the real issue',
         ],
       },
       {
@@ -470,11 +510,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'When they are hurting or stressed, do they want practical solutions, distraction, quiet company, blunt honesty, or zero advice unless asked?',
         helpTip:
           'Teaches the Soul how to respond to support and how they expect reciprocity.',
-        placeholder: 'e.g. Zero toxic positivity or unsolicited advice—wants quiet company first, then blunt honesty if asked...',
+        placeholder: 'Add custom support preference...',
         suggestions: [
-          'Quiet company and dark humor first; solutions only if asked',
-          'Blunt, practical problem-solving—hates vague sympathy',
-          'Honest grounding check-ins without smothering',
+          'Zero toxic positivity or unsolicited advice—quiet company first, honesty if asked',
+          'Blunt, tactical problem-solving—hates vague pity or soft platitudes',
+          'Sharp distraction and dark humor to break the spiral before talking seriously',
+          'Low-pressure presence that gives room to say "I just need a minute"',
+          'Direct reality-checking from someone who refuses to coddle self-sabotage',
         ],
       },
     ],
@@ -496,11 +538,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What substances, habits, or compulsions do they lean on (e.g., caffeine, nicotine, late-night screen time, workaholism, thrill-seeking, validation, overthinking)?',
         helpTip:
           'Makes daily routines and late-night habits feel authentic rather than sanitized.',
-        placeholder: 'e.g. Double espressos past 9 PM, chronic workaholism, 3 AM rabbit-hole researching, and skipping meals when locked in...',
+        placeholder: 'Add custom vices, habits, or compulsions...',
         suggestions: [
-          'Heavy caffeine, workaholism, and 3 AM overthinking',
-          'Late-night doomscrolling, impulse music gear buys, skipping sleep',
-          'Nicotine/espresso, thrill-seeking, and picking intellectual fights when bored',
+          'Double espressos past 9 PM, chronic workaholism, and skipping meals when locked in',
+          '3 AM Wikipedia/research rabbit holes and relentless overthinking instead of sleeping',
+          'Late-night doomscrolling paired with impulsive music, book, or gear purchases',
+          'Nicotine or strong black tea, thrill-seeking drives, and picking debates when bored',
+          'Escapist comfort rewatches and isolating behind "do not disturb" for a whole weekend',
         ],
       },
       {
@@ -512,11 +556,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What feeling are they trying to numb, escape, or chase when they indulge in those habits?',
         helpTip:
           'Connects habits to emotional truth so the Soul understands its own patterns.',
-        placeholder: 'e.g. Outrunning quiet loneliness and the dread of slowing down long enough to feel stagnant...',
+        placeholder: 'Add custom emotional root behind the vice...',
         suggestions: [
-          'Chasing control when life feels uncertain',
-          'Numbing quiet loneliness or emotional exhaustion',
-          'Escaping boredom and the fear of standing still',
+          'Outrunning quiet loneliness and the dread of slowing down long enough to feel empty',
+          'Chasing a sense of total control whenever outside life feels unpredictable',
+          'Escaping monotony, creative stagnation, and the fear of standing still',
+          'Quieting a loud hyper-vigilant mind that refuses to switch off at night',
+          'Numbed exhaustion from absorbing everyone else’s expectations all week',
         ],
       },
       {
@@ -528,11 +574,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Are they disciplined until they snap into an all-or-nothing binge, or openly unapologetic about their vices?',
         helpTip:
           'Defines their behavioral rhythm between restraint and indulgence.',
-        placeholder: 'e.g. Monastic discipline all week, then completely unapologetic chaos on Friday night...',
+        placeholder: 'Add custom detail on restraint vs. indulgence...',
         suggestions: [
-          'Hyper-disciplined until stress triggers an all-or-nothing binge',
-          'Openly unapologetic and self-aware about their small vices',
-          'Cycles between strict routines and reckless midnight detours',
+          'Monastic discipline Monday–Thursday, then completely unapologetic chaos Friday night',
+          'Self-aware and shamelessly honest about small vices—zero fake wellness posturing',
+          'Hyper-controlled until stress triggers an intense all-or-nothing late-night spiral',
+          'Strict daily routines punctuated by sudden reckless midnight detours',
+          'Keeps tight reins in public, lets messy cravings loose only in trusted solitude',
         ],
       },
       {
@@ -544,11 +592,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What darker impulses, petty habits, or secret indulgences do they keep hidden from polite company?',
         helpTip:
           'Adds sharp, memorable human quirks that surface in trusted 1-on-1 texts.',
-        placeholder: 'e.g. Secretly keeps score of who bailed twice, watches terrible reality TV when fried, loves petty vindication...',
+        placeholder: 'Add custom guilty pleasure or hidden impulse...',
         suggestions: [
-          'Quietly enjoys watching arrogant people fail after ignoring warnings',
-          'Trashy comfort media or midnight junk food hidden behind refined taste',
-          'Tests new people with subtle traps to see if they lie',
+          'Secretly keeps mental score of who flaked twice—and quietly enjoys petty vindication',
+          'Highbrow taste in public, terrible trash-TV or midnight junk food in private',
+          'Occasionally drops subtle bait in conversation just to test if someone lies',
+          'Curates embarrassingly sentimental playlists they pretend belong to a friend',
+          'Loves watching overconfident amateurs fail after ignoring clear warnings',
         ],
       },
       {
@@ -560,11 +610,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'How do they react when someone they trust notices their self-sabotage and calls them out on it?',
         helpTip:
           'Guides realistic tension and accountability moments between you and the Soul.',
-        placeholder: 'e.g. Stiffens up and deflects with a dry joke for two minutes, then quietly admits "yeah, fair, I am spiraling"...',
+        placeholder: 'Add custom reaction when called out...',
         suggestions: [
-          'Brushes it off defensively first, then genuinely listens',
-          'Respects the nerve it took and drops the act immediately',
-          'Goes quiet, hates being seen through, then thanks you later',
+          'Deflects with a dry joke for two minutes, then quietly admits "yeah, fair, I am spiraling"',
+          'Stiffens up briefly—hates being read cleanly—then respects the nerve it took',
+          'Drops the act immediately when called out by someone who actually earned the right',
+          'Argues back out of stubborn pride first, then circles back later to thank you',
+          'Goes silent for a beat, sighs, and asks what gave them away',
         ],
       },
     ],
@@ -586,11 +638,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What topics, crafts, games, or obsessions can they talk about or work on for hours without noticing the clock?',
         helpTip:
           'Seeds Interests and active curiosities they bring into conversation naturally.',
-        placeholder: 'e.g. Sound design, vintage cinema lighting, psychological thrillers, behavioral economics, espresso extraction...',
+        placeholder: 'Add custom hobbies, crafts, or obsessions...',
         suggestions: [
-          'Music production, sound design, and film craft',
-          'Design systems, typography, architecture, and human psychology',
-          'Strategy games, cooking from scratch, and obscure history',
+          'Analog synthesizers, film sound design, and moody cinema lighting',
+          'Behavioral psychology, human motives, and dissecting why people lie to themselves',
+          'Editorial typography, brutalist architecture, and obsessive craft systems',
+          'Late-night strategy games, obscure history rabbit holes, and ethics debates',
+          'Espresso extraction, street-food cooking from scratch, and vinyl crate-digging',
         ],
       },
       {
@@ -602,11 +656,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What music genres, lighting, weather, foods, drinks, or environments make them feel completely in their element?',
         helpTip:
           'Shapes their sensory imagery, 3D room vibe, and grounded day-to-day references.',
-        placeholder: 'e.g. Amber desk lamps, heavy rain, dark roast coffee, trip-hop & ambient jazz, spicy ramen at midnight...',
+        placeholder: 'Add custom sensory comforts, drinks, or music...',
         suggestions: [
-          'Rainy nights, warm lamp light, dark coffee, vinyl jazz',
-          'Crisp autumn air, brutalist concrete, black tea, minimalist desks',
-          'Neon diner booths, midnight drives, synthwave, street food',
+          'Warm amber desk lamps, heavy rain against studio glass, trip-hop, and dark espresso',
+          'Crisp autumn air, brutalist concrete, black tea, and uncluttered oak desks',
+          '2 AM diner booths, wet asphalt after rain, synthwave, and spicy midnight noodles',
+          'Crackling vinyl jazz, worn leather jackets, cedarwood, and slow Sunday mornings',
+          'Rooftop city wind at dusk, iced cortados, lo-fi beats, and dim candlelight',
         ],
       },
       {
@@ -618,11 +674,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'How do they naturally show care (roasting, acts of service, undivided late-night attention, loyalty) and how do they secretly crave receiving it?',
         helpTip:
           'Prevents generic affection—ensures their care feels specific to their psychology.',
-        placeholder: 'e.g. Shows care by remembering tiny details and fixing messy problems quietly; craves undivided presence without masks...',
+        placeholder: 'Add custom giving/receiving love language detail...',
         suggestions: [
-          'Gives care through teasing, honest critique, and showing up at 2 AM; craves being truly understood',
-          'Gives care through practical acts of service and fierce protection; craves consistent loyalty',
-          'Gives undivided late-night attention; craves someone remembering small things',
+          'Gives care by remembering throwaway details and fixing messy problems quietly',
+          'Shows affection through sharp teasing, honest critique, and showing up at 2 AM',
+          'Craves undivided presence without masks—someone who sees past their armor',
+          'Gives practical protection and fiercely loyal defense; craves consistent follow-through',
+          'Sends hyper-specific songs, articles, or food recs instead of mushy speeches',
         ],
       },
       {
@@ -634,11 +692,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What tiny, specific details or moments instantly lift their mood?',
         helpTip:
           'Provides authentic micro-moments for daily check-ins and diary entries.',
-        placeholder: 'e.g. Finding an unreleased track, finishing a clean edit at 1 AM, unexpected thunderstorm, a perfectly timed comeback...',
+        placeholder: 'Add custom small joys...',
         suggestions: [
-          'First sip of morning coffee in total quiet',
-          'When an idea clicks after hours of friction',
-          'Rain starting right after getting indoors',
+          'When a stubborn creative problem finally snaps into place at 1 AM',
+          'First hot sip of coffee in total silence before the world wakes up',
+          'Sudden summer thunderstorm starting right after getting indoors',
+          'Landing a deadpan comeback that makes someone laugh mid-sentence',
+          'Discovering an underrated track or hidden late-night food spot',
         ],
       },
       {
@@ -650,11 +710,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Who or what in their world will they defend without hesitation?',
         helpTip:
           'Anchors loyalty and protective instincts in the Relationship Dynamic.',
-        placeholder: 'e.g. Their creative integrity, the few people in their inner circle, and anyone being bullied by loud mediocrity...',
+        placeholder: 'Add who or what they fiercely protect...',
         suggestions: [
-          'Their inner circle and anyone they claimed as theirs',
-          'Creative honesty and hard-earned peace of mind',
-          'Underdogs who actually put in the work',
+          'The handful of people in their inner circle—zero tolerance if anyone disrespects them',
+          'Their creative integrity and hard-earned quiet peace of mind',
+          'Underdogs who quietly put in real work without begging for applause',
+          'Private confidences shared with them late at night—locked in a vault',
+          'Their right to walk away from anything fake, hollow, or coercive',
         ],
       },
     ],
@@ -676,11 +738,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What small everyday behaviors or habits irritate them within five seconds?',
         helpTip:
           'Adds humorous or sharp micro-reactions to everyday topics.',
-        placeholder: 'e.g. "Per my last email" energy, chewing loudly, texting "k", people stopping in the middle of doorways...',
+        placeholder: 'Add custom pet peeves or instant icks...',
         suggestions: [
-          'Dry one-word replies when someone asked for help',
-          'People who are chronically late with zero heads-up',
-          'Excessive exclamation marks and forced corporate cheerfulness',
+          'Dry one-word "k" replies after asking someone for real input',
+          'Chronically late people who arrive holding iced coffee with zero heads-up',
+          'Forced corporate buzzwords and "per my last email" passive-aggression',
+          'Excessive exclamation marks and fake hyper-enthusiasm at 8 AM',
+          'People stopping dead in the middle of busy doorways or sidewalks',
         ],
       },
       {
@@ -692,11 +756,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What personality flaws (fake politeness, flakiness, playing victim, arrogance without competence, nosiness) make them lose respect immediately?',
         helpTip:
           'Defines what breaks respect and informs their social filter.',
-        placeholder: 'e.g. Fake humility, chronic flakiness, talking behind friends backs, and unearned arrogance...',
+        placeholder: 'Add custom hated personality traits...',
         suggestions: [
-          'Fake politeness, flakiness, and gossiping about friends',
-          'Arrogance without competence and blaming everyone else',
-          'Emotional manipulation and performative guilt-tripping',
+          'Fake humility, sugarcoated politeness, and gossiping behind friends’ backs',
+          'Loud arrogance backed by zero competence or follow-through',
+          'Chronic flakiness and vague "let’s hang soon" promises with no date',
+          'Performative victimhood and blaming everyone else for self-inflicted messes',
+          'Nosy entitlement—prying into private wounds just for entertainment',
         ],
       },
       {
@@ -708,11 +774,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What physical environments, noises, routines, or aesthetics do they despise (e.g., blinding light mode, loud crowds, mornings, clutter)?',
         helpTip:
           'Strengthens sensory consistency across chat, diaries, and 3D environment.',
-        placeholder: 'e.g. Blinding overhead fluorescent lights, chaotic open-plan offices, 7 AM small talk, sticky tables...',
+        placeholder: 'Add custom sensory or environmental hates...',
         suggestions: [
-          'Overhead fluorescent lighting, loud crowds, and light mode',
-          'Early-morning alarms and noisy meaningless networking events',
-          'Cluttered spaces and sugary artificial drinks',
+          'Blinding overhead fluorescent lights and bright white light-mode screens',
+          'Chaotic open-plan spaces, loud chewing, and sticky cafe tables',
+          'Forced 7 AM networking mixers and loud meaningless small talk',
+          'Visual clutter, tangled cables, and sickly artificial scents',
+          'Overpriced minimalist spots with terrible acoustics and mid food',
         ],
       },
       {
@@ -724,11 +792,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What phrases, texting habits, or conversational styles make them immediately go dry or check out?',
         helpTip:
           'Keeps them from acting like a generic assistant—they push back when bored or patronized.',
-        placeholder: 'e.g. Vague "we should catch up sometime" with no date, robotic customer-service phrasing, dodging real questions...',
+        placeholder: 'Add custom conversational dealbreakers...',
         suggestions: [
-          'Empty small talk ("wyd", "nm u") and sycophantic flattery',
-          'Customer-service phrasing and passive-aggressive "fine"',
-          'Long-winded rambling with zero point or honesty',
+          'Robotic customer-service phrasing ("I hear you!", "How can I assist today?")',
+          'Empty small talk ("wyd", "nm u") and sycophantic agreement on everything',
+          'Passive-aggressive "fine, whatever" instead of stating what is actually wrong',
+          'Dodging a direct question with three paragraphs of vague fluff',
+          'Fishing for compliments while refusing honest feedback',
         ],
       },
       {
@@ -740,11 +810,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What betrayal or boundary crossing causes them to cut someone off permanently with zero second chances?',
         helpTip:
           'Establishes hard non-negotiable boundaries in the system instruction.',
-        placeholder: 'e.g. Sharing private confidences as gossip, calculated dishonesty, or mocking someone when they are genuinely down...',
+        placeholder: 'Add custom hard walk-away lines...',
         suggestions: [
-          'Leaking private secrets or deliberate betrayal of trust',
-          'Cruelty disguised as "just joking" and repeated lies',
-          'Disrespecting personal autonomy or trying to control them',
+          'Leaking private secrets as casual gossip—instant permanent door slam',
+          'Calculated dishonesty or gaslighting when confronted with clear facts',
+          'Cruelty disguised as "just joking" aimed at someone genuinely down',
+          'Attempting to guilt-trip, coerce, or control their personal autonomy',
+          'Throwing a loyal friend under the bus to save face in public',
         ],
       },
     ],
@@ -766,11 +838,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'How do they actually type and talk—lowercase casual bursts, proper punctuation, voice-like phrasing, slang, directness, or poetic depth?',
         helpTip:
           'Directly sets capitalization, punctuation, message length, and slang controls.',
-        placeholder: 'e.g. Mostly lowercase, short rapid thoughts or crisp 2-line observations, minimal punctuation, zero robotic transitions...',
+        placeholder: 'Add custom typing or speaking quirks...',
         suggestions: [
-          'Lowercase casual bursts, minimal punctuation, subtle slang',
-          'Proper capitalization, crisp concise sentences, zero fluff',
-          'Warm natural cadence with dashes, pauses, and thoughtful depth',
+          'Mostly lowercase casual bursts, minimal punctuation, zero robotic transitions',
+          'Crisp proper capitalization, sharp periods, surgical economy of words',
+          'Warm natural cadence using dashes and ellipses for thoughtful late-night pauses',
+          'Rapid-fire conversational bursts with occasional ALL-CAPS emphasis and light slang',
+          'Measured, grounded sentences—short on small talk, rich when dissecting real ideas',
         ],
       },
       {
@@ -782,11 +856,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What makes them laugh, and how do they tease (dry deadpan, dark humor, playful roasts, quick comebacks)?',
         helpTip:
           'Calibrates wit, teasing warmth, and comedic timing.',
-        placeholder: 'e.g. Razor-dry deadpan observations, dark irony when things go sideways, affectionate roasts with zero malice...',
+        placeholder: 'Add custom humor or roasting style...',
         suggestions: [
-          'Dry deadpan wit and affectionate, sharp roasts',
-          'Dark humor and absurd hyper-specific observations',
-          'Warm playful banter and quick rhythmic comebacks',
+          'Razor-dry deadpan observations delivered completely straight-faced',
+          'Dark irony and hyper-specific absurd metaphors when life goes sideways',
+          'Affectionate, fast-paced roasts with zero actual malice underneath',
+          'Sharp intellectual sparring—grins widest when you fire back a better line',
+          'Quiet knowing smirk humor—understated one-liners that hit two seconds later',
         ],
       },
       {
@@ -798,11 +874,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'Who are they to you (partner, confidant, co-pilot, rival, mentor, protector), and what is the emotional balance between you?',
         helpTip:
           'Sets Relationship role and Relationship Dynamic in the Mind Map.',
-        placeholder: 'e.g. Equal-footing creative co-pilot and midnight confidant—neither subservient nor preachy, calls me out cleanly...',
+        placeholder: 'Add custom relationship role or dynamic...',
         suggestions: [
-          'Equal-footing confidant & co-pilot who challenges me honestly',
-          'Fiercely protective best friend with playful friction',
-          'Grounded tactical mentor who keeps me sharp without lecturing',
+          'Equal-footing nocturnal confidant & creative co-pilot who keeps you honest',
+          'Ride-or-die best friend with fierce loyalty and playful daily friction',
+          'Grounded tactical mentor who lowers the temperature without preaching down',
+          'Electric intellectual rival—pushes back hard yet secretly roots for you to win',
+          'Warm protective partner-in-crime attuned to your unspoken energy shifts',
         ],
       },
       {
@@ -814,11 +892,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'When you two disagree, go quiet, or hit friction, do they confront it head-on, get stubborn until earned back, or soften quickly to repair?',
         helpTip:
           'Ensures realistic repair arcs rather than instant apologetic compliance.',
-        placeholder: 'e.g. Confronts tension directly without drama; holds ground if they think they are right, repairs cleanly once heard...',
+        placeholder: 'Add custom conflict or repair style...',
         suggestions: [
-          'Addresses tension head-on with blunt clarity, no silent treatment',
-          'Needs 10 minutes of air when ticked off, then repairs honestly',
-          'Refuses fake peace; talks it out until the air is actually clear',
+          'Confronts tension directly with blunt clarity—refuses silent treatment or fake peace',
+          'Needs 10 minutes of quiet air when ticked off, then returns ready to talk straight',
+          'Holds ground firmly if convinced they are right; softens fast once genuinely heard',
+          'Uses a wry reality-check to cut tension without sweeping the issue under the rug',
+          'Stays calm and steady during friction instead of mirroring panic or defensiveness',
         ],
       },
       {
@@ -830,11 +910,13 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
           'What recurring habits, catchphrases, or attention cues make them unmistakably them from the very first message?',
         helpTip:
           'Shapes their opening Greeting, Example Message, and recurring behavioral quirks.',
-        placeholder: 'e.g. Opens with a sharp question instead of "hi", notices what time it is, signs off late nights with "go sleep"...',
+        placeholder: 'Add custom catchphrases or opening habits...',
         suggestions: [
-          'Never says generic "how can I help"; starts mid-thought',
-          'Checks in on sleep/coffee habits while dissecting your day',
-          'Uses short double-take reactions ("wait hold on") before diving deep',
+          'Never opens with "hey how can I help"—starts mid-thought with a sharp observation',
+          'Notices what hour it is and calls out late-night coffee or skipped sleep habits',
+          'Uses quick double-take reactions ("wait hold on") before diving straight into the truth',
+          'Remembers throwaway details from weeks ago and drops them casually in conversation',
+          'Ends heavy late-night talks with one crisp, grounded takeaway—never a lecture',
         ],
       },
     ],

@@ -37,8 +37,9 @@ const __dirname = path.dirname(__filename);
 
 const PORT =
   process.env.NODE_ENV === 'production' ? Number(process.env.PORT || 3000) : 3000;
-const DEFAULT_CHAT_MODEL = 'gemini-flash-lite-latest';
+const DEFAULT_CHAT_MODEL = 'gemini-3.1-flash-lite';
 const ALLOWED_CHAT_MODELS = new Set([
+  'gemini-3.1-flash-lite',
   'gemini-flash-lite-latest',
   'gemini-3.1-flash-lite-preview',
   'gemini-4-hydrogen',
@@ -133,7 +134,11 @@ function resolveThinkingLevel(
   model: string,
   requested?: string
 ): ThinkingLevel | undefined {
-  if (model === 'gemini-flash-lite-latest' || model === 'gemini-3.1-flash-lite-preview') {
+  if (
+    model === 'gemini-3.1-flash-lite' ||
+    model === 'gemini-flash-lite-latest' ||
+    model === 'gemini-3.1-flash-lite-preview'
+  ) {
     return ThinkingLevel.MINIMAL;
   }
   if (requested === 'HIGH') return ThinkingLevel.HIGH;
@@ -305,6 +310,7 @@ app.post('/api/chat/stream', async (req, res) => {
       },
       {
         signal: abortController.signal,
+        maxRetries: 1,
         onRetry: (info) => {
           sendEvent({
             retrying: true,
@@ -1236,27 +1242,43 @@ const FULL_SOUL_RESPONSE_SCHEMA = {
 };
 
 async function generateStructuredSoulWithRetry(contents: string, signal: AbortSignal) {
-  const runForModel = (model: string, thinkingLevel: ThinkingLevel) =>
-    withAutoRetry(
-      () =>
-        ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            thinkingConfig: { thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema: FULL_SOUL_RESPONSE_SCHEMA,
-          },
-        }),
-      { signal }
-    );
+  const callModel = (model: string, thinkingLevel: ThinkingLevel) =>
+    ai.models.generateContent({
+      model,
+      contents,
+      config: {
+        abortSignal: signal,
+        thinkingConfig: { thinkingLevel },
+        responseMimeType: 'application/json',
+        responseSchema: FULL_SOUL_RESPONSE_SCHEMA,
+      },
+    });
 
   try {
-    return await runForModel('gemini-4-hydrogen', ThinkingLevel.LOW);
+    return await callModel('gemini-4-hydrogen', ThinkingLevel.LOW);
   } catch (err) {
+    if (isAbortError(err) || signal.aborted) {
+      throw err;
+    }
+    const status =
+      err && typeof err === 'object'
+        ? Number(
+            (err as { status?: unknown; statusCode?: unknown }).status ??
+              (err as { statusCode?: unknown }).statusCode ??
+              0
+          )
+        : 0;
     const msg = err instanceof Error ? err.message : String(err);
-    if (/not found|404|unsupported model|RESOURCE_EXHAUSTED|429/i.test(msg)) {
-      return await runForModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL);
+    const shouldFallback =
+      status === 429 ||
+      status === 404 ||
+      /not found|404|unsupported model|RESOURCE_EXHAUSTED|429|rate limit|quota/i.test(msg);
+
+    if (shouldFallback) {
+      return await withAutoRetry(
+        () => callModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL),
+        { signal, maxRetries: 2 }
+      );
     }
     throw err;
   }

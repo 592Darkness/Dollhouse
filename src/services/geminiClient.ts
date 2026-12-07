@@ -199,6 +199,7 @@ export async function streamSoulReply(params: {
     },
     {
       signal: params.signal,
+      maxRetries: 1,
       onRetry: (info) => {
         params.onRetryStatus?.({
           attempt: info.attempt,

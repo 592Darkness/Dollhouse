@@ -116,3 +116,30 @@ test('withAutoRetry aborts immediately during backoff timer when AbortSignal fir
   assert.equal(calls, 1);
   assert.ok(elapsed < 1000, `Expected quick abort, took ${elapsed}ms`);
 });
+
+test('withAutoRetry stops after maxRetries and throws the real upstream error', async () => {
+  let calls = 0;
+  const reported: number[] = [];
+
+  await assert.rejects(
+    () =>
+      withAutoRetry(
+        async () => {
+          calls += 1;
+          throw new RetryableError('429 RESOURCE_EXHAUSTED quota exceeded', { statusCode: 429 });
+        },
+        {
+          baseDelayMs: 5,
+          maxDelayMs: 5,
+          jitterRatio: 0,
+          maxRetries: 1,
+          onRetry: (info) => reported.push(info.attempt),
+        }
+      ),
+    /RESOURCE_EXHAUSTED/
+  );
+
+  assert.equal(calls, 2);
+  assert.deepEqual(reported, [1]);
+});
+

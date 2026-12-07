@@ -10,10 +10,13 @@ import { buildSoulSystemInstruction } from './memoryEngine';
 import {
   assembleSystemInstructionFromDraft,
   buildGroupedTourPayload,
+  compileTourQuestionAnswer,
   computeTourProgress,
   createEmptySoulDraft,
+  hydrateTourDraftState,
   normalizeGeneratedSoulPayload,
   normalizeSoulDraft,
+  randomizeUnansweredCategoryVibe,
 } from './soulCreationEngine';
 
 test('Guided tour defines exact 8 categories and 41 unique questions', () => {
@@ -28,7 +31,10 @@ test('Guided tour defines exact 8 categories and 41 unique questions', () => {
 
   for (const q of ALL_TOUR_QUESTIONS) {
     assert.ok(q.helpTip.trim().length > 10);
-    assert.ok(q.suggestions.length >= 2);
+    assert.ok(
+      q.suggestions.length >= 4 && q.suggestions.length <= 6,
+      `Expected 4-6 option pills for ${q.id}, got ${q.suggestions.length}`
+    );
   }
 });
 
@@ -195,4 +201,73 @@ test('computeTourProgress and buildGroupedTourPayload track answered and skipped
   assert.equal(grouped.length, 2);
   assert.equal(grouped[0].items.length, 2);
   assert.equal(grouped[1].items[0].answer, 'Black coffee at 2 AM');
+});
+
+test('compileTourQuestionAnswer and hydrateTourDraftState preserve selected pills and custom notes', () => {
+  const firstQ = ALL_TOUR_QUESTIONS[0];
+  const pillA = firstQ.suggestions[0];
+  const pillB = firstQ.suggestions[1];
+
+  const compiled = compileTourQuestionAnswer([pillA, pillB, pillA], 'goes by "Ren" at night');
+  assert.equal(compiled, `${pillA} · ${pillB} · goes by "Ren" at night`);
+
+  const hydrated = hydrateTourDraftState({
+    answers: {
+      [firstQ.id]: compiled,
+    },
+    skippedIds: [],
+    activeCategoryId: firstQ.categoryId,
+    updatedAt: 1,
+  });
+
+  assert.deepEqual(hydrated.selections[firstQ.id], [pillA, pillB]);
+  assert.equal(hydrated.customNotes[firstQ.id], 'goes by "Ren" at night');
+  assert.equal(hydrated.answers[firstQ.id], compiled);
+});
+
+test('randomizeUnansweredCategoryVibe fills only unanswered questions and preserves existing answers and notes', () => {
+  const category = GUIDED_TOUR_CATEGORIES[0];
+  const q1 = category.questions[0];
+  const q2 = category.questions[1];
+  const q3 = category.questions[2];
+  const q4 = category.questions[3];
+  const q5 = category.questions[4];
+
+  const initialState = {
+    answers: {
+      [q1.id]: q1.suggestions[0],
+      [q3.id]: 'Custom only upbringing note',
+    },
+    selections: {
+      [q1.id]: [q1.suggestions[0]],
+    },
+    customNotes: {
+      [q3.id]: 'Custom only upbringing note',
+    },
+    skippedIds: [q2.id],
+  };
+
+  let callCount = 0;
+  const deterministicRng = () => {
+    callCount += 1;
+    return (callCount * 0.27) % 1;
+  };
+
+  const randomized = randomizeUnansweredCategoryVibe(category.id, initialState, deterministicRng);
+
+  assert.equal(randomized.filledCount, 3);
+  assert.deepEqual(randomized.selections[q1.id], [q1.suggestions[0]]);
+  assert.equal(randomized.answers[q1.id], q1.suggestions[0]);
+  assert.equal(randomized.customNotes[q3.id], 'Custom only upbringing note');
+  assert.equal(randomized.answers[q3.id], 'Custom only upbringing note');
+
+  for (const unansweredQ of [q2, q4, q5]) {
+    assert.ok(randomized.selections[unansweredQ.id]?.length >= 1);
+    assert.ok((randomized.answers[unansweredQ.id] || '').trim().length > 0);
+  }
+  assert.equal(randomized.skippedIds.includes(q2.id), false);
+
+  const grouped = buildGroupedTourPayload(randomized.answers, randomized.skippedIds);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].items.length, 5);
 });

@@ -16,6 +16,7 @@ export interface AutoRetryOptions {
   baseDelayMs?: number;
   maxDelayMs?: number;
   jitterRatio?: number;
+  maxRetries?: number;
   onRetry?: (info: RetryEventInfo) => void;
   randomFn?: () => number;
 }
@@ -340,6 +341,10 @@ export async function withAutoRetry<T>(
 
       const classified = classifyGeminiError(err);
       if (!classified.retryable) {
+        throw err;
+      }
+
+      if (options.maxRetries !== undefined && attempt > options.maxRetries) {
         throw err;
       }
 

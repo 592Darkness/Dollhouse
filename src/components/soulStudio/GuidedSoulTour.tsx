@@ -5,6 +5,7 @@ import {
   Check,
   Loader2,
   RotateCcw,
+  Shuffle,
   SkipForward,
   Sparkles,
   Wand2,
@@ -18,9 +19,12 @@ import {
 } from '../../services/geminiClient';
 import {
   buildGroupedTourPayload,
+  compileTourQuestionAnswer,
   computeTourProgress,
+  hydrateTourDraftState,
   loadTourDraft,
   normalizeGeneratedSoulPayload,
+  randomizeUnansweredCategoryVibe,
   saveTourDraft,
   type SoulDraft,
 } from '../../utils/soulCreationEngine';
@@ -38,7 +42,15 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
   onCancel,
 }) => {
   const initialDraft = useMemo(() => loadTourDraft(), []);
-  const [answers, setAnswers] = useState<Record<string, string>>(initialDraft.answers);
+  const hydratedInitial = useMemo(() => hydrateTourDraftState(initialDraft), [initialDraft]);
+
+  const [answers, setAnswers] = useState<Record<string, string>>(hydratedInitial.answers);
+  const [selections, setSelections] = useState<Record<string, string[]>>(
+    hydratedInitial.selections
+  );
+  const [customNotes, setCustomNotes] = useState<Record<string, string>>(
+    hydratedInitial.customNotes
+  );
   const [skippedIds, setSkippedIds] = useState<string[]>(initialDraft.skippedIds);
   const [activeCategoryId, setActiveCategoryId] = useState<string>(initialDraft.activeCategoryId);
   const [lastSavedAt, setLastSavedAt] = useState<number>(initialDraft.updatedAt);
@@ -63,12 +75,16 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
 
   const persistTourState = (
     nextAnswers: Record<string, string>,
+    nextSelections: Record<string, string[]>,
+    nextCustomNotes: Record<string, string>,
     nextSkipped: string[],
     nextCategoryId: string
   ) => {
     const now = Date.now();
     saveTourDraft({
       answers: nextAnswers,
+      selections: nextSelections,
+      customNotes: nextCustomNotes,
       skippedIds: nextSkipped,
       activeCategoryId: nextCategoryId,
       updatedAt: now,
@@ -87,21 +103,52 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
   );
   const activeCategory = GUIDED_TOUR_CATEGORIES[activeCategoryIndex] || GUIDED_TOUR_CATEGORIES[0];
 
+  const activeCategoryUnansweredCount = useMemo(() => {
+    return activeCategory.questions.filter((q) => !(answers[q.id] || '').trim()).length;
+  }, [activeCategory, answers]);
+
   const handleCategoryChange = (categoryId: string) => {
     setActiveCategoryId(categoryId);
-    persistTourState(answers, skippedIds, categoryId);
+    persistTourState(answers, selections, customNotes, skippedIds, categoryId);
     contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleAnswerChange = (questionId: string, value: string) => {
-    const nextAnswers = { ...answers, [questionId]: value };
-    const nextSkipped = value.trim()
+  const handleToggleOptionChip = (questionId: string, chip: string) => {
+    const currentSelected = selections[questionId] || [];
+    const exists = currentSelected.some((item) => item.toLowerCase() === chip.toLowerCase());
+    const nextSelected = exists
+      ? currentSelected.filter((item) => item.toLowerCase() !== chip.toLowerCase())
+      : [...currentSelected, chip];
+
+    const currentNote = customNotes[questionId] || '';
+    const compiled = compileTourQuestionAnswer(nextSelected, currentNote);
+    const nextSelections = { ...selections, [questionId]: nextSelected };
+    const nextAnswers = { ...answers, [questionId]: compiled };
+    const nextSkipped = compiled.trim()
       ? skippedIds.filter((id) => id !== questionId)
       : skippedIds;
+
+    setSelections(nextSelections);
     setAnswers(nextAnswers);
     setSkippedIds(nextSkipped);
     setConfirmReset(false);
-    persistTourState(nextAnswers, nextSkipped, activeCategoryId);
+    persistTourState(nextAnswers, nextSelections, customNotes, nextSkipped, activeCategoryId);
+  };
+
+  const handleCustomNoteChange = (questionId: string, note: string) => {
+    const currentSelected = selections[questionId] || [];
+    const compiled = compileTourQuestionAnswer(currentSelected, note);
+    const nextCustomNotes = { ...customNotes, [questionId]: note };
+    const nextAnswers = { ...answers, [questionId]: compiled };
+    const nextSkipped = compiled.trim()
+      ? skippedIds.filter((id) => id !== questionId)
+      : skippedIds;
+
+    setCustomNotes(nextCustomNotes);
+    setAnswers(nextAnswers);
+    setSkippedIds(nextSkipped);
+    setConfirmReset(false);
+    persistTourState(nextAnswers, selections, nextCustomNotes, nextSkipped, activeCategoryId);
   };
 
   const handleToggleSkip = (questionId: string) => {
@@ -110,17 +157,30 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
       ? skippedIds.filter((id) => id !== questionId)
       : [...skippedIds, questionId];
     setSkippedIds(nextSkipped);
-    persistTourState(answers, nextSkipped, activeCategoryId);
+    persistTourState(answers, selections, customNotes, nextSkipped, activeCategoryId);
   };
 
-  const handleApplySuggestionChip = (questionId: string, chip: string) => {
-    const existing = (answers[questionId] || '').trim();
-    const nextVal = existing
-      ? existing.includes(chip)
-        ? existing
-        : `${existing} · ${chip}`
-      : chip;
-    handleAnswerChange(questionId, nextVal);
+  const handleRandomizeCategoryVibe = () => {
+    const randomized = randomizeUnansweredCategoryVibe(activeCategory.id, {
+      answers,
+      selections,
+      customNotes,
+      skippedIds,
+    });
+    if (randomized.filledCount === 0) return;
+
+    setAnswers(randomized.answers);
+    setSelections(randomized.selections);
+    setCustomNotes(randomized.customNotes);
+    setSkippedIds(randomized.skippedIds);
+    setConfirmReset(false);
+    persistTourState(
+      randomized.answers,
+      randomized.selections,
+      randomized.customNotes,
+      randomized.skippedIds,
+      activeCategoryId
+    );
   };
 
   const handleAiSuggestQuestion = async (
@@ -149,8 +209,25 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
         signal: controller.signal,
         onRetryStatus: (st) => setSuggestRetry(st),
       });
-      if (suggestion.trim()) {
-        handleAnswerChange(questionId, suggestion.trim());
+      const cleanSuggestion = suggestion.trim();
+      if (cleanSuggestion) {
+        const currentSelected = selections[questionId] || [];
+        const compiled = compileTourQuestionAnswer(currentSelected, cleanSuggestion);
+        const nextCustomNotes = { ...customNotes, [questionId]: cleanSuggestion };
+        const nextAnswers = { ...answers, [questionId]: compiled };
+        const nextSkipped = skippedIds.filter((id) => id !== questionId);
+
+        setCustomNotes(nextCustomNotes);
+        setAnswers(nextAnswers);
+        setSkippedIds(nextSkipped);
+        setConfirmReset(false);
+        persistTourState(
+          nextAnswers,
+          selections,
+          nextCustomNotes,
+          nextSkipped,
+          activeCategoryId
+        );
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
@@ -172,10 +249,12 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
     }
     const firstId = GUIDED_TOUR_CATEGORIES[0].id;
     setAnswers({});
+    setSelections({});
+    setCustomNotes({});
     setSkippedIds([]);
     setActiveCategoryId(firstId);
     setConfirmReset(false);
-    persistTourState({}, [], firstId);
+    persistTourState({}, {}, {}, [], firstId);
   };
 
   const handleSynthesize = async () => {
@@ -228,7 +307,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             type="button"
             onClick={onBackToModes}
             aria-label="Back to Modes"
-            className="min-h-[36px] px-2.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#D4D4D8] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-2.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#D4D4D8] flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Modes</span>
@@ -241,7 +320,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
               </h2>
               <HelpTip
                 title="8 Categories · 41 Psychological Prompts"
-                body="Jump between any category freely. Every keystroke auto-saves locally, and you can skip prompts or request AI suggestions anchored to your prior answers."
+                body="Tap descriptors that fit the vibe, layer custom nuances below any prompt, or randomize remaining prompts in a category. Every selection auto-saves locally."
               />
             </div>
             <p className="text-[11px] text-[#71717A] font-mono tabular-nums truncate">
@@ -256,7 +335,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
           <button
             type="button"
             onClick={handleResetTourDraft}
-            className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap ${
+            className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
               confirmReset
                 ? 'border-red-500/60 bg-red-500/15 text-red-300'
                 : 'border-[#27272F] text-[#A1A1AA] hover:text-white'
@@ -270,7 +349,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             <button
               type="button"
               onClick={() => synthAbortRef.current?.abort()}
-              className="min-h-[36px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#D4D4D8] hover:border-[#D94A56]"
+              className="min-h-[36px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#D4D4D8] hover:border-[#D94A56] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
             >
               Cancel
             </button>
@@ -280,7 +359,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             type="button"
             onClick={handleSynthesize}
             disabled={progress.categoriesWithAnswers < 1 || isSynthesizing}
-            className="min-h-[36px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+            className="min-h-[36px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4A3AA]"
           >
             {isSynthesizing ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -300,7 +379,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Close Guided Tour"
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#27272F] text-[#A1A1AA] hover:text-white"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#27272F] text-[#A1A1AA] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -327,7 +406,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryChange(cat.id)}
-                className={`px-3 py-2.5 rounded-xl border text-left transition-colors shrink-0 md:shrink ${
+                className={`px-3 py-2.5 rounded-xl border text-left transition-colors shrink-0 md:shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
                   active
                     ? 'border-[#D94A56]/60 bg-[#D94A56]/12 text-white'
                     : 'border-transparent hover:bg-[#18181B] text-[#A1A1AA] hover:text-[#F4F4F5]'
@@ -374,32 +453,51 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             </div>
           )}
 
-          {/* Category Banner */}
-          <div className="max-w-3xl space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-[#D94A56]">
-                0{activeCategory.number} / 08
-              </span>
-              <h3 className="font-display text-xl font-semibold text-white">
-                {activeCategory.title}
-              </h3>
-              <HelpTip title={activeCategory.title} body={activeCategory.helpTip} />
+          {/* Category Banner + Randomize Vibe */}
+          <div className="max-w-3xl flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs tabular-nums text-[#D94A56]">
+                  0{activeCategory.number} / 08
+                </span>
+                <h3 className="font-display text-xl font-semibold text-white">
+                  {activeCategory.title}
+                </h3>
+                <HelpTip title={activeCategory.title} body={activeCategory.helpTip} />
+              </div>
+              <p className="text-xs text-[#A1A1AA]">{activeCategory.subtitle}</p>
             </div>
-            <p className="text-xs text-[#A1A1AA]">{activeCategory.subtitle}</p>
+
+            <button
+              type="button"
+              onClick={handleRandomizeCategoryVibe}
+              disabled={activeCategoryUnansweredCount === 0}
+              title={
+                activeCategoryUnansweredCount === 0
+                  ? 'All questions in this category already have answers'
+                  : 'Fill unanswered questions in this category with a cohesive vibe'
+              }
+              className="min-h-[36px] px-3 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#F4F4F5] flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+            >
+              <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
+              <span>Randomize Vibe</span>
+            </button>
           </div>
 
           {/* All Questions in Active Category */}
           <div className="max-w-3xl space-y-4">
             {activeCategory.questions.map((q) => {
-              const value = answers[q.id] || '';
-              const isAnswered = value.trim().length > 0;
+              const selectedChips = selections[q.id] || [];
+              const customNote = customNotes[q.id] || '';
+              const compiledValue = answers[q.id] || '';
+              const isAnswered = compiledValue.trim().length > 0;
               const isSkipped = !isAnswered && skippedIds.includes(q.id);
               const isSuggestingThis = suggestingQuestionId === q.id;
 
               return (
                 <div
                   key={q.id}
-                  className={`rounded-2xl border p-4 sm:p-5 space-y-3 transition-colors ${
+                  className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors ${
                     isSkipped
                       ? 'border-[#27272F]/60 bg-[#111114] opacity-75'
                       : isAnswered
@@ -423,7 +521,11 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                         {isAnswered && (
                           <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
                             <Check className="w-3 h-3" />
-                            <span>Answered</span>
+                            <span>
+                              {selectedChips.length > 0
+                                ? `${selectedChips.length} selected`
+                                : 'Custom'}
+                            </span>
                           </span>
                         )}
                         {isSkipped && (
@@ -434,35 +536,72 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                     </div>
                   </div>
 
-                  <textarea
-                    id={`tour-${q.id}`}
-                    rows={3}
-                    value={value}
-                    onChange={(e) => handleAnswerChange(q.id, e.target.value)}
-                    placeholder={q.placeholder}
-                    className="w-full rounded-xl border border-[#27272F] bg-[#09090B] p-3 text-sm text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56] leading-relaxed"
-                  />
+                  {/* Tap-to-Select Multi-Select Option Pills */}
+                  <div
+                    role="group"
+                    aria-label={`${q.title} options`}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                  >
+                    {q.suggestions.map((chip) => {
+                      const isSelected = selectedChips.some(
+                        (item) => item.toLowerCase() === chip.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => handleToggleOptionChip(q.id, chip)}
+                          className={`min-h-[40px] px-3 py-2 rounded-xl border text-left text-xs leading-snug transition-colors flex items-start gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
+                            isSelected
+                              ? 'border-[#D94A56] bg-[#D94A56]/15 text-white'
+                              : 'border-[#27272F] bg-[#09090B] hover:border-[#D94A56]/60 text-[#D4D4D8] hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected
+                                ? 'border-[#D94A56] bg-[#D94A56] text-white'
+                                : 'border-[#3F3F46] bg-transparent text-transparent'
+                            }`}
+                          >
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                          <span className="flex-1">{chip}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  {/* Suggestion Chips */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {q.suggestions.map((chip) => (
+                  {/* Compact Optional Custom Detail Input */}
+                  <div className="relative flex items-center">
+                    <input
+                      id={`tour-${q.id}`}
+                      type="text"
+                      value={customNote}
+                      onChange={(e) => handleCustomNoteChange(q.id, e.target.value)}
+                      placeholder={`Add custom detail… (${q.placeholder})`}
+                      aria-label={`${q.title} custom detail`}
+                      className="w-full min-h-[38px] rounded-xl border border-[#27272F] bg-[#09090B] px-3 py-2 pr-8 text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
+                    />
+                    {customNote.length > 0 && (
                       <button
-                        key={chip}
                         type="button"
-                        onClick={() => handleApplySuggestionChip(q.id, chip)}
-                        className="px-2.5 py-1 rounded-lg border border-[#27272F] bg-[#09090B] hover:border-[#D94A56]/70 text-[11px] text-[#A1A1AA] hover:text-white text-left transition-colors"
+                        onClick={() => handleCustomNoteChange(q.id, '')}
+                        aria-label={`Clear custom detail for ${q.title}`}
+                        className="absolute right-2 p-1 rounded-md text-[#71717A] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
                       >
-                        + {chip}
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    )}
                   </div>
 
                   {/* Per-question Actions */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => handleToggleSkip(q.id)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 ${
+                      className={`min-h-[32px] px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
                         isSkipped
                           ? 'border-[#D94A56]/50 bg-[#D94A56]/10 text-[#F4A3AA]'
                           : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
@@ -482,7 +621,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                         <button
                           type="button"
                           onClick={() => suggestAbortRef.current?.abort()}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#27272F] text-[11px] text-[#D4D4D8]"
+                          className="min-h-[32px] px-2.5 py-1.5 rounded-lg border border-[#27272F] text-[11px] text-[#D4D4D8] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
                         >
                           Cancel
                         </button>
@@ -498,7 +637,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                           )
                         }
                         disabled={Boolean(suggestingQuestionId)}
-                        className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-[11px] font-medium text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-45"
+                        className="min-h-[32px] px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-[11px] font-medium text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-45 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
                       >
                         {isSuggestingThis ? (
                           <Loader2 className="w-3 h-3 animate-spin text-[#D94A56]" />
@@ -526,7 +665,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
               onClick={() =>
                 handleCategoryChange(GUIDED_TOUR_CATEGORIES[activeCategoryIndex - 1].id)
               }
-              className="min-h-[40px] px-4 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-35"
+              className="min-h-[40px] px-4 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-35 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Previous Category</span>
@@ -538,7 +677,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 onClick={() =>
                   handleCategoryChange(GUIDED_TOUR_CATEGORIES[activeCategoryIndex + 1].id)
                 }
-                className="min-h-[40px] px-4 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-white flex items-center gap-1.5"
+                className="min-h-[40px] px-4 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
               >
                 <span>Next Category</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -548,7 +687,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 type="button"
                 onClick={handleSynthesize}
                 disabled={progress.categoriesWithAnswers < 1 || isSynthesizing}
-                className="min-h-[40px] px-5 rounded-xl bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40"
+                className="min-h-[40px] px-5 rounded-xl bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4A3AA]"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Synthesize Full Soul ({progress.answeredCount})</span>

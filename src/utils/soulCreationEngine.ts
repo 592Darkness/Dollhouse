@@ -25,6 +25,8 @@ export const TOUR_DRAFT_STORAGE_KEY = 'soul_engine_guided_tour_draft_v1';
 
 export interface GuidedTourDraft {
   answers: Record<string, string>;
+  selections?: Record<string, string[]>;
+  customNotes?: Record<string, string>;
   skippedIds: string[];
   activeCategoryId: string;
   updatedAt: number;
@@ -615,9 +617,173 @@ export function buildGroupedTourPayload(
   return groups;
 }
 
+export interface GuidedTourInteractiveState {
+  answers: Record<string, string>;
+  selections: Record<string, string[]>;
+  customNotes: Record<string, string>;
+  skippedIds: string[];
+}
+
+export function compileTourQuestionAnswer(
+  selectedChips: string[],
+  customNote: string
+): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawChip of selectedChips) {
+    const clean = typeof rawChip === 'string' ? rawChip.trim() : '';
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(clean);
+  }
+
+  const cleanNote = typeof customNote === 'string' ? customNote.trim() : '';
+  if (cleanNote && !seen.has(cleanNote.toLowerCase())) {
+    parts.push(cleanNote);
+  }
+
+  return parts.join(' · ');
+}
+
+export function hydrateTourDraftState(draft: GuidedTourDraft): {
+  answers: Record<string, string>;
+  selections: Record<string, string[]>;
+  customNotes: Record<string, string>;
+} {
+  const answers: Record<string, string> = {};
+  const selections: Record<string, string[]> = {};
+  const customNotes: Record<string, string> = {};
+
+  for (const q of ALL_TOUR_QUESTIONS) {
+    const rawSelection = draft.selections?.[q.id];
+    const rawNote = draft.customNotes?.[q.id];
+    const hasExplicitSelection = Array.isArray(rawSelection);
+    const hasExplicitNote = typeof rawNote === 'string';
+
+    if (hasExplicitSelection || hasExplicitNote) {
+      const cleanSelection = hasExplicitSelection
+        ? rawSelection.map((item) => String(item).trim()).filter(Boolean)
+        : [];
+      const cleanNote = hasExplicitNote ? rawNote : '';
+      selections[q.id] = cleanSelection;
+      customNotes[q.id] = cleanNote;
+      const compiled = compileTourQuestionAnswer(cleanSelection, cleanNote);
+      if (compiled) {
+        answers[q.id] = compiled;
+      }
+      continue;
+    }
+
+    const legacyAnswer = (draft.answers?.[q.id] || '').trim();
+    if (!legacyAnswer) continue;
+
+    const segments = legacyAnswer
+      .split(/\s*·\s*/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const suggestionLookup = new Map(
+      q.suggestions.map((item) => [item.trim().toLowerCase(), item.trim()])
+    );
+    const matchedChips: string[] = [];
+    const leftoverParts: string[] = [];
+
+    for (const seg of segments) {
+      const canonical = suggestionLookup.get(seg.toLowerCase());
+      if (canonical && !matchedChips.includes(canonical)) {
+        matchedChips.push(canonical);
+      } else {
+        leftoverParts.push(seg);
+      }
+    }
+
+    selections[q.id] = matchedChips;
+    customNotes[q.id] = leftoverParts.join(' · ');
+    answers[q.id] = compileTourQuestionAnswer(matchedChips, customNotes[q.id]) || legacyAnswer;
+  }
+
+  return { answers, selections, customNotes };
+}
+
+export function isTourQuestionAnswered(
+  questionId: string,
+  state: Pick<GuidedTourInteractiveState, 'answers' | 'selections' | 'customNotes'>
+): boolean {
+  const selected = state.selections[questionId];
+  if (Array.isArray(selected) && selected.some((item) => item.trim().length > 0)) {
+    return true;
+  }
+  const custom = state.customNotes[questionId];
+  if (typeof custom === 'string' && custom.trim().length > 0) {
+    return true;
+  }
+  const compiled = state.answers[questionId];
+  return typeof compiled === 'string' && compiled.trim().length > 0;
+}
+
+export function randomizeUnansweredCategoryVibe(
+  categoryId: string,
+  state: GuidedTourInteractiveState,
+  rng: () => number = Math.random
+): GuidedTourInteractiveState & { filledCount: number } {
+  const category = GUIDED_TOUR_CATEGORIES.find((cat) => cat.id === categoryId);
+  const nextAnswers = { ...state.answers };
+  const nextSelections: Record<string, string[]> = { ...state.selections };
+  const nextCustomNotes = { ...state.customNotes };
+  const skippedSet = new Set(state.skippedIds);
+
+  if (!category) {
+    return {
+      answers: nextAnswers,
+      selections: nextSelections,
+      customNotes: nextCustomNotes,
+      skippedIds: Array.from(skippedSet),
+      filledCount: 0,
+    };
+  }
+
+  let filledCount = 0;
+
+  for (const q of category.questions) {
+    if (isTourQuestionAnswered(q.id, state)) {
+      continue;
+    }
+    const pool = q.suggestions.map((item) => item.trim()).filter(Boolean);
+    if (pool.length === 0) continue;
+
+    const shuffled = [...pool];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.min(i, Math.floor(Math.max(0, Math.min(0.999999, rng())) * (i + 1)));
+      const tmp = shuffled[i];
+      shuffled[i] = shuffled[j];
+      shuffled[j] = tmp;
+    }
+
+    const pickCount = pool.length >= 2 && rng() >= 0.35 ? 2 : 1;
+    const picked = shuffled.slice(0, pickCount);
+    nextSelections[q.id] = picked;
+    nextCustomNotes[q.id] = nextCustomNotes[q.id] || '';
+    nextAnswers[q.id] = compileTourQuestionAnswer(picked, nextCustomNotes[q.id]);
+    skippedSet.delete(q.id);
+    filledCount += 1;
+  }
+
+  return {
+    answers: nextAnswers,
+    selections: nextSelections,
+    customNotes: nextCustomNotes,
+    skippedIds: Array.from(skippedSet),
+    filledCount,
+  };
+}
+
 export function loadTourDraft(): GuidedTourDraft {
   const fallback: GuidedTourDraft = {
     answers: {},
+    selections: {},
+    customNotes: {},
     skippedIds: [],
     activeCategoryId: GUIDED_TOUR_CATEGORIES[0].id,
     updatedAt: 0,
@@ -628,8 +794,26 @@ export function loadTourDraft(): GuidedTourDraft {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<GuidedTourDraft>;
     const validCatIds = new Set(GUIDED_TOUR_CATEGORIES.map((c) => c.id));
+    const normalizedSelections: Record<string, string[]> = {};
+    if (parsed.selections && typeof parsed.selections === 'object') {
+      for (const [key, val] of Object.entries(parsed.selections)) {
+        if (Array.isArray(val)) {
+          normalizedSelections[key] = val.map(String).map((s) => s.trim()).filter(Boolean);
+        }
+      }
+    }
+    const normalizedCustomNotes: Record<string, string> = {};
+    if (parsed.customNotes && typeof parsed.customNotes === 'object') {
+      for (const [key, val] of Object.entries(parsed.customNotes)) {
+        if (typeof val === 'string') {
+          normalizedCustomNotes[key] = val;
+        }
+      }
+    }
     return {
       answers: parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {},
+      selections: normalizedSelections,
+      customNotes: normalizedCustomNotes,
       skippedIds: Array.isArray(parsed.skippedIds) ? parsed.skippedIds.map(String) : [],
       activeCategoryId:
         typeof parsed.activeCategoryId === 'string' && validCatIds.has(parsed.activeCategoryId)

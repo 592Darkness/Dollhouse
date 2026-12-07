@@ -215,21 +215,52 @@ app.use(express.json({ limit: '20mb' }));
 
 const STREAM_FALLBACK_MODEL = 'gemini-flash-lite-latest';
 
+function extractHttpStatus(err: unknown): number {
+  if (!err || typeof err !== 'object') return 0;
+  return Number(
+    (err as { status?: unknown; statusCode?: unknown; httpStatus?: unknown }).status ??
+      (err as { statusCode?: unknown }).statusCode ??
+      (err as { httpStatus?: unknown }).httpStatus ??
+      0
+  );
+}
+
 function isStreamModelOrConfigError(err: unknown): boolean {
   if (!err) return false;
-  const status =
-    typeof err === 'object'
-      ? Number(
-          (err as { status?: unknown; statusCode?: unknown }).status ??
-            (err as { statusCode?: unknown }).statusCode ??
-            0
-        )
-      : 0;
+  const status = extractHttpStatus(err);
   const msg = err instanceof Error ? err.message : String(err);
   return (
     status === 404 ||
+    status === 400 ||
     /\b404\b|not[ _]?found|INVALID_ARGUMENT|unsupported model/i.test(msg)
   );
+}
+
+function isAuthError(err: unknown): boolean {
+  const status = extractHttpStatus(err);
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    status === 401 ||
+    status === 403 ||
+    /PERMISSION_DENIED|API_KEY_INVALID|invalid api key|api key was rejected/i.test(msg)
+  );
+}
+
+function extractResponseText(response: {
+  text?: string;
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+  }>;
+}): string {
+  if (typeof response.text === 'string' && response.text.trim()) {
+    return response.text;
+  }
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
 }
 
 // 1. Streaming Chat (supports Multimodal Image Vision + Google Search + URL Context + Resilient Retry)
@@ -252,7 +283,8 @@ app.post('/api/chat/stream', async (req, res) => {
   };
 
   try {
-    if (!process.env.GEMINI_API_KEY) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
       sendEvent({
         error:
           'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets to chat with Souls.',
@@ -287,8 +319,8 @@ app.post('/api/chat/stream', async (req, res) => {
 
     const sourceMap = new Map<string, { title: string; uri: string }>();
     let fullText = '';
-    let activeModel = model;
-    let usedStreamFallback = false;
+    let usedModel = model;
+    let finishReason = '';
 
     const collectGroundingSources = (
       candidates?: Array<{
@@ -311,6 +343,7 @@ app.post('/api/chat/stream', async (req, res) => {
     };
 
     const runStreamPass = async (targetModel: string, includeThinking: boolean) => {
+      usedModel = targetModel;
       const targetThinkingLevel = includeThinking
         ? resolveThinkingLevel(targetModel, thinkingMode)
         : undefined;
@@ -328,6 +361,12 @@ app.post('/api/chat/stream', async (req, res) => {
 
       for await (const chunk of stream) {
         if (clientClosed) break;
+        const chunkReason =
+          chunk.candidates?.[0]?.finishReason ||
+          (chunk as { promptFeedback?: { blockReason?: string } }).promptFeedback?.blockReason;
+        if (chunkReason) {
+          finishReason = String(chunkReason);
+        }
         if (chunk.text) {
           fullText += chunk.text;
           sendEvent({ chunk: chunk.text });
@@ -336,45 +375,65 @@ app.post('/api/chat/stream', async (req, res) => {
       }
     };
 
-    await withAutoRetry(
-      async () => {
-        if (fullText.length > 0) {
-          throw new FatalApiError('Stream interrupted after partial output.');
-        }
-
-        try {
-          await runStreamPass(activeModel, !usedStreamFallback);
-        } catch (streamErr) {
-          if (
-            !usedStreamFallback &&
-            fullText.length === 0 &&
-            !isAbortError(streamErr) &&
-            !abortController.signal.aborted &&
-            isStreamModelOrConfigError(streamErr)
-          ) {
-            usedStreamFallback = true;
-            activeModel = STREAM_FALLBACK_MODEL;
-            await runStreamPass(STREAM_FALLBACK_MODEL, false);
-            return;
+    try {
+      await withAutoRetry(
+        async () => {
+          if (fullText.length > 0) {
+            throw new FatalApiError('Stream interrupted after partial output.');
           }
-          throw streamErr;
-        }
-      },
-      {
-        signal: abortController.signal,
-        maxRetries: 1,
-        onRetry: (info) => {
-          sendEvent({
-            retrying: true,
-            attempt: info.attempt,
-            delayMs: info.delayMs,
-            reason: info.reason,
-          });
+          try {
+            await runStreamPass(model, true);
+          } catch (err) {
+            if (isStreamModelOrConfigError(err)) {
+              const msg = err instanceof Error ? err.message : String(err);
+              throw new FatalApiError(msg, extractHttpStatus(err) || undefined);
+            }
+            throw err;
+          }
         },
+        {
+          signal: abortController.signal,
+          maxRetries: 1,
+          onRetry: (info) => {
+            sendEvent({
+              retrying: true,
+              attempt: info.attempt,
+              delayMs: info.delayMs,
+              reason: info.reason,
+            });
+          },
+        }
+      );
+    } catch (primaryErr) {
+      if (
+        isAbortError(primaryErr) ||
+        clientClosed ||
+        abortController.signal.aborted ||
+        isAuthError(primaryErr) ||
+        fullText.length > 0
+      ) {
+        throw primaryErr;
       }
-    );
+    }
 
     if (!fullText.trim() && !clientClosed && !abortController.signal.aborted) {
+      try {
+        await runStreamPass(STREAM_FALLBACK_MODEL, false);
+      } catch (streamFallbackErr) {
+        if (
+          isAbortError(streamFallbackErr) ||
+          clientClosed ||
+          abortController.signal.aborted ||
+          isAuthError(streamFallbackErr) ||
+          fullText.length > 0
+        ) {
+          throw streamFallbackErr;
+        }
+      }
+    }
+
+    if (!fullText.trim() && !clientClosed && !abortController.signal.aborted) {
+      usedModel = STREAM_FALLBACK_MODEL;
       const fallbackResponse = await ai.models.generateContent({
         model: STREAM_FALLBACK_MODEL,
         contents,
@@ -385,18 +444,22 @@ app.post('/api/chat/stream', async (req, res) => {
         },
       });
 
-      const fallbackText = (fallbackResponse.text || '').trim();
+      const responseReason =
+        fallbackResponse.candidates?.[0]?.finishReason ||
+        (fallbackResponse as { promptFeedback?: { blockReason?: string } }).promptFeedback
+          ?.blockReason;
+      if (responseReason) {
+        finishReason = String(responseReason);
+      }
+
+      const fallbackText = extractResponseText(fallbackResponse).trim();
       if (fallbackText) {
         fullText = fallbackText;
         sendEvent({ chunk: fallbackText });
         collectGroundingSources(fallbackResponse.candidates);
       } else {
-        const modelsLabel =
-          model === STREAM_FALLBACK_MODEL
-            ? STREAM_FALLBACK_MODEL
-            : `${model} (and fallback ${STREAM_FALLBACK_MODEL})`;
         sendEvent({
-          error: `Model ${modelsLabel} returned an empty response.`,
+          error: `Empty response from model "${usedModel}" (finishReason=${finishReason || 'unknown'}, keyConfigured=${Boolean(apiKey)})`,
         });
         if (!res.writableEnded) res.end();
         return;

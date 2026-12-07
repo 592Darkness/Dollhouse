@@ -8,6 +8,17 @@ export interface SupabaseAuthConfig {
 
 const CONFIG_STORAGE_KEY = 'soul_engine_supabase_auth_config';
 
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  '293904017249-7bh2ivufv88gb5lcu3f34bt0tmm6re3e.apps.googleusercontent.com';
+
+function sanitizeGoogleClientId(raw: string | undefined | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed.startsWith('GOCSPX-')) {
+    return '';
+  }
+  return trimmed;
+}
+
 function readBuildEnv(): {
   supabaseUrl: string;
   supabaseAnonKey: string;
@@ -47,16 +58,17 @@ function readBuildEnv(): {
     procEnv?.VITE_SUPABASE_ANON_KEY ||
     '';
 
-  const googleClientId =
+  const envGoogleClientId = sanitizeGoogleClientId(
     viteGoogleClientId ||
-    procEnv?.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
-    procEnv?.VITE_GOOGLE_CLIENT_ID ||
-    '';
+      procEnv?.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+      procEnv?.VITE_GOOGLE_CLIENT_ID ||
+      ''
+  );
 
   return {
     supabaseUrl: String(supabaseUrl).trim(),
     supabaseAnonKey: String(supabaseAnonKey).trim(),
-    googleClientId: String(googleClientId).trim(),
+    googleClientId: envGoogleClientId || DEFAULT_GOOGLE_CLIENT_ID,
   };
 }
 
@@ -79,10 +91,12 @@ export function loadAuthConfig(): SupabaseAuthConfig {
     }
   }
 
+  const localGoogleClientId = sanitizeGoogleClientId(localConfig.googleClientId);
+
   return {
     supabaseUrl: localConfig.supabaseUrl?.trim() || envCfg.supabaseUrl,
     supabaseAnonKey: localConfig.supabaseAnonKey?.trim() || envCfg.supabaseAnonKey,
-    googleClientId: localConfig.googleClientId?.trim() || envCfg.googleClientId,
+    googleClientId: localGoogleClientId || envCfg.googleClientId,
   };
 }
 

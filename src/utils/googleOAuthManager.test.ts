@@ -275,12 +275,22 @@ test('extractUserProfile extracts user fields cleanly without external placehold
   assert.equal(extractUserProfile(null), null);
 });
 
-test('loadAuthConfig reads NEXT_PUBLIC_ env vars cleanly without hardcoded Google Client ID', () => {
+test('loadAuthConfig defaults to configured Web Client ID, ignores GOCSPX secrets, and allows NEXT_PUBLIC_ override', () => {
   const prevId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
   delete process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
   try {
-    const emptyCfg = loadAuthConfig();
-    assert.equal(emptyCfg.googleClientId, '');
+    const defaultCfg = loadAuthConfig();
+    assert.equal(
+      defaultCfg.googleClientId,
+      '293904017249-7bh2ivufv88gb5lcu3f34bt0tmm6re3e.apps.googleusercontent.com'
+    );
+
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'GOCSPX-wrong-secret-value';
+    const sanitizedCfg = loadAuthConfig();
+    assert.equal(
+      sanitizedCfg.googleClientId,
+      '293904017249-7bh2ivufv88gb5lcu3f34bt0tmm6re3e.apps.googleusercontent.com'
+    );
 
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'env-client-123.apps.googleusercontent.com';
     const envCfg = loadAuthConfig();

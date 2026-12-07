@@ -1,9 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, Loader2, Mic, Play, Sparkles, Upload, Volume2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AudioLines,
+  Loader2,
+  Mic,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
 import type { Soul, VoiceName } from '../types/soul';
 import { analyzeVoiceCloneSample, synthesizeSoulVoice } from '../services/geminiClient';
 import { HelpTip } from './HelpTip';
 import { VoiceAuditionSelector } from './soulStudio/VoiceAuditionSelector';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 
 interface VoiceLabModalProps {
   open: boolean;
@@ -31,7 +44,18 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [audioStage, setAudioStage] = useState<'idle' | 'synthesizing' | 'buffering' | 'playing' | 'error'>('idle');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (activeSoul && !selectedSoulId) {
@@ -72,6 +96,13 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
 
   const handlePreviewVoice = async () => {
     if (!sampleText.trim() || !targetSoul) return;
+    if (audioStage === 'playing') {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      setAudioStage('idle');
+      return;
+    }
+    setAudioStage('synthesizing');
     setIsSynthesizing(true);
     setStatusMsg(null);
     try {
@@ -83,10 +114,29 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
         clonedVoiceProfile: targetSoul.clonedVoiceProfile,
       });
       setPreviewAudioUrl(url);
+      setAudioStage('buffering');
+
       const audio = new Audio(url);
-      await audio.play().catch(() => {});
+      audioRef.current = audio;
+
+      audio.onplaying = () => {
+        setAudioStage('playing');
+      };
+      audio.onended = () => {
+        audioRef.current = null;
+        setAudioStage('idle');
+      };
+      audio.onerror = () => {
+        audioRef.current = null;
+        setAudioStage('error');
+        setStatusMsg('Audio failed to decode or playback error occurred.');
+      };
+
+      await audio.play();
+      setAudioStage('playing');
     } catch (err) {
-      setStatusMsg((err as Error).message);
+      setAudioStage('error');
+      setStatusMsg((err as Error).message || 'Voice synthesis failed.');
     } finally {
       setIsSynthesizing(false);
     }
@@ -223,22 +273,61 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   onChange={(e) => setSampleText(e.target.value)}
                   className="w-full rounded-lg border border-[#272730] bg-[#16161B] p-2.5 text-xs"
                 />
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={handlePreviewVoice}
-                    disabled={isSynthesizing}
-                    className="min-h-[38px] px-4 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                    disabled={audioStage === 'synthesizing'}
+                    className={`min-h-[38px] px-4 rounded-xl font-semibold flex items-center justify-center gap-2 transition-all ${
+                      audioStage === 'error'
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                        : audioStage === 'playing'
+                        ? 'bg-[#c43e49] hover:bg-[#b0343e] text-white animate-pulse'
+                        : 'bg-[#D94A56] hover:bg-[#c43e49] text-white'
+                    } disabled:opacity-50`}
                   >
-                    {isSynthesizing ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {audioStage === 'synthesizing' ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                        <span>Synthesizing voice...</span>
+                      </>
+                    ) : audioStage === 'buffering' ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
+                        <span>Buffering audio...</span>
+                      </>
+                    ) : audioStage === 'playing' ? (
+                      <>
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>Stop Preview</span>
+                      </>
+                    ) : audioStage === 'error' ? (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Retry Preview</span>
+                      </>
                     ) : (
-                      <Play className="w-3.5 h-3.5" />
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Generate &amp; Play</span>
+                      </>
                     )}
-                    {isSynthesizing ? 'Synthesizing...' : 'Generate & Play'}
                   </button>
+
                   {previewAudioUrl && (
-                    <audio controls src={previewAudioUrl} className="h-8 flex-1 max-w-[240px]" />
+                    <div className="flex-1 max-w-sm">
+                      <VoiceNotePlayer
+                        src={previewAudioUrl}
+                        title={`${targetSoul?.name || 'Soul'} Preview`}
+                        onPlayStart={() => {
+                          if (audioRef.current) {
+                            audioRef.current.pause();
+                            audioRef.current = null;
+                            setAudioStage('idle');
+                          }
+                        }}
+                      />
+                    </div>
                   )}
                 </div>
               </div>

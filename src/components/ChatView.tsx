@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Camera,
   CheckCheck,
   ChevronLeft,
@@ -12,6 +13,7 @@ import {
   Globe,
   ImagePlus,
   Layers,
+  Loader2,
   MessageSquarePlus,
   Mic,
   MicOff,
@@ -35,6 +37,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 import type {
   AppSettings,
   CalendarEvent,
@@ -218,6 +221,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
   const [playingMsgId, setPlayingMsgId] = useState<string | null>(null);
   const [loadingTtsId, setLoadingTtsId] = useState<string | null>(null);
+  const [msgAudioStates, setMsgAudioStates] = useState<
+    Record<string, { state: 'idle' | 'synthesizing' | 'buffering' | 'playing' | 'error'; error?: string }>
+  >({});
+  const [isGeneratingVoiceNote, setIsGeneratingVoiceNote] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
 
@@ -1126,6 +1133,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setAttachOpen(false);
     if (isStreaming || activeGroup || !activeSoul || !target) return;
     setErrorMsg(null);
+    setIsGeneratingVoiceNote(true);
     setLoadingTtsId('new-voicenote');
     try {
       const lastUser = [...messages].reverse().find((m) => m.role === 'user');
@@ -1158,6 +1166,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
+      setIsGeneratingVoiceNote(false);
       setLoadingTtsId(null);
     }
   };
@@ -1181,6 +1190,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
 
     setLoadingTtsId(msg.id);
+    setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'synthesizing' } }));
     if (!options?.silent) {
       setErrorMsg(null);
     }
@@ -1196,27 +1206,55 @@ export const ChatView: React.FC<ChatViewProps> = ({
           clonedVoiceProfile: speaker.clonedVoiceProfile,
         }));
 
-      if (playbackSeqRef.current !== seq) return;
+      if (playbackSeqRef.current !== seq) {
+        setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
+        return;
+      }
       if (options?.silent && (!settingsRef.current.autoSpeak || activeGroupRef.current)) {
+        setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
         return;
       }
 
+      setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'buffering' } }));
+
       const audio = new Audio(dataUrl);
       audioRef.current = audio;
-      setPlayingMsgId(msg.id);
+
+      audio.onwaiting = () => {
+        if (audioRef.current === audio && playbackSeqRef.current === seq) {
+          setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'buffering' } }));
+        }
+      };
+
+      audio.onplaying = () => {
+        if (audioRef.current === audio && playbackSeqRef.current === seq) {
+          setPlayingMsgId(msg.id);
+          setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'playing' } }));
+        }
+      };
+
       audio.onended = () => {
         if (audioRef.current === audio) {
           audioRef.current = null;
           setPlayingMsgId(null);
+          setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
         }
       };
+
       audio.onerror = () => {
         if (audioRef.current === audio) {
           audioRef.current = null;
           setPlayingMsgId(null);
+          setMsgAudioStates((prev) => ({
+            ...prev,
+            [msg.id]: { state: 'error', error: 'Audio decoding or playback failed.' },
+          }));
         }
       };
+
       await audio.play();
+      setPlayingMsgId(msg.id);
+      setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'playing' } }));
     } catch (err) {
       if (playbackSeqRef.current === seq) {
         if (audioRef.current) {
@@ -1224,8 +1262,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
           audioRef.current = null;
         }
         setPlayingMsgId(null);
+        const errMessage = (err as Error).message || 'Could not play voice reply.';
+        setMsgAudioStates((prev) => ({
+          ...prev,
+          [msg.id]: { state: 'error', error: errMessage },
+        }));
         if (!options?.silent) {
-          setErrorMsg((err as Error).message || 'Could not play voice reply.');
+          setErrorMsg(errMessage);
         }
       }
     } finally {
@@ -1258,6 +1301,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
       setPlayingMsgId(null);
       setLoadingTtsId(null);
+      setMsgAudioStates({});
     }
     onUpdateSettings({ autoSpeak: next });
   };
@@ -1269,6 +1313,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       audioRef.current?.pause();
       audioRef.current = null;
       setPlayingMsgId(null);
+      setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
       return;
     }
     await playReplyVoice(msg, undefined, { silent: false });
@@ -2000,7 +2045,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     )}
 
                     {msg.audioUrl && (
-                      <audio controls src={msg.audioUrl} className="mb-2 h-9 w-56 max-w-full" />
+                      <VoiceNotePlayer
+                        src={msg.audioUrl}
+                        title={`${speaker?.name || 'Soul'} Voice Note`}
+                        className="mb-2 max-w-sm w-full"
+                        onPlayStart={() => {
+                          if (audioRef.current) {
+                            audioRef.current.pause();
+                            audioRef.current = null;
+                            setPlayingMsgId(null);
+                          }
+                        }}
+                      />
                     )}
 
                     {isEditing ? (
@@ -2192,15 +2248,87 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                       {!isUser && speaker && (
                         <>
+                          {/* Granular status indicators for audio action */}
+                          {msgAudioStates[msg.id]?.state && msgAudioStates[msg.id].state !== 'idle' && (
+                            <div className="flex items-center gap-1.5 mr-0.5">
+                              {msgAudioStates[msg.id].state === 'synthesizing' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-medium animate-pulse">
+                                  <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
+                                  Synthesizing...
+                                </span>
+                              )}
+                              {msgAudioStates[msg.id].state === 'buffering' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[11px] font-medium">
+                                  <Loader2 className="w-3 h-3 animate-spin text-cyan-400" />
+                                  Buffering...
+                                </span>
+                              )}
+                              {msgAudioStates[msg.id].state === 'playing' && (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#D94A56]/15 border border-[#D94A56]/30 text-[#D94A56] text-[11px] font-medium">
+                                  <span className="flex items-center gap-0.5 h-3">
+                                    <span className="w-0.5 h-2 bg-[#D94A56] animate-pulse rounded-full" />
+                                    <span className="w-0.5 h-3 bg-[#D94A56] animate-pulse delay-75 rounded-full" />
+                                    <span className="w-0.5 h-1.5 bg-[#D94A56] animate-pulse delay-150 rounded-full" />
+                                  </span>
+                                  Playing
+                                </span>
+                              )}
+                              {msgAudioStates[msg.id].state === 'error' && (
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-950/60 border border-red-500/40 text-red-300 text-[11px]"
+                                  title={msgAudioStates[msg.id].error || 'Audio generation failed'}
+                                >
+                                  <AlertCircle className="w-3 h-3 text-red-400 shrink-0" />
+                                  <span className="truncate max-w-[100px] sm:max-w-[140px]">
+                                    {msgAudioStates[msg.id].error ? 'Audio failed' : 'Failed'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSpeak(msg)}
+                                    className="text-red-200 hover:text-white underline font-semibold flex items-center gap-0.5 ml-0.5 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    Retry
+                                  </button>
+                                </span>
+                              )}
+                            </div>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => handleSpeak(msg)}
-                            disabled={loadingTtsId === msg.id}
-                            aria-label={`Play voice for ${speaker.name}`}
-                            className="p-1.5 rounded-lg hover:bg-white/5 flex items-center gap-1"
+                            disabled={msgAudioStates[msg.id]?.state === 'synthesizing'}
+                            aria-label={
+                              playingMsgId === msg.id
+                                ? `Stop voice for ${speaker.name}`
+                                : msgAudioStates[msg.id]?.state === 'error'
+                                ? `Retry voice for ${speaker.name}`
+                                : `Play voice for ${speaker.name}`
+                            }
+                            title={
+                              msgAudioStates[msg.id]?.state === 'error'
+                                ? `Error: ${msgAudioStates[msg.id]?.error || 'Failed'}. Click to retry.`
+                                : msgAudioStates[msg.id]?.state === 'synthesizing'
+                                ? 'Synthesizing voice...'
+                                : msgAudioStates[msg.id]?.state === 'buffering'
+                                ? 'Buffering audio...'
+                                : playingMsgId === msg.id
+                                ? 'Stop voice readout'
+                                : `Play voice for ${speaker.name}`
+                            }
+                            className={`p-1.5 rounded-lg hover:bg-white/5 flex items-center gap-1 transition-colors ${
+                              msgAudioStates[msg.id]?.state === 'error' ? 'text-red-400 hover:text-red-300' : ''
+                            }`}
                           >
-                            {playingMsgId === msg.id ? (
+                            {msgAudioStates[msg.id]?.state === 'synthesizing' ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                            ) : msgAudioStates[msg.id]?.state === 'buffering' ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                            ) : playingMsgId === msg.id ? (
                               <VolumeX className="w-3.5 h-3.5 text-[#D94A56]" />
+                            ) : msgAudioStates[msg.id]?.state === 'error' ? (
+                              <RotateCcw className="w-3.5 h-3.5 text-red-400" />
                             ) : (
                               <Volume2 className="w-3.5 h-3.5" />
                             )}
@@ -2313,6 +2441,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   Typing…{queuedCount > 0 ? ` (${queuedCount} queued)` : ''}
                 </span>
               )}
+            </div>
+          </div>
+        )}
+
+        {isGeneratingVoiceNote && (
+          <div className="flex gap-2.5 max-w-2xl mx-auto justify-start animate-pulse">
+            <SoulAvatar
+              name={activeSoul?.name || 'Soul'}
+              src={activeSoul?.avatarUrl}
+              size="sm"
+            />
+            <div className="rounded-2xl rounded-bl-sm px-4 py-3 bg-[#16161B] border border-amber-500/30 text-[#F2F2F5] shadow-sm">
+              <div className="flex items-center gap-2.5 text-xs">
+                <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
+                <div>
+                  <div className="font-semibold text-amber-200">Recording & synthesizing voice note...</div>
+                  <div className="text-[11px] text-[#A0A0AB]">Generating spoken audio with {activeSoul?.name || 'companion'}</div>
+                </div>
+              </div>
             </div>
           </div>
         )}

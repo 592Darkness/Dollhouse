@@ -1,23 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Brain,
   Clock,
   Download,
   Eye,
   Hand,
+  Loader2,
   Lock,
   MessageSquareText,
   Mic,
   Network,
   Palette,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
   Unlock,
   Upload,
   User,
   Volume2,
+  VolumeX,
   Wand2,
 } from 'lucide-react';
 import {
@@ -191,6 +196,9 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   const [vrmUrlInput, setVrmUrlInput] = useState(draft.avatarConfig?.vrmUrl || '');
   const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
   const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const [voicePlayState, setVoicePlayState] = useState<'idle' | 'synthesizing' | 'buffering' | 'playing' | 'error'>('idle');
+  const [voiceErrorMsg, setVoiceErrorMsg] = useState<string | null>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [isCloningVoice, setIsCloningVoice] = useState(false);
   const [cloneNotes, setCloneNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -307,8 +315,16 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   };
 
   const handlePreviewVoice = async () => {
+    if (voicePlayState === 'playing') {
+      voiceAudioRef.current?.pause();
+      voiceAudioRef.current = null;
+      setVoicePlayState('idle');
+      return;
+    }
+    setVoicePlayState('synthesizing');
     setIsTestingVoice(true);
     setErrorMsg(null);
+    setVoiceErrorMsg(null);
     try {
       const sample =
         form.exampleMessage ||
@@ -321,10 +337,30 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
         emotive: true,
         clonedVoiceProfile: form.clonedVoiceProfile,
       });
+      setVoicePlayState('buffering');
       const audio = new Audio(audioUrl);
+      voiceAudioRef.current = audio;
+
+      audio.onplaying = () => {
+        setVoicePlayState('playing');
+      };
+      audio.onended = () => {
+        voiceAudioRef.current = null;
+        setVoicePlayState('idle');
+      };
+      audio.onerror = () => {
+        voiceAudioRef.current = null;
+        setVoicePlayState('error');
+        setVoiceErrorMsg('Audio decode or playback failed.');
+      };
+
       await audio.play();
+      setVoicePlayState('playing');
     } catch (err) {
-      setErrorMsg((err as Error).message);
+      const errTxt = (err as Error).message || 'Voice synthesis failed.';
+      setVoicePlayState('error');
+      setVoiceErrorMsg(errTxt);
+      setErrorMsg(errTxt);
     } finally {
       setIsTestingVoice(false);
     }
@@ -1848,16 +1884,52 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handlePreviewVoice}
-                    disabled={isTestingVoice}
-                    className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-white flex items-center gap-2"
+                    disabled={voicePlayState === 'synthesizing'}
+                    className={`px-4 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-all ${
+                      voicePlayState === 'error'
+                        ? 'border-red-500/50 bg-red-950/30 text-red-200 hover:bg-red-950/50'
+                        : voicePlayState === 'playing'
+                        ? 'border-[#D94A56] bg-[#D94A56]/20 text-white animate-pulse'
+                        : 'border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-white'
+                    }`}
                   >
-                    <Volume2 className="w-4 h-4 text-[#D94A56]" />
-                    {isTestingVoice ? 'Synthesizing...' : 'Preview Emotive Voice'}
+                    {voicePlayState === 'synthesizing' ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                        <span>Synthesizing voice...</span>
+                      </>
+                    ) : voicePlayState === 'buffering' ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+                        <span>Buffering audio...</span>
+                      </>
+                    ) : voicePlayState === 'playing' ? (
+                      <>
+                        <Square className="w-4 h-4 fill-current text-[#D94A56]" />
+                        <span>Stop Voice Preview</span>
+                      </>
+                    ) : voicePlayState === 'error' ? (
+                      <>
+                        <RotateCcw className="w-4 h-4 text-red-400" />
+                        <span>Retry Voice Preview</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-4 h-4 text-[#D94A56]" />
+                        <span>Preview Emotive Voice</span>
+                      </>
+                    )}
                   </button>
+                  {voicePlayState === 'error' && (
+                    <span className="text-xs text-red-400 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-950/40 border border-red-500/30">
+                      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <span>{voiceErrorMsg || 'Voice generation failed'}</span>
+                    </span>
+                  )}
                   {existingSoul && (
                     <>
                       <button

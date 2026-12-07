@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   AudioWaveform,
   Check,
   Compass,
@@ -134,14 +135,27 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
             role="alert"
             className="rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2 text-xs text-red-300 flex items-center justify-between gap-2"
           >
-            <span>{auditionError}</span>
-            <button
-              type="button"
-              onClick={stop}
-              className="text-[11px] underline text-red-200 hover:text-white"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <span className="truncate">{auditionError}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handlePreviewSelectedWithDirection}
+                className="text-[11px] text-red-100 hover:text-white bg-red-500/20 hover:bg-red-500/30 px-2 py-0.5 rounded flex items-center gap-1 font-medium transition-colors"
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={stop}
+                className="text-[11px] underline text-red-200 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 

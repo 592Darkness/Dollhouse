@@ -213,6 +213,25 @@ function broadcastRoom(room: MultiUserRoom, payload: Record<string, unknown>) {
 const app = express();
 app.use(express.json({ limit: '20mb' }));
 
+const STREAM_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+
+function isStreamModelOrConfigError(err: unknown): boolean {
+  if (!err) return false;
+  const status =
+    typeof err === 'object'
+      ? Number(
+          (err as { status?: unknown; statusCode?: unknown }).status ??
+            (err as { statusCode?: unknown }).statusCode ??
+            0
+        )
+      : 0;
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    status === 404 ||
+    /\b404\b|not[ _]?found|INVALID_ARGUMENT|unsupported model/i.test(msg)
+  );
+}
+
 // 1. Streaming Chat (supports Multimodal Image Vision + Google Search + URL Context + Resilient Retry)
 app.post('/api/chat/stream', async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -262,50 +281,83 @@ app.post('/api/chat/stream', async (req, res) => {
     }
 
     const model = ALLOWED_CHAT_MODELS.has(reqModel || '') ? reqModel! : DEFAULT_CHAT_MODEL;
-    const thinkingLevel = resolveThinkingLevel(model, thinkingMode);
-
     const tools: Array<Record<string, Record<string, never>>> = [];
     if (webSearchEnabled) tools.push({ googleSearch: {} });
     if (hasUrls) tools.push({ urlContext: {} });
 
     const sourceMap = new Map<string, { title: string; uri: string }>();
-    let emittedAnyChunk = false;
+    let fullText = '';
+    let activeModel = model;
+    let usedStreamFallback = false;
+
+    const collectGroundingSources = (
+      candidates?: Array<{
+        groundingMetadata?: {
+          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+        };
+      }>
+    ) => {
+      const chunks = candidates?.[0]?.groundingMetadata?.groundingChunks;
+      if (!Array.isArray(chunks)) return;
+      for (const gc of chunks) {
+        const uri = gc.web?.uri;
+        if (uri && !sourceMap.has(uri)) {
+          sourceMap.set(uri, {
+            title: gc.web?.title || uri,
+            uri,
+          });
+        }
+      }
+    };
+
+    const runStreamPass = async (targetModel: string, includeThinking: boolean) => {
+      const targetThinkingLevel = includeThinking
+        ? resolveThinkingLevel(targetModel, thinkingMode)
+        : undefined;
+
+      const stream = await ai.models.generateContentStream({
+        model: targetModel,
+        contents,
+        config: {
+          abortSignal: abortController.signal,
+          systemInstruction: systemInstruction || undefined,
+          ...(targetThinkingLevel ? { thinkingConfig: { thinkingLevel: targetThinkingLevel } } : {}),
+          ...(tools.length > 0 ? { tools } : {}),
+        },
+      });
+
+      for await (const chunk of stream) {
+        if (clientClosed) break;
+        if (chunk.text) {
+          fullText += chunk.text;
+          sendEvent({ chunk: chunk.text });
+        }
+        collectGroundingSources(chunk.candidates);
+      }
+    };
 
     await withAutoRetry(
       async () => {
-        if (emittedAnyChunk) {
+        if (fullText.length > 0) {
           throw new FatalApiError('Stream interrupted after partial output.');
         }
 
-        const stream = await ai.models.generateContentStream({
-          model,
-          contents,
-          config: {
-            abortSignal: abortController.signal,
-            systemInstruction: systemInstruction || undefined,
-            ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
-            ...(tools.length > 0 ? { tools } : {}),
-          },
-        });
-
-        for await (const chunk of stream) {
-          if (clientClosed) break;
-          if (chunk.text) {
-            emittedAnyChunk = true;
-            sendEvent({ chunk: chunk.text });
+        try {
+          await runStreamPass(activeModel, !usedStreamFallback);
+        } catch (streamErr) {
+          if (
+            !usedStreamFallback &&
+            fullText.length === 0 &&
+            !isAbortError(streamErr) &&
+            !abortController.signal.aborted &&
+            isStreamModelOrConfigError(streamErr)
+          ) {
+            usedStreamFallback = true;
+            activeModel = STREAM_FALLBACK_MODEL;
+            await runStreamPass(STREAM_FALLBACK_MODEL, false);
+            return;
           }
-          const chunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
-          if (Array.isArray(chunks)) {
-            for (const gc of chunks) {
-              const uri = gc.web?.uri;
-              if (uri && !sourceMap.has(uri)) {
-                sourceMap.set(uri, {
-                  title: gc.web?.title || uri,
-                  uri,
-                });
-              }
-            }
-          }
+          throw streamErr;
         }
       },
       {
@@ -321,6 +373,35 @@ app.post('/api/chat/stream', async (req, res) => {
         },
       }
     );
+
+    if (!fullText.trim() && !clientClosed && !abortController.signal.aborted) {
+      const fallbackResponse = await ai.models.generateContent({
+        model: STREAM_FALLBACK_MODEL,
+        contents,
+        config: {
+          abortSignal: abortController.signal,
+          systemInstruction: systemInstruction || undefined,
+          ...(tools.length > 0 ? { tools } : {}),
+        },
+      });
+
+      const fallbackText = (fallbackResponse.text || '').trim();
+      if (fallbackText) {
+        fullText = fallbackText;
+        sendEvent({ chunk: fallbackText });
+        collectGroundingSources(fallbackResponse.candidates);
+      } else {
+        const modelsLabel =
+          model === STREAM_FALLBACK_MODEL
+            ? STREAM_FALLBACK_MODEL
+            : `${model} (and fallback ${STREAM_FALLBACK_MODEL})`;
+        sendEvent({
+          error: `Model ${modelsLabel} returned an empty response.`,
+        });
+        if (!res.writableEnded) res.end();
+        return;
+      }
+    }
 
     if (sourceMap.size > 0) {
       sendEvent({ sources: Array.from(sourceMap.values()).slice(0, 6) });

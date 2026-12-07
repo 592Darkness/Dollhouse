@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ProposedActionPayload, ProposedActionState } from '../types/soul';
+import { sanitizeEmailRecipient } from '../services/workspaceContextService';
 
 interface ActionProposalCardProps {
   proposal: ProposedActionState;
@@ -31,6 +32,11 @@ const ACTION_META: Record<
   send_email: { label: 'Send Gmail Message', buttonLabel: 'Approve & Send Email', Icon: Send },
 };
 
+const normalizeEmailActionDraft = (payload: ProposedActionPayload): ProposedActionPayload =>
+  payload.type === 'create_email_draft' || payload.type === 'send_email'
+    ? { ...payload, to: sanitizeEmailRecipient(payload.to) }
+    : payload;
+
 export const ActionProposalCard: React.FC<ActionProposalCardProps> = ({
   proposal,
   soulName,
@@ -38,7 +44,9 @@ export const ActionProposalCard: React.FC<ActionProposalCardProps> = ({
   onDismiss,
 }) => {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<ProposedActionPayload>(proposal.payload);
+  const [draft, setDraft] = useState<ProposedActionPayload>(() =>
+    normalizeEmailActionDraft(proposal.payload)
+  );
 
   const meta = ACTION_META[proposal.payload.type];
   const ActionIcon = meta.Icon;
@@ -90,7 +98,14 @@ export const ActionProposalCard: React.FC<ActionProposalCardProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => setEditing((e) => !e)}
+              onClick={() =>
+                setEditing((e) => {
+                  if (e) {
+                    setDraft((prev) => normalizeEmailActionDraft(prev));
+                  }
+                  return !e;
+                })
+              }
               aria-label="Edit proposed action"
               className="px-2 py-1 rounded-md border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[11px] text-[#D4D4D8] flex items-center gap-1"
             >
@@ -216,7 +231,13 @@ export const ActionProposalCard: React.FC<ActionProposalCardProps> = ({
                     type="email"
                     value={draft.to || ''}
                     onChange={(e) => setDraft({ ...draft, to: e.target.value })}
-                    className="w-full rounded-lg border border-[#272730] bg-[#18181B] px-2.5 py-1.5 text-xs text-[#F2F2F5]"
+                    onBlur={() => setDraft((prev) => normalizeEmailActionDraft(prev))}
+                    placeholder={
+                      draft.type === 'create_email_draft'
+                        ? 'Optional recipient email...'
+                        : 'recipient@example.com'
+                    }
+                    className="w-full rounded-lg border border-[#272730] bg-[#18181B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#71717A]"
                   />
                 </div>
                 <div>
@@ -279,10 +300,22 @@ export const ActionProposalCard: React.FC<ActionProposalCardProps> = ({
           {(draft.notes || draft.description) && (
             <div className="text-[#A1A1AA]">{draft.notes || draft.description}</div>
           )}
-          {draft.to && (
+          {(draft.type === 'create_email_draft' || draft.type === 'send_email') && (
             <div>
               <span className="text-[#71717A]">To: </span>
-              <span className="font-medium text-[#F2F2F5]">{draft.to}</span>
+              {sanitizeEmailRecipient(draft.to) ? (
+                <span className="font-medium text-[#F2F2F5]">
+                  {sanitizeEmailRecipient(draft.to)}
+                </span>
+              ) : draft.type === 'create_email_draft' ? (
+                <span className="italic text-[#9898A6]">
+                  No recipient yet (saves as blank draft)
+                </span>
+              ) : (
+                <span className="italic text-amber-300">
+                  Recipient email required before sending
+                </span>
+              )}
             </div>
           )}
           {draft.subject && (
@@ -335,8 +368,10 @@ export const ActionProposalCard: React.FC<ActionProposalCardProps> = ({
           <button
             type="button"
             onClick={() => {
+              const normalized = normalizeEmailActionDraft(draft);
+              setDraft(normalized);
               setEditing(false);
-              void onApprove(draft);
+              void onApprove(normalized);
             }}
             disabled={isBusy}
             className="min-h-[32px] px-3.5 rounded-lg bg-[#D94A56] hover:bg-[#C33B47] text-white text-[11px] font-semibold flex items-center gap-1.5 disabled:opacity-50"

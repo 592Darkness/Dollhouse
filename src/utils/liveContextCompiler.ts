@@ -1,4 +1,7 @@
-import type { WorkspaceContextSnapshot } from '../services/workspaceContextService';
+import {
+  sanitizeEmailRecipient,
+  type WorkspaceContextSnapshot,
+} from '../services/workspaceContextService';
 import {
   DEFAULT_SOUL_PERMISSIONS,
   type PersonalContextHubState,
@@ -312,7 +315,7 @@ export function compileLiveSoulContext(params: {
   }
   if (permissions.gmail === 'propose_actions') {
     actionTypesAllowed.push(
-      'create_email_draft (fields: type, to, subject, body)',
+      'create_email_draft (fields: type, to?, subject, body — leave "to" as "" if no recipient email is known; never use placeholders like [Recipient needed])',
       'send_email (fields: type, to, subject, body)'
     );
   }
@@ -378,8 +381,7 @@ function isValidActionPayload(raw: unknown): raw is ProposedActionPayload {
     case 'create_email_draft':
     case 'send_email':
       return (
-        typeof p.to === 'string' &&
-        p.to.trim().length > 0 &&
+        (p.to === undefined || typeof p.to === 'string') &&
         typeof p.subject === 'string' &&
         typeof p.body === 'string'
       );
@@ -400,6 +402,9 @@ export function parseActionProposalsFromReply(
     .replace(tagRegex, (_fullMatch, jsonStr: string) => {
       try {
         const parsed = JSON.parse(jsonStr) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object' && parsed.type === 'gmail_draft') {
+          parsed.type = 'create_email_draft';
+        }
         if (!isValidActionPayload(parsed)) return '';
 
         const requiredService = ACTION_REQUIRED_SERVICE[parsed.type];
@@ -412,12 +417,17 @@ export function parseActionProposalsFromReply(
             ? parsed.actionId.trim()
             : `act-${Date.now().toString(36)}-${proposals.length + 1}`;
 
+        const normalizedPayload: ProposedActionPayload = {
+          ...parsed,
+          actionId: id,
+          ...(parsed.type === 'create_email_draft' || parsed.type === 'send_email'
+            ? { to: sanitizeEmailRecipient(parsed.to) }
+            : {}),
+        };
+
         proposals.push({
           id,
-          payload: {
-            ...parsed,
-            actionId: id,
-          },
+          payload: normalizedPayload,
           status: 'pending',
         });
       } catch {

@@ -142,19 +142,62 @@ export function base64UrlEncode(str: string): string {
   return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NAMED_EMAIL_REGEX = /^[^<>]*<\s*([^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)\s*>$/;
+const PLACEHOLDER_RECIPIENT_PATTERNS = [
+  /^(none|n\/a|na|tbd|todo|null|undefined|unknown|blank|empty)$/i,
+  /^(recipient\s*(needed|required|tbd|email|unknown|address)?|insert\s*(recipient\s*)?email(\s*address)?|enter\s*(recipient\s*)?email|email\s*(needed|tbd|here|address)|no\s*recipient(\s*yet)?|optional\s*recipient(\s*email)?)$/i,
+];
+
+export function sanitizeEmailRecipient(rawTo: unknown): string {
+  if (typeof rawTo !== 'string') return '';
+  const singleLine = rawTo.replace(/[\r\n]+/g, ' ').trim();
+  if (!singleLine) return '';
+
+  const hadBrackets = /\[[^\]]*\]/.test(singleLine);
+  const cleaned = singleLine
+    .replace(/<\s*\[[^\]]*\]\s*>/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .trim();
+
+  const unwrapped = cleaned.replace(/^[<(]+|[>)]+$/g, '').trim();
+  if (!unwrapped) return '';
+
+  if (PLACEHOLDER_RECIPIENT_PATTERNS.some((re) => re.test(unwrapped))) {
+    return '';
+  }
+
+  if (hadBrackets && !/@/.test(cleaned)) {
+    return '';
+  }
+
+  return cleaned;
+}
+
+export function isValidEmailAddress(rawTo: unknown): boolean {
+  const cleaned = sanitizeEmailRecipient(rawTo);
+  if (!cleaned) return false;
+  if (SIMPLE_EMAIL_REGEX.test(cleaned)) return true;
+  const match = cleaned.match(NAMED_EMAIL_REGEX);
+  return Boolean(match && SIMPLE_EMAIL_REGEX.test(match[1]));
+}
+
 function sanitizeRfc2822Header(val: string): string {
   return String(val || '').replace(/[\r\n]+/g, ' ').trim();
 }
 
 export function encodeRfc2822Message(params: {
-  to: string;
+  to?: string;
   subject: string;
   body: string;
   from?: string;
 }): string {
   const lines: string[] = [];
   if (params.from) lines.push(`From: ${sanitizeRfc2822Header(params.from)}`);
-  lines.push(`To: ${sanitizeRfc2822Header(params.to)}`);
+  const cleanTo = sanitizeEmailRecipient(params.to);
+  if (cleanTo && isValidEmailAddress(cleanTo)) {
+    lines.push(`To: ${sanitizeRfc2822Header(cleanTo)}`);
+  }
   lines.push(`Subject: ${sanitizeRfc2822Header(params.subject)}`);
   lines.push('MIME-Version: 1.0');
   lines.push('Content-Type: text/plain; charset="UTF-8"');
@@ -252,17 +295,18 @@ export async function fetchGmailInbox(maxResults = 10): Promise<GmailMessageSumm
 }
 
 export async function createGmailDraft(params: {
-  to: string;
+  to?: string;
   subject: string;
   body: string;
 }): Promise<{ draftId: string; messageId: string }> {
+  const cleanTo = sanitizeEmailRecipient(params.to);
   addDiagnosticLog({
     type: 'api_call',
     service: 'gmail',
-    message: `Creating Gmail draft for "${params.to}" - Subject: "${params.subject}"`,
+    message: `Creating Gmail draft${cleanTo ? ` for "${cleanTo}"` : ' (no recipient)'} - Subject: "${params.subject}"`,
   });
 
-  const raw = encodeRfc2822Message(params);
+  const raw = encodeRfc2822Message({ ...params, to: cleanTo });
   const resp = await fetchWithGoogleAuth(
     'https://gmail.googleapis.com/gmail/v1/users/me/drafts',
     {
@@ -293,13 +337,18 @@ export async function sendGmailMessage(params: {
   subject: string;
   body: string;
 }): Promise<{ messageId: string }> {
+  const cleanTo = sanitizeEmailRecipient(params.to);
+  if (!cleanTo || !isValidEmailAddress(cleanTo)) {
+    throw new Error('A valid recipient email address is required to send an email.');
+  }
+
   addDiagnosticLog({
     type: 'api_call',
     service: 'gmail',
-    message: `Sending real Gmail message to "${params.to}" - Subject: "${params.subject}"`,
+    message: `Sending real Gmail message to "${cleanTo}" - Subject: "${params.subject}"`,
   });
 
-  const raw = encodeRfc2822Message(params);
+  const raw = encodeRfc2822Message({ ...params, to: cleanTo });
   const resp = await fetchWithGoogleAuth(
     'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
     {

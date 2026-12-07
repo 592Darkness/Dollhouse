@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SOUL_PERMISSIONS, type PersonalContextHubState } from '../types/soul.ts';
-import type { WorkspaceContextSnapshot } from '../services/workspaceContextService.ts';
+import {
+  encodeRfc2822Message,
+  isValidEmailAddress,
+  sanitizeEmailRecipient,
+  sendGmailMessage,
+  type WorkspaceContextSnapshot,
+} from '../services/workspaceContextService.ts';
 import { compileLiveSoulContext, parseActionProposalsFromReply } from './liveContextCompiler.ts';
 
 const MOCK_WORKSPACE: WorkspaceContextSnapshot = {
@@ -141,4 +147,101 @@ test('parseActionProposalsFromReply extracts valid permitted actions and strips 
   assert.equal(proposals[0].payload.type, 'create_task');
   assert.equal(proposals[0].payload.title, 'Submit tax form');
   assert.equal(proposals[0].status, 'pending');
+});
+
+test('sanitizeEmailRecipient strips placeholder strings and bracketed text while keeping valid addresses', () => {
+  assert.equal(sanitizeEmailRecipient('[Recipient needed]'), '');
+  assert.equal(sanitizeEmailRecipient('[Insert email]'), '');
+  assert.equal(sanitizeEmailRecipient('[TBD]'), '');
+  assert.equal(sanitizeEmailRecipient('[any custom placeholder]'), '');
+  assert.equal(sanitizeEmailRecipient('none'), '');
+  assert.equal(sanitizeEmailRecipient('N/A'), '');
+  assert.equal(sanitizeEmailRecipient('n/a'), '');
+  assert.equal(sanitizeEmailRecipient('TBD'), '');
+  assert.equal(sanitizeEmailRecipient('Alex <[Recipient needed]>'), '');
+  assert.equal(sanitizeEmailRecipient('alex@example.com'), 'alex@example.com');
+  assert.equal(
+    sanitizeEmailRecipient('Alex Rivera <alex@example.com>'),
+    'Alex Rivera <alex@example.com>'
+  );
+  assert.equal(isValidEmailAddress('alex@example.com'), true);
+  assert.equal(isValidEmailAddress('Alex Rivera <alex@example.com>'), true);
+  assert.equal(isValidEmailAddress('[Recipient needed]'), false);
+  assert.equal(isValidEmailAddress('not-an-email'), false);
+});
+
+test('parseActionProposalsFromReply accepts recipient-less gmail drafts and strips placeholder recipients', () => {
+  const raw = [
+    'here are two email drafts ready for you',
+    '[[PROPOSED_ACTION {"actionId":"d1","type":"create_email_draft","to":"[Recipient needed]","subject":"Checking in","body":"Hey there"}]]',
+    '[[PROPOSED_ACTION {"actionId":"d2","type":"gmail_draft","to":"N/A","subject":"Follow up","body":"Let me know"}]]',
+    '[[PROPOSED_ACTION {"actionId":"d3","type":"create_email_draft","subject":"No To Field","body":"Draft body"}]]',
+  ].join('\n');
+
+  const { cleanText, proposals } = parseActionProposalsFromReply(raw, {
+    ...DEFAULT_SOUL_PERMISSIONS,
+    gmail: 'propose_actions',
+  });
+
+  assert.equal(cleanText, 'here are two email drafts ready for you');
+  assert.equal(proposals.length, 3);
+  assert.equal(proposals[0].payload.type, 'create_email_draft');
+  assert.equal(proposals[0].payload.to, '');
+  assert.equal(proposals[1].payload.type, 'create_email_draft');
+  assert.equal(proposals[1].payload.to, '');
+  assert.equal(proposals[2].payload.type, 'create_email_draft');
+  assert.equal(proposals[2].payload.to, '');
+});
+
+test('encodeRfc2822Message omits To header when blank or invalid and includes it for valid recipients', () => {
+  const decodeRaw = (b64url: string) => {
+    const padded = b64url.replace(/-/g, '+').replace(/_/g, '/');
+    return Buffer.from(padded, 'base64').toString('utf-8');
+  };
+
+  const blankDraftRaw = decodeRaw(
+    encodeRfc2822Message({ to: '', subject: 'Weekly Notes', body: 'Hello world' })
+  );
+  assert.ok(!/^To:/m.test(blankDraftRaw), 'Blank draft must omit To header');
+  assert.match(blankDraftRaw, /^Subject: Weekly Notes/m);
+
+  const placeholderDraftRaw = decodeRaw(
+    encodeRfc2822Message({ to: '[Recipient needed]', subject: 'Draft', body: 'Body' })
+  );
+  assert.ok(!/^To:/m.test(placeholderDraftRaw), 'Placeholder To must be omitted');
+
+  const invalidDraftRaw = decodeRaw(
+    encodeRfc2822Message({ to: 'just-a-name', subject: 'Draft', body: 'Body' })
+  );
+  assert.ok(!/^To:/m.test(invalidDraftRaw), 'Invalid To must be omitted');
+
+  const validDraftRaw = decodeRaw(
+    encodeRfc2822Message({
+      to: 'Alice Smith <alice@example.com>',
+      subject: 'Hello',
+      body: 'Body text',
+    })
+  );
+  assert.match(validDraftRaw, /^To: Alice Smith <alice@example\.com>/m);
+});
+
+test('sendGmailMessage rejects blank or placeholder recipients strictly', async () => {
+  await assert.rejects(
+    () =>
+      sendGmailMessage({
+        to: '[Recipient needed]',
+        subject: 'Test',
+        body: 'Body',
+      }),
+    /valid recipient email address/i
+  );
+  await assert.rejects(
+    () =>
+      sendGmailMessage({
+        to: '',
+        subject: 'Test',
+        body: 'Body',
+      }),
+    /valid recipient email address/i
+  );
 });

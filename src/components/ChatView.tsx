@@ -73,6 +73,8 @@ import {
   createGoogleCalendarEvent,
   createGoogleTask,
   getWorkspaceSnapshot,
+  isValidEmailAddress,
+  sanitizeEmailRecipient,
   sendGmailMessage,
 } from '../services/workspaceContextService';
 import {
@@ -1363,57 +1365,66 @@ export const ChatView: React.FC<ChatViewProps> = ({
     editedPayload: ProposedActionPayload
   ) => {
     if (!target) return;
+    const normalizedPayload: ProposedActionPayload =
+      editedPayload.type === 'create_email_draft' || editedPayload.type === 'send_email'
+        ? { ...editedPayload, to: sanitizeEmailRecipient(editedPayload.to) }
+        : editedPayload;
+
     onUpdateMessage(target, messageId, (m) => ({
       ...m,
       actionProposals: (m.actionProposals || []).map((p) =>
         p.id === actionId
-          ? { ...p, payload: editedPayload, status: 'executing', error: undefined }
+          ? { ...p, payload: normalizedPayload, status: 'executing', error: undefined }
           : p
       ),
     }));
 
     try {
       let resultMessage = '';
-      switch (editedPayload.type) {
+      switch (normalizedPayload.type) {
         case 'create_task': {
           const task = await createGoogleTask({
-            title: editedPayload.title || 'New Task',
-            notes: editedPayload.notes,
-            due: editedPayload.due,
+            title: normalizedPayload.title || 'New Task',
+            notes: normalizedPayload.notes,
+            due: normalizedPayload.due,
           });
           resultMessage = `Created Google Task "${task.title}" (ID: ${task.id})`;
           break;
         }
         case 'complete_task': {
-          const updated = await completeGoogleTask(editedPayload.taskId || '');
-          resultMessage = `Completed task "${updated.title || editedPayload.title || updated.id}"`;
+          const updated = await completeGoogleTask(normalizedPayload.taskId || '');
+          resultMessage = `Completed task "${updated.title || normalizedPayload.title || updated.id}"`;
           break;
         }
         case 'create_calendar_event': {
           const created = await createGoogleCalendarEvent({
-            title: editedPayload.title || 'Calendar Event',
-            start: editedPayload.start || new Date().toISOString(),
-            end: editedPayload.end,
-            location: editedPayload.location,
-            description: editedPayload.description,
+            title: normalizedPayload.title || 'Calendar Event',
+            start: normalizedPayload.start || new Date().toISOString(),
+            end: normalizedPayload.end,
+            location: normalizedPayload.location,
+            description: normalizedPayload.description,
           });
           resultMessage = `Scheduled event (ID: ${created.id})${created.htmlLink ? ` ${created.htmlLink}` : ''}`;
           break;
         }
         case 'create_email_draft': {
           const draftRes = await createGmailDraft({
-            to: editedPayload.to || '',
-            subject: editedPayload.subject || '',
-            body: editedPayload.body || '',
+            to: normalizedPayload.to || '',
+            subject: normalizedPayload.subject || '',
+            body: normalizedPayload.body || '',
           });
           resultMessage = `Saved Gmail Draft (ID: ${draftRes.draftId})`;
           break;
         }
         case 'send_email': {
+          const recipient = normalizedPayload.to || '';
+          if (!recipient || !isValidEmailAddress(recipient)) {
+            throw new Error('A valid recipient email address is required before sending an email.');
+          }
           const sendRes = await sendGmailMessage({
-            to: editedPayload.to || '',
-            subject: editedPayload.subject || '',
-            body: editedPayload.body || '',
+            to: recipient,
+            subject: normalizedPayload.subject || '',
+            body: normalizedPayload.body || '',
           });
           resultMessage = `Sent Gmail message (ID: ${sendRes.messageId})`;
           break;
@@ -1426,7 +1437,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           p.id === actionId
             ? {
                 ...p,
-                payload: editedPayload,
+                payload: normalizedPayload,
                 status: 'executed',
                 resultMessage,
                 executedAt: Date.now(),
@@ -1439,7 +1450,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       onUpdateMessage(target, messageId, (m) => ({
         ...m,
         actionProposals: (m.actionProposals || []).map((p) =>
-          p.id === actionId ? { ...p, payload: editedPayload, status: 'failed', error: errMsg } : p
+          p.id === actionId ? { ...p, payload: normalizedPayload, status: 'failed', error: errMsg } : p
         ),
       }));
     }

@@ -4,8 +4,6 @@ export type VoiceName = GeminiVoiceId;
 
 export type GeminiModelId =
   | 'gemini-3.1-flash-lite'
-  | 'gemini-flash-lite-latest'
-  | 'gemini-3.1-flash-lite-preview'
   | 'gemini-4-hydrogen';
 
 export type ThinkingMode = 'LOW' | 'MEDIUM' | 'HIGH';

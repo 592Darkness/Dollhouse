@@ -40,8 +40,6 @@ const PORT =
 const DEFAULT_CHAT_MODEL = 'gemini-3.1-flash-lite';
 const ALLOWED_CHAT_MODELS = new Set([
   'gemini-3.1-flash-lite',
-  'gemini-flash-lite-latest',
-  'gemini-3.1-flash-lite-preview',
   'gemini-4-hydrogen',
 ]);
 const VALID_VOICES = ALL_VOICE_IDS;
@@ -134,11 +132,7 @@ function resolveThinkingLevel(
   model: string,
   requested?: string
 ): ThinkingLevel | undefined {
-  if (
-    model === 'gemini-3.1-flash-lite' ||
-    model === 'gemini-flash-lite-latest' ||
-    model === 'gemini-3.1-flash-lite-preview'
-  ) {
+  if (model === 'gemini-3.1-flash-lite') {
     return ThinkingLevel.MINIMAL;
   }
   if (requested === 'HIGH') return ThinkingLevel.HIGH;
@@ -213,7 +207,7 @@ function broadcastRoom(room: MultiUserRoom, payload: Record<string, unknown>) {
 const app = express();
 app.use(express.json({ limit: '20mb' }));
 
-const STREAM_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+const STREAM_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 
 function extractHttpStatus(err: unknown): number {
   if (!err || typeof err !== 'object') return 0;
@@ -271,9 +265,11 @@ app.post('/api/chat/stream', async (req, res) => {
 
   const abortController = new AbortController();
   let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
-    abortController.abort();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      abortController.abort();
+    }
   });
 
   const sendEvent = (payload: Record<string, unknown>) => {
@@ -313,9 +309,11 @@ app.post('/api/chat/stream', async (req, res) => {
     }
 
     const model = ALLOWED_CHAT_MODELS.has(reqModel || '') ? reqModel! : DEFAULT_CHAT_MODEL;
-    const tools: Array<Record<string, Record<string, never>>> = [];
-    if (webSearchEnabled) tools.push({ googleSearch: {} });
-    if (hasUrls) tools.push({ urlContext: {} });
+    const baseTools: Array<Record<string, Record<string, never>>> = [];
+    if (hasUrls) baseTools.push({ urlContext: {} });
+    const tools: Array<Record<string, Record<string, never>>> = webSearchEnabled
+      ? [{ googleSearch: {} }, ...baseTools]
+      : baseTools;
 
     const sourceMap = new Map<string, { title: string; uri: string }>();
     let fullText = '';
@@ -341,7 +339,11 @@ app.post('/api/chat/stream', async (req, res) => {
       }
     };
 
-    const runStreamPass = async (targetModel: string, includeThinking: boolean) => {
+    const runStreamPass = async (
+      targetModel: string,
+      includeThinking: boolean,
+      passTools: Array<Record<string, Record<string, never>>>
+    ) => {
       const targetThinkingLevel = includeThinking
         ? resolveThinkingLevel(targetModel, thinkingMode)
         : undefined;
@@ -353,7 +355,7 @@ app.post('/api/chat/stream', async (req, res) => {
           abortSignal: abortController.signal,
           systemInstruction: systemInstruction || undefined,
           ...(targetThinkingLevel ? { thinkingConfig: { thinkingLevel: targetThinkingLevel } } : {}),
-          ...(tools.length > 0 ? { tools } : {}),
+          ...(passTools.length > 0 ? { tools: passTools } : {}),
         },
       });
 
@@ -373,6 +375,9 @@ app.post('/api/chat/stream', async (req, res) => {
       }
     };
 
+    let activeTools = tools;
+    let searchFallbackUsed = false;
+
     try {
       await withAutoRetry(
         async () => {
@@ -380,11 +385,29 @@ app.post('/api/chat/stream', async (req, res) => {
             throw new FatalApiError('Stream interrupted after partial output.');
           }
           try {
-            await runStreamPass(model, true);
+            await runStreamPass(model, true, activeTools);
           } catch (err) {
+            const status = extractHttpStatus(err);
+            const msg = err instanceof Error ? err.message : String(err);
+            const isRateLimited =
+              status === 429 || /RESOURCE_EXHAUSTED|429|rate limit|quota/i.test(msg);
+
+            if (
+              !searchFallbackUsed &&
+              webSearchEnabled &&
+              fullText.length === 0 &&
+              !isAbortError(err) &&
+              !abortController.signal.aborted &&
+              (isRateLimited || isStreamModelOrConfigError(err))
+            ) {
+              searchFallbackUsed = true;
+              activeTools = baseTools;
+              await runStreamPass(model, true, activeTools);
+              return;
+            }
+
             if (isStreamModelOrConfigError(err)) {
-              const msg = err instanceof Error ? err.message : String(err);
-              throw new FatalApiError(msg, extractHttpStatus(err) || undefined);
+              throw new FatalApiError(msg, status || undefined);
             }
             throw err;
           }
@@ -422,7 +445,7 @@ app.post('/api/chat/stream', async (req, res) => {
         config: {
           abortSignal: abortController.signal,
           systemInstruction: systemInstruction || undefined,
-          ...(tools.length > 0 ? { tools } : {}),
+          ...(baseTools.length > 0 ? { tools: baseTools } : {}),
         },
       });
 
@@ -505,7 +528,9 @@ app.post('/api/memory/consolidate', async (req, res) => {
 
     const shouldCascade = Array.isArray(mediumMemoriesToCascade) && mediumMemoriesToCascade.length >= 4;
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     const response = await withAutoRetry(
       () =>
@@ -597,7 +622,9 @@ app.post('/api/memory/embed', async (req, res) => {
 
     const cleanTexts = texts.map((t) => String(t).slice(0, 1500)).filter(Boolean);
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const result = await withAutoRetry(
       () =>
         ai.models.embedContent({
@@ -635,7 +662,9 @@ app.post('/api/soul/diary', async (req, res) => {
     };
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const response = await withAutoRetry(
       () =>
         ai.models.generateContent({
@@ -683,7 +712,9 @@ app.post('/api/soul/react', async (req, res) => {
     };
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const response = await withAutoRetry(
       () =>
         ai.models.generateContent({
@@ -730,7 +761,9 @@ app.post('/api/soul/thought', async (req, res) => {
     };
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     if (mode === 'thought') {
       const response = await withAutoRetry(
@@ -790,7 +823,9 @@ app.post('/api/soul/selfie-scene', async (req, res) => {
     };
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const response = await withAutoRetry(
       () =>
         ai.models.generateContent({
@@ -860,7 +895,9 @@ app.post('/api/tts', async (req, res) => {
     const model = useFlagship ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const response = await withAutoRetry(
       () =>
         ttsAi.models.generateContent({
@@ -931,7 +968,9 @@ app.post('/api/voice-preview', async (req, res) => {
     const combinedStyle = [vocalDelivery, voiceStyle].filter(Boolean).join('. ');
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     const generatePreview = async (modelName: string) => {
       return withAutoRetry(
@@ -1014,7 +1053,9 @@ app.post('/api/voice-clone-analyze', async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const transcriptRes = await withAutoRetry(
       () =>
         ai.models.generateContent({
@@ -1078,7 +1119,9 @@ app.post('/api/transcribe', async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
     const response = await withAutoRetry(
       () =>
         ai.models.generateContent({
@@ -1123,7 +1166,9 @@ app.post('/api/soul/assist', async (req, res) => {
     };
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     if (mode === 'proactive') {
       const response = await withAutoRetry(
@@ -1433,7 +1478,9 @@ app.post('/api/soul/forge', async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     const depthRule =
       realismDepth === 'heightened'
@@ -1508,7 +1555,9 @@ app.post('/api/soul/synthesize', async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     const formattedInterview = groupedAnswers
       .map(
@@ -1566,7 +1615,9 @@ app.post('/api/soul/tour-suggest', async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     const priorBlock =
       Array.isArray(priorAnswers) && priorAnswers.length > 0
@@ -1635,7 +1686,9 @@ app.post('/api/group/orchestrate', async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
 
     const response = await withAutoRetry(
       () =>

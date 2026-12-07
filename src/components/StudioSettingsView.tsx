@@ -617,7 +617,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             <span>Gemini Engine, Web Grounding & Theme</span>
             <HelpTip
               title="Default Model"
-              body="Gemini 3.5 Flash Lite runs under the hood by default for instant texting, Mind Map consolidation, and group orchestration."
+              body="Gemini 3.1 Flash Lite runs under the hood by default for instant texting, Mind Map consolidation, and group orchestration."
             />
           </div>
 
@@ -625,18 +625,13 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             {(
               [
                 [
-                  'gemini-flash-lite-latest',
-                  'Gemini Flash Lite (Default)',
+                  'gemini-3.1-flash-lite',
+                  'Gemini 3.1 Flash Lite (Default)',
                   'Fast low-latency texting, reactions & Mind Map updates',
                 ],
                 [
-                  'gemini-3.1-flash-lite-preview',
-                  'Gemini Flash Lite Preview',
-                  'Preview flash-lite reasoning model',
-                ],
-                [
                   'gemini-4-hydrogen',
-                  'Gemini Flash (Hydrogen)',
+                  'Gemini 4 Hydrogen',
                   'Higher thinking budget for nuanced long-form reasoning',
                 ],
               ] as Array<[GeminiModelId, string, string]>

@@ -638,26 +638,21 @@ export const SystemSettingsModal: React.FC<{
             <div className="flex items-center gap-1.5 font-semibold text-[#9898A6]">
               <span>Active Gemini Model</span>
               <HelpTip
-                title="Gemini 3.5 Flash Lite Default"
-                body="Gemini 3.5 Flash Lite handles texting, Mind Map synthesis, and group turns cleanly and quickly."
+                title="Gemini 3.1 Flash Lite Default"
+                body="Gemini 3.1 Flash Lite handles texting, Mind Map synthesis, and group turns cleanly and quickly."
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {(
                 [
                   [
-                    'gemini-flash-lite-latest',
-                    'Gemini Flash Lite (Default)',
+                    'gemini-3.1-flash-lite',
+                    'Gemini 3.1 Flash Lite (Default)',
                     'Ultra-fast replies, Mind Map synthesis & group banter',
                   ],
                   [
-                    'gemini-3.1-flash-lite-preview',
-                    'Gemini Flash Lite Preview',
-                    'Preview flash-lite reasoning model',
-                  ],
-                  [
                     'gemini-4-hydrogen',
-                    'Gemini Flash (Hydrogen)',
+                    'Gemini 4 Hydrogen',
                     'Extended thinking budget for intricate nuance',
                   ],
                 ] as Array<[GeminiModelId, string, string]>

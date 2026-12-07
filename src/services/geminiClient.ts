@@ -139,54 +139,69 @@ export async function streamSoulReply(params: {
       let fullText = '';
       let sources: GroundingSource[] = [];
 
+      const processBlock = (block: string) => {
+        const dataLine = block
+          .split(/\r?\n/)
+          .find((line) => line.startsWith('data: '));
+        if (!dataLine) return;
+
+        const payload = JSON.parse(dataLine.slice(6)) as {
+          chunk?: string;
+          sources?: GroundingSource[];
+          done?: boolean;
+          error?: string;
+          retrying?: boolean;
+          attempt?: number;
+          delayMs?: number;
+          reason?: string;
+        };
+
+        if (payload.retrying) {
+          params.onRetryStatus?.({
+            attempt: payload.attempt || 1,
+            delayMs: payload.delayMs || 1000,
+            reason: payload.reason || 'High demand',
+          });
+          return;
+        }
+
+        if (payload.error) {
+          throw new FatalApiError(payload.error);
+        }
+
+        if (payload.chunk) {
+          if (!receivedAnyText) {
+            receivedAnyText = true;
+            params.onRetryStatus?.(null);
+          }
+          fullText += payload.chunk;
+          params.onChunk(fullText);
+        }
+        if (payload.sources && payload.sources.length > 0) {
+          sources = payload.sources;
+          params.onSources?.(sources);
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            const trailingBlocks = buffer.split(/\r?\n\r?\n/);
+            for (const block of trailingBlocks) {
+              if (block.trim()) processBlock(block);
+            }
+          }
+          break;
+        }
         buffer += decoder.decode(value, { stream: true });
 
-        const lines = buffer.split('\n\n');
+        const lines = buffer.split(/\r?\n\r?\n/);
         buffer = lines.pop() ?? '';
 
         for (const block of lines) {
-          const dataLine = block.split('\n').find((line) => line.startsWith('data: '));
-          if (!dataLine) continue;
-
-          const payload = JSON.parse(dataLine.slice(6)) as {
-            chunk?: string;
-            sources?: GroundingSource[];
-            done?: boolean;
-            error?: string;
-            retrying?: boolean;
-            attempt?: number;
-            delayMs?: number;
-            reason?: string;
-          };
-
-          if (payload.retrying) {
-            params.onRetryStatus?.({
-              attempt: payload.attempt || 1,
-              delayMs: payload.delayMs || 1000,
-              reason: payload.reason || 'High demand',
-            });
-            continue;
-          }
-
-          if (payload.error) {
-            throw new FatalApiError(payload.error);
-          }
-
-          if (payload.chunk) {
-            if (!receivedAnyText) {
-              receivedAnyText = true;
-              params.onRetryStatus?.(null);
-            }
-            fullText += payload.chunk;
-            params.onChunk(fullText);
-          }
-          if (payload.sources && payload.sources.length > 0) {
-            sources = payload.sources;
-            params.onSources?.(sources);
-          }
+          processBlock(block);
         }
       }
 

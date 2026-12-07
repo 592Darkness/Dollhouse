@@ -873,6 +873,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
       );
     }
 
+    if (isProcessingRef.current) {
+      pendingTurnQueueRef.current.push({
+        targetKey: currentTargetKey,
+        text,
+        replyToId: replyToSnapshot?.id,
+      });
+      setQueuedCount(pendingTurnQueueRef.current.length);
+      return;
+    }
+
+    const runningHistory = [...messages, userMsg];
+    await executeReplyPipeline(runningHistory, text, replyToSnapshot?.id);
+
     if (activeSoul && !activeGroup && text) {
       fetchSoulReaction({
         soulName: activeSoul.name,
@@ -889,19 +902,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
         })
         .catch(() => {});
     }
-
-    if (isProcessingRef.current) {
-      pendingTurnQueueRef.current.push({
-        targetKey: currentTargetKey,
-        text,
-        replyToId: replyToSnapshot?.id,
-      });
-      setQueuedCount(pendingTurnQueueRef.current.length);
-      return;
-    }
-
-    const runningHistory = [...messages, userMsg];
-    await executeReplyPipeline(runningHistory, text, replyToSnapshot?.id);
   };
 
   const handleRegenerate = async (msg: ChatMessage) => {

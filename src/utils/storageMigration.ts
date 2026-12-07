@@ -70,12 +70,26 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
   return {
     id,
     name,
+    ...(typeof s.aliases === 'string' && s.aliases ? { aliases: s.aliases } : {}),
+    ...(typeof s.agePresence === 'string' && s.agePresence
+      ? { agePresence: s.agePresence }
+      : {}),
     tagline: String(s.tagline || ''),
     avatarUrl: String(s.avatarUrl || ''),
     pronouns: String(s.pronouns || 'they/them'),
     relationship: String(s.relationship || 'Close Friend'),
     category: String(s.category || 'Custom'),
     backstory: String(s.backstory || ''),
+    ...(typeof s.worldview === 'string' && s.worldview ? { worldview: s.worldview } : {}),
+    ...(typeof s.astrologySign === 'string' && s.astrologySign
+      ? { astrologySign: s.astrologySign }
+      : {}),
+    ...(typeof s.temperament === 'string' && s.temperament
+      ? { temperament: s.temperament }
+      : {}),
+    ...(typeof s.shadowTraits === 'string' && s.shadowTraits
+      ? { shadowTraits: s.shadowTraits }
+      : {}),
     keyMemories: String(s.keyMemories || ''),
     responseDirective: String(s.responseDirective || ''),
     exampleMessage: String(s.exampleMessage || ''),
@@ -85,6 +99,12 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
       ? (s.traits as Soul['traits'])
       : [],
     interests: Array.isArray(s.interests) ? s.interests.map(String) : [],
+    ...(s.psychology && typeof s.psychology === 'object'
+      ? { psychology: s.psychology as Soul['psychology'] }
+      : {}),
+    ...(s.cadence && typeof s.cadence === 'object'
+      ? { cadence: s.cadence as Soul['cadence'] }
+      : {}),
     learnedContext: String(s.learnedContext || ''),
     sharedNotes: String(s.sharedNotes || ''),
     authorsNote: String(s.authorsNote || ''),

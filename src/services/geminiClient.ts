@@ -355,6 +355,7 @@ export async function synthesizeSoulVoice(params: {
   text: string;
   voiceName: string;
   voiceStyle: string;
+  vocalDelivery?: string;
   emotive?: boolean;
   clonedVoiceProfile?: string;
   signal?: AbortSignal;
@@ -371,6 +372,34 @@ export async function synthesizeSoulVoice(params: {
     { signal }
   );
   return `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
+}
+
+export interface VoicePreviewResult {
+  audioBase64: string;
+  rawPcmBase64: string;
+  mimeType: string;
+  sampleRate: number;
+  voiceName: string;
+}
+
+export async function previewVoiceSample(params: {
+  voiceName: string;
+  text?: string;
+  vocalDelivery?: string;
+  voiceStyle?: string;
+  signal?: AbortSignal;
+}): Promise<VoicePreviewResult> {
+  const { signal, ...body } = params;
+  return fetchJsonWithRetry<VoicePreviewResult>(
+    '/api/voice-preview',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Voice preview generation failed.',
+    { signal }
+  );
 }
 
 export async function analyzeVoiceCloneSample(params: {
@@ -449,6 +478,72 @@ export async function assistSoulArchitect(
     'Could not generate Soul profile.',
     options
   );
+}
+
+export async function forgeSoulFromPrompt(params: {
+  concept: string;
+  realismDepth: 'grounded' | 'heightened';
+  userDynamic?: string;
+  autoSeedMindMap?: boolean;
+  signal?: AbortSignal;
+  onRetryStatus?: (status: RetryStatusInfo | null) => void;
+}): Promise<Record<string, unknown>> {
+  const { signal, onRetryStatus, ...body } = params;
+  return fetchJsonWithRetry<Record<string, unknown>>(
+    '/api/soul/forge',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Could not forge Soul from concept.',
+    { signal, onRetryStatus }
+  );
+}
+
+export async function synthesizeGuidedTourSoul(params: {
+  groupedAnswers: Array<{
+    categoryTitle: string;
+    items: Array<{ questionId: string; title: string; prompt: string; answer: string }>;
+  }>;
+  totalAnswered: number;
+  totalQuestions: number;
+  signal?: AbortSignal;
+  onRetryStatus?: (status: RetryStatusInfo | null) => void;
+}): Promise<Record<string, unknown>> {
+  const { signal, onRetryStatus, ...body } = params;
+  return fetchJsonWithRetry<Record<string, unknown>>(
+    '/api/soul/synthesize',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Could not synthesize Guided Tour into Soul.',
+    { signal, onRetryStatus }
+  );
+}
+
+export async function suggestTourQuestionAnswer(params: {
+  categoryTitle: string;
+  questionTitle: string;
+  questionPrompt: string;
+  priorAnswers: Array<{ title: string; answer: string }>;
+  signal?: AbortSignal;
+  onRetryStatus?: (status: RetryStatusInfo | null) => void;
+}): Promise<string> {
+  const { signal, onRetryStatus, ...body } = params;
+  const res = await fetchJsonWithRetry<{ suggestion?: string }>(
+    '/api/soul/tour-suggest',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Could not suggest an answer right now.',
+    { signal, onRetryStatus }
+  );
+  return res.suggestion || '';
 }
 
 export async function orchestrateGroupTurn(params: {

@@ -23,6 +23,12 @@ import {
   sanitizeOutgoingHeaders,
   validateExternalHttpUrl,
 } from './src/utils/ssrfGuard';
+import {
+  ALL_VOICE_IDS,
+  getLiveFallbackVoice,
+  getVoiceMeta,
+  isValidVoiceId,
+} from './src/constants/geminiVoices';
 
 dotenv.config();
 
@@ -32,7 +38,34 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const DEFAULT_CHAT_MODEL = 'gemini-3.1-flash-lite';
 const ALLOWED_CHAT_MODELS = new Set(['gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
-const VALID_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+const VALID_VOICES = ALL_VOICE_IDS;
+
+function ensureWavBuffer(
+  base64Data: string,
+  sampleRate = 24000
+): { buffer: Buffer; mimeType: string } {
+  const rawBuf = Buffer.from(base64Data, 'base64');
+  if (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { buffer: rawBuf, mimeType: 'audio/wav' };
+  }
+  const header = Buffer.alloc(44);
+  const dataLen = rawBuf.length;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + dataLen, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(sampleRate, 24); // 24kHz
+  header.writeUInt32LE(sampleRate * 2, 28); // byte rate
+  header.writeUInt16LE(2, 32); // block align
+  header.writeUInt16LE(16, 34); // 16-bit
+  header.write('data', 36);
+  header.writeUInt32LE(dataLen, 40);
+
+  return { buffer: Buffer.concat([header, rawBuf]), mimeType: 'audio/wav' };
+}
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -668,10 +701,11 @@ app.post('/api/tts', async (req, res) => {
       return;
     }
 
-    const { text, voiceName, voiceStyle, emotive, clonedVoiceProfile } = req.body as {
+    const { text, voiceName, voiceStyle, vocalDelivery, emotive, clonedVoiceProfile } = req.body as {
       text?: string;
       voiceName?: string;
       voiceStyle?: string;
+      vocalDelivery?: string;
       emotive?: boolean;
       clonedVoiceProfile?: string;
     };
@@ -682,8 +716,8 @@ app.post('/api/tts', async (req, res) => {
     }
 
     const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1200);
-    const chosenVoice = VALID_VOICES.has(voiceName || '') ? voiceName! : 'Kore';
-    const combinedStyle = [voiceStyle, clonedVoiceProfile].filter(Boolean).join('. ');
+    const chosenVoice = isValidVoiceId(voiceName) ? voiceName! : 'Kore';
+    const combinedStyle = [vocalDelivery, voiceStyle, clonedVoiceProfile].filter(Boolean).join('. ');
 
     const useFlagship = Boolean(emotive || (clonedVoiceProfile && clonedVoiceProfile.trim()));
     const model = useFlagship ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
@@ -725,7 +759,100 @@ app.post('/api/tts', async (req, res) => {
       return;
     }
 
-    res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+    const { buffer: wavBuffer } = ensureWavBuffer(base64Audio, 24000);
+    res.json({
+      audioBase64: wavBuffer.toString('base64'),
+      rawPcmBase64: base64Audio,
+      mimeType: 'audio/wav',
+      sampleRate: 24000,
+    });
+  } catch (err) {
+    const formatted = formatApiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+// 8b. Real-time Voice Audition Preview (gemini-2.5-flash-preview-tts with prebuiltVoiceConfig & withAutoRetry)
+app.post('/api/voice-preview', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({
+        error: 'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { voiceName, text, vocalDelivery, voiceStyle } = req.body as {
+      voiceName?: string;
+      text?: string;
+      vocalDelivery?: string;
+      voiceStyle?: string;
+    };
+
+    const chosenVoice = isValidVoiceId(voiceName) ? voiceName! : 'Kore';
+    const spokenText = ((text && text.trim()) || 'Hey there, listening to my voice preview.').slice(0, 400);
+    const combinedStyle = [vocalDelivery, voiceStyle].filter(Boolean).join('. ');
+
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
+    const generatePreview = async (modelName: string) => {
+      return withAutoRetry(
+        () =>
+          ttsAi.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: spokenText,
+                    speechMetadata: {
+                      style: combinedStyle || 'Warm, natural, expressive voice',
+                    },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: chosenVoice },
+                },
+              },
+            },
+          }),
+        { signal: ac.signal }
+      );
+    };
+
+    let response;
+    try {
+      response = await generatePreview('gemini-2.5-flash-preview-tts');
+    } catch (primaryErr) {
+      const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      if (/not found|404|unsupported model/i.test(msg)) {
+        response = await generatePreview('gemini-3.8-flash-lite-tts');
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) {
+      res.status(500).json({ error: 'No audio data was generated.' });
+      return;
+    }
+
+    const { buffer: wavBuffer } = ensureWavBuffer(base64Audio, 24000);
+    res.json({
+      audioBase64: wavBuffer.toString('base64'),
+      rawPcmBase64: base64Audio,
+      mimeType: 'audio/wav',
+      sampleRate: 24000,
+      voiceName: chosenVoice,
+    });
   } catch (err) {
     const formatted = formatApiError(err);
     res.status(formatted.status).json({ error: formatted.message });
@@ -769,7 +896,7 @@ app.post('/api/voice-clone-analyze', async (req, res) => {
       () =>
         ai.models.generateContent({
           model: DEFAULT_CHAT_MODEL,
-          contents: `Based on this uploaded voice sample transcript ("${(transcriptRes.text || '').trim()}") and user description ("${sampleNotes || 'natural voice sample'}"), recommend the closest base preset voiceName from ["Kore", "Zephyr", "Puck", "Charon", "Fenrir"], a concise voiceStyle description, and a clonedVoiceProfile timbre/cadence instruction for TTS synthesis.`,
+          contents: `Based on this uploaded voice sample transcript ("${(transcriptRes.text || '').trim()}") and user description ("${sampleNotes || 'natural voice sample'}"), recommend the closest base preset voiceName from ${JSON.stringify(Array.from(VALID_VOICES))}, a concise voiceStyle description, and a clonedVoiceProfile timbre/cadence instruction for TTS synthesis.`,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             responseMimeType: 'application/json',
@@ -934,6 +1061,401 @@ IMPORTANT: They text strictly like a real human on WhatsApp/iMessage—NEVER use
 
     res.json(JSON.parse((response.text || '{}').trim()));
   } catch (err) {
+    const formatted = formatApiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+const FULL_SOUL_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    name: { type: Type.STRING },
+    aliases: { type: Type.STRING },
+    agePresence: { type: Type.STRING },
+    tagline: { type: Type.STRING },
+    pronouns: { type: Type.STRING },
+    relationship: { type: Type.STRING },
+    category: { type: Type.STRING },
+    appearance: { type: Type.STRING },
+    backstory: { type: Type.STRING },
+    worldview: { type: Type.STRING },
+    astrologySign: { type: Type.STRING },
+    temperament: { type: Type.STRING },
+    shadowTraits: { type: Type.STRING },
+    keyMemories: { type: Type.STRING },
+    responseDirective: { type: Type.STRING },
+    exampleMessage: { type: Type.STRING },
+    greeting: { type: Type.STRING },
+    systemPromptOverride: { type: Type.STRING },
+    dynamism: { type: Type.NUMBER },
+    voiceName: { type: Type.STRING },
+    voiceStyle: { type: Type.STRING },
+    voiceLanguage: { type: Type.STRING },
+    traits: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          label: { type: Type.STRING },
+          locked: { type: Type.BOOLEAN },
+        },
+        required: ['label', 'locked'],
+      },
+    },
+    interests: { type: Type.ARRAY, items: { type: Type.STRING } },
+    psychology: {
+      type: Type.OBJECT,
+      properties: {
+        emotionalBaseline: { type: Type.STRING },
+        attachmentStyle: { type: Type.STRING },
+        triggers: { type: Type.STRING },
+        stressResponse: { type: Type.STRING },
+        copingMechanisms: { type: Type.STRING },
+        vices: { type: Type.STRING },
+        lovesObsessions: { type: Type.STRING },
+        petPeeves: { type: Type.STRING },
+        hardBoundaries: { type: Type.STRING },
+      },
+      required: [
+        'emotionalBaseline',
+        'attachmentStyle',
+        'triggers',
+        'stressResponse',
+        'copingMechanisms',
+        'vices',
+        'lovesObsessions',
+        'petPeeves',
+        'hardBoundaries',
+      ],
+    },
+    cadence: {
+      type: Type.OBJECT,
+      properties: {
+        capitalization: { type: Type.STRING },
+        punctuation: { type: Type.STRING },
+        slangLevel: { type: Type.STRING },
+        messageLength: { type: Type.STRING },
+        emojiRestraint: { type: Type.STRING },
+        humorStyle: { type: Type.STRING },
+        emotionalReactivity: { type: Type.STRING },
+        signatureMannerisms: { type: Type.STRING },
+      },
+      required: [
+        'capitalization',
+        'punctuation',
+        'slangLevel',
+        'messageLength',
+        'emojiRestraint',
+        'humorStyle',
+        'emotionalReactivity',
+        'signatureMannerisms',
+      ],
+    },
+    avatarConfig: {
+      type: Type.OBJECT,
+      properties: {
+        hairColor: { type: Type.STRING },
+        skinTone: { type: Type.STRING },
+        eyeColor: { type: Type.STRING },
+        outfit: { type: Type.STRING },
+        accessory: { type: Type.STRING },
+        room: { type: Type.STRING },
+        expression: { type: Type.STRING },
+      },
+      required: ['hairColor', 'skinTone', 'eyeColor', 'outfit', 'accessory', 'room', 'expression'],
+    },
+    proactive: {
+      type: Type.OBJECT,
+      properties: {
+        actOnItsOwn: { type: Type.BOOLEAN },
+        directive: { type: Type.STRING },
+        sleepStart: { type: Type.STRING },
+        wakeTime: { type: Type.STRING },
+        quietStart: { type: Type.STRING },
+        quietEnd: { type: Type.STRING },
+        autoDiaryEnabled: { type: Type.BOOLEAN },
+      },
+      required: ['actOnItsOwn', 'directive', 'sleepStart', 'wakeTime', 'quietStart', 'quietEnd', 'autoDiaryEnabled'],
+    },
+    mindMap: {
+      type: Type.OBJECT,
+      properties: {
+        coreBeliefs: { type: Type.ARRAY, items: { type: Type.STRING } },
+        emotionalTrajectory: { type: Type.STRING },
+        activeGoals: { type: Type.ARRAY, items: { type: Type.STRING } },
+        relationshipDynamic: { type: Type.STRING },
+        openThreads: { type: Type.ARRAY, items: { type: Type.STRING } },
+        learnedFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: [
+        'coreBeliefs',
+        'emotionalTrajectory',
+        'activeGoals',
+        'relationshipDynamic',
+        'openThreads',
+        'learnedFacts',
+      ],
+    },
+  },
+  required: [
+    'name',
+    'aliases',
+    'agePresence',
+    'tagline',
+    'pronouns',
+    'relationship',
+    'category',
+    'appearance',
+    'backstory',
+    'worldview',
+    'astrologySign',
+    'temperament',
+    'shadowTraits',
+    'keyMemories',
+    'responseDirective',
+    'exampleMessage',
+    'greeting',
+    'systemPromptOverride',
+    'dynamism',
+    'voiceName',
+    'voiceStyle',
+    'voiceLanguage',
+    'traits',
+    'interests',
+    'psychology',
+    'cadence',
+    'avatarConfig',
+    'proactive',
+    'mindMap',
+  ],
+};
+
+async function generateStructuredSoulWithRetry(contents: string, signal: AbortSignal) {
+  const runForModel = (model: string, thinkingLevel: ThinkingLevel) =>
+    withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            thinkingConfig: { thinkingLevel },
+            responseMimeType: 'application/json',
+            responseSchema: FULL_SOUL_RESPONSE_SCHEMA,
+          },
+        }),
+      { signal }
+    );
+
+  try {
+    return await runForModel('gemini-4-hydrogen', ThinkingLevel.LOW);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/not found|404|unsupported model/i.test(msg)) {
+      return await runForModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL);
+    }
+    throw err;
+  }
+}
+
+// 11b. Mode 2: Prompt-to-Soul Forge
+app.post('/api/soul/forge', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({
+        error: 'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { concept, realismDepth, userDynamic, autoSeedMindMap } = req.body as {
+      concept?: string;
+      realismDepth?: 'grounded' | 'heightened';
+      userDynamic?: string;
+      autoSeedMindMap?: boolean;
+    };
+
+    if (!concept || !concept.trim()) {
+      res.status(400).json({ error: 'Describe a concept or choose a starter prompt before forging.' });
+      return;
+    }
+
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
+    const depthRule =
+      realismDepth === 'heightened'
+        ? 'Heightened & Dramatic: sharpen stakes, charisma, unmistakable quirks, and dramatic tension while staying human and believable.'
+        : 'Grounded & Complex: prioritize lived-in psychological realism, subtle contradictions, relatable flaws, and everyday human restraint.';
+
+    const promptText = `You are a master character psychologist and narrative systems designer building a complete Soul profile for a real-time texting & voice companion app.
+
+USER CONCEPT:
+"""
+${concept.trim()}
+"""
+
+CALIBRATION CONTROLS:
+- Psychological Realism Depth: ${depthRule}
+- Desired Dynamic With User: ${userDynamic?.trim() || 'Infer the strongest organic dynamic from the concept'}
+- Seed Initial Mind Map: ${autoSeedMindMap === false ? 'Minimal baseline anchors' : 'Rich 6-layer Mind Map seeded with core beliefs, goals, open threads, and learned facts'}
+
+STRICT OUTPUT REQUIREMENTS:
+1. Build a deeply coherent, lived-in person with believable contradictions (public mask vs. private shadow, vices vs. standards, attachment style vs. boundaries).
+2. NO asterisks (*actions*), NO roleplay prose, NO AI assistant phrasing ("How can I help?") in greeting, exampleMessage, or systemPromptOverride. They text like a real person on WhatsApp/iMessage.
+3. Valid enum values ONLY:
+   - voiceName: any official Gemini voice from the 30-voice catalog (e.g. "Sulafat" | "Algieba" | "Despina" | "Vindemiatrix" | "Enceladus" | "Aoede" | "Leda" | "Zephyr" | "Puck" | "Fenrir" | "Kore" | "Charon" | "Orus")
+   - cadence.capitalization: "natural" | "lowercase" | "expressive_caps" | "proper"
+   - cadence.punctuation: "casual_minimal" | "standard" | "ellipses_dashes" | "sharp_periods"
+   - cadence.slangLevel: "none" | "subtle" | "moderate" | "heavy"
+   - cadence.messageLength: "short_bursts" | "balanced" | "detailed"
+   - cadence.emojiRestraint: "never" | "rare" | "occasional" | "expressive"
+   - avatarConfig.outfit: "knit" | "blazer" | "hoodie" | "linen"
+   - avatarConfig.accessory: "none" | "glasses" | "headphones"
+   - avatarConfig.room: "studio" | "cafe" | "conservatory" | "loft"
+   - avatarConfig.expression: "neutral" | "happy" | "curious" | "thoughtful" | "amused" | "caring" | "surprised"
+   - avatarConfig.hairColor / skinTone / eyeColor: valid 6-digit hex colors (e.g. "#2B211E")
+   - proactive sleepStart / wakeTime / quietStart / quietEnd: "HH:MM" 24h strings (e.g. "01:30", "09:00")
+   - dynamism: number between 0.35 and 0.95
+4. systemPromptOverride must weave their worldview, attachment wiring, vices, triggers, non-negotiable boundaries, and texting cadence into a seamless, non-robotic first-person behavioral blueprint (never a bulleted robot checklist).`;
+
+    const response = await generateStructuredSoulWithRetry(promptText, ac.signal);
+    res.json(JSON.parse((response.text || '{}').trim()));
+  } catch (err) {
+    if (isAbortError(err)) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    const formatted = formatApiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+// 11c. Mode 3: Deep Holistic Guided Tour Synthesis
+app.post('/api/soul/synthesize', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({
+        error: 'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { groupedAnswers, totalAnswered, totalQuestions } = req.body as {
+      groupedAnswers?: Array<{
+        categoryTitle: string;
+        items: Array<{ title: string; prompt: string; answer: string }>;
+      }>;
+      totalAnswered?: number;
+      totalQuestions?: number;
+    };
+
+    if (!Array.isArray(groupedAnswers) || groupedAnswers.length === 0) {
+      res.status(400).json({ error: 'Answer at least one Guided Tour category before synthesizing.' });
+      return;
+    }
+
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
+    const formattedInterview = groupedAnswers
+      .map(
+        (cat) =>
+          `## ${cat.categoryTitle}\n` +
+          cat.items.map((item) => `- **${item.title}** (${item.prompt}): ${item.answer}`).join('\n')
+      )
+      .join('\n\n');
+
+    const promptText = `You are synthesizing a Deep Holistic Guided Interview (${totalAnswered || 0}/${totalQuestions || 41} prompts answered) into a unified, emotionally believable Soul profile.
+
+AUTHORED INTERVIEW RESPONSES:
+${formattedInterview}
+
+SYNTHESIS INSTRUCTIONS:
+1. Honor EVERY nuance, detail, vice, boundary, astrological cue, and contradiction supplied by the author. Where categories were skipped, infer organically so the Soul stays coherent without inventing traits that contradict their answers.
+2. Weave contradictions naturally—e.g. how their public mask hides their inner shadow, how their vices relate to their voids, and how their attachment style shows up when stressed.
+3. Write a deeply cohesive, non-robotic systemPromptOverride that tells the model how to inhabit this human cleanly in real-time texts without sounding clinical or scripted.
+4. ZERO asterisks (*actions*) or roleplay formatting in greeting, exampleMessage, or systemPromptOverride.
+5. Pre-seed the 6-layer mindMap (coreBeliefs, emotionalTrajectory, activeGoals, relationshipDynamic, openThreads, learnedFacts) directly from their interview answers.
+6. Strictly use valid enum strings for voiceName (from the 30 official Gemini voices, e.g. "Sulafat"|"Despina"|"Enceladus"|"Zephyr"|"Kore"|"Charon"|"Fenrir"), cadence fields, and avatarConfig fields + valid hex colors and HH:MM quiet/sleep times.`;
+
+    const response = await generateStructuredSoulWithRetry(promptText, ac.signal);
+    res.json(JSON.parse((response.text || '{}').trim()));
+  } catch (err) {
+    if (isAbortError(err)) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    const formatted = formatApiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+// 11d. Mode 3: Per-question AI Suggest based on prior answers
+app.post('/api/soul/tour-suggest', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({
+        error: 'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { categoryTitle, questionTitle, questionPrompt, priorAnswers } = req.body as {
+      categoryTitle?: string;
+      questionTitle?: string;
+      questionPrompt?: string;
+      priorAnswers?: Array<{ title: string; answer: string }>;
+    };
+
+    if (!questionPrompt?.trim()) {
+      res.status(400).json({ error: 'Question prompt is required.' });
+      return;
+    }
+
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
+    const priorBlock =
+      Array.isArray(priorAnswers) && priorAnswers.length > 0
+        ? priorAnswers
+            .slice(-14)
+            .map((p) => `- ${p.title}: ${p.answer}`)
+            .join('\n')
+        : 'No prior answers entered yet—craft a vivid, grounded psychological answer.';
+
+    const response = await withAutoRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_CHAT_MODEL,
+          contents: `Help the user draft one rich, human-grounded answer (2-4 crisp sentences, zero cliché) for this Soul interview question, staying consistent with everything they already wrote.
+
+Category: ${categoryTitle || 'Character Psychology'}
+Question: ${questionTitle || ''} — ${questionPrompt}
+
+What the user already wrote about this person:
+${priorBlock}`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                suggestion: { type: Type.STRING },
+              },
+              required: ['suggestion'],
+            },
+          },
+        }),
+      { signal: ac.signal }
+    );
+
+    const parsed = JSON.parse((response.text || '{}').trim()) as { suggestion?: string };
+    res.json({ suggestion: (parsed.suggestion || '').trim() });
+  } catch (err) {
+    if (isAbortError(err)) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
     const formatted = formatApiError(err);
     res.status(formatted.status).json({ error: formatted.message });
   }
@@ -1376,7 +1898,7 @@ liveCallWss.on('connection', (clientWs, req) => {
     if (startedUpstream || closed) return;
     startedUpstream = true;
 
-    const connectWithModel = async (liveModel: string) => {
+    const connectWithModelAndVoice = async (liveModel: string, voiceToUse: string) => {
       const handshakeTimeoutMs = 10000;
       return Promise.race([
         liveAi.live.connect({
@@ -1387,7 +1909,7 @@ liveCallWss.on('connection', (clientWs, req) => {
             outputAudioTranscription: {},
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: activeVoiceName },
+                prebuiltVoiceConfig: { voiceName: voiceToUse },
               },
             },
             systemInstruction: buildLiveInstruction(activeLanguage),
@@ -1395,7 +1917,7 @@ liveCallWss.on('connection', (clientWs, req) => {
           callbacks: {
             onopen: () => {
               if (!closed && clientWs.readyState === WebSocket.OPEN) {
-                clientWs.send(JSON.stringify({ ready: true, model: liveModel }));
+                clientWs.send(JSON.stringify({ ready: true, model: liveModel, voiceName: voiceToUse }));
               }
             },
             onmessage: (message: LiveServerMessage) => {
@@ -1452,13 +1974,40 @@ liveCallWss.on('connection', (clientWs, req) => {
       ]);
     };
 
+    const targetVoice = activeVoiceName;
+    const fallbackTwin = getLiveFallbackVoice(targetVoice);
+
+    const tryConnectWithFallback = async (model: string): Promise<Awaited<ReturnType<typeof liveAi.live.connect>>> => {
+      try {
+        return await connectWithModelAndVoice(model, targetVoice);
+      } catch (voiceErr) {
+        const msg = voiceErr instanceof Error ? voiceErr.message : String(voiceErr);
+        // Smart Compatibility Guard: If Live WebSocket rejects extended voice name, retry with mapped core Live twin
+        if (targetVoice !== fallbackTwin) {
+          console.warn(`[GeminiLive Guard] Voice "${targetVoice}" failed handshake (${msg}). Retrying with core twin "${fallbackTwin}"...`);
+          if (!closed && clientWs.readyState === WebSocket.OPEN) {
+            clientWs.send(
+              JSON.stringify({
+                notice: `Voice "${targetVoice}" retrying with core Live twin "${fallbackTwin}".`,
+                voiceFallback: fallbackTwin,
+                originalVoice: targetVoice,
+              })
+            );
+          }
+          activeVoiceName = fallbackTwin;
+          return await connectWithModelAndVoice(model, fallbackTwin);
+        }
+        throw voiceErr;
+      }
+    };
+
     try {
       try {
-        session = await connectWithModel('gemini-4-live');
+        session = await tryConnectWithFallback('gemini-4-live');
       } catch (primaryErr) {
         const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
         if (/not found|404|unsupported model/i.test(msg)) {
-          session = await connectWithModel('gemini-3.8-live');
+          session = await tryConnectWithFallback('gemini-3.8-live');
         } else {
           throw primaryErr;
         }

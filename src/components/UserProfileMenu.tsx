@@ -1,22 +1,36 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  AlertCircle,
   Check,
   ChevronDown,
+  Cloud,
+  CloudOff,
   Copy,
   Key,
   Link2,
   LogIn,
   LogOut,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import type { CloudSyncState } from '../hooks/useSoulEngineStore';
 
 export const UserProfileMenu: React.FC<{
   onOpenConnectedAccounts: () => void;
+  cloudSync?: CloudSyncState;
+  onRetryCloudSync?: () => void;
   className?: string;
   compact?: boolean;
   align?: 'left' | 'right';
-}> = ({ onOpenConnectedAccounts, className = '', compact = false, align }) => {
+}> = ({
+  onOpenConnectedAccounts,
+  cloudSync,
+  onRetryCloudSync,
+  className = '',
+  compact = false,
+  align,
+}) => {
   const { user, profile, setAuthModalOpen, setConfigModalOpen, signOut } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
@@ -71,6 +85,13 @@ export const UserProfileMenu: React.FC<{
 
   const initial = (profile.fullName || profile.email || 'S').charAt(0).toUpperCase();
   const showAvatarImg = Boolean(profile.avatarUrl && !avatarFailed);
+  const syncStatus = cloudSync?.status || 'idle';
+  const syncLabel =
+    syncStatus === 'syncing'
+      ? 'Syncing...'
+      : syncStatus === 'error'
+        ? 'Sync error'
+        : 'Synced';
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
@@ -80,7 +101,8 @@ export const UserProfileMenu: React.FC<{
         aria-expanded={dropdownOpen}
         aria-haspopup="true"
         aria-label="User Account Menu"
-        className={`flex items-center gap-2 rounded-xl border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[#F2F2F5] transition-colors shrink-0 ${
+        title={`${profile.fullName} · ${syncStatus !== 'idle' ? syncLabel : 'Signed in'}`}
+        className={`relative flex items-center gap-2 rounded-xl border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[#F2F2F5] transition-colors shrink-0 ${
           compact ? 'h-10 w-10 p-0.5 justify-center' : 'h-9 px-2.5'
         }`}
       >
@@ -97,11 +119,31 @@ export const UserProfileMenu: React.FC<{
             {initial}
           </span>
         )}
+        {compact && syncStatus !== 'idle' && (
+          <span
+            aria-label={`Cloud status: ${syncLabel}`}
+            className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#121217] ${
+              syncStatus === 'syncing'
+                ? 'bg-amber-400 animate-pulse'
+                : syncStatus === 'error'
+                  ? 'bg-rose-500'
+                  : 'bg-emerald-400'
+            }`}
+          />
+        )}
         {!compact && (
           <>
-            <div className="text-left max-w-[110px] truncate">
+            <div className="text-left max-w-[115px] truncate">
               <div className="text-xs font-semibold truncate leading-none">{profile.fullName}</div>
-              <div className="text-[10px] text-[#9898A6] truncate mt-0.5">{profile.email}</div>
+              <div className="text-[10px] text-[#9898A6] truncate mt-0.5 flex items-center gap-1">
+                {syncStatus === 'syncing' ? (
+                  <span className="text-amber-300">Syncing...</span>
+                ) : syncStatus === 'error' ? (
+                  <span className="text-rose-400">Sync error</span>
+                ) : (
+                  <span className="text-emerald-400">Synced</span>
+                )}
+              </div>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
           </>
@@ -140,6 +182,50 @@ export const UserProfileMenu: React.FC<{
                 </div>
               </div>
             </div>
+
+            {/* Cloud Sync Status row */}
+            {cloudSync && (
+              <div className="pt-1.5 border-t border-[#272730] flex items-center justify-between gap-2 text-[10px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {syncStatus === 'syncing' ? (
+                    <RefreshCw className="w-3 h-3 text-amber-400 animate-spin shrink-0" />
+                  ) : syncStatus === 'error' ? (
+                    <CloudOff className="w-3 h-3 text-rose-400 shrink-0" />
+                  ) : (
+                    <Cloud className="w-3 h-3 text-emerald-400 shrink-0" />
+                  )}
+                  <span
+                    className={`truncate font-medium ${
+                      syncStatus === 'syncing'
+                        ? 'text-amber-300'
+                        : syncStatus === 'error'
+                          ? 'text-rose-300'
+                          : 'text-emerald-400'
+                    }`}
+                  >
+                    {syncLabel}
+                  </span>
+                </div>
+                {onRetryCloudSync && (
+                  <button
+                    type="button"
+                    onClick={onRetryCloudSync}
+                    className="text-[#9898A6] hover:text-[#F2F2F5] flex items-center gap-1 shrink-0"
+                    title={cloudSync.error || 'Sync now'}
+                  >
+                    <RefreshCw className="w-2.5 h-2.5" />
+                    <span>{syncStatus === 'error' ? 'Retry' : 'Sync'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {cloudSync?.status === 'error' && cloudSync.error && (
+              <div className="rounded-lg border border-rose-900/50 bg-rose-950/25 px-2 py-1 text-[10px] text-rose-300 flex items-start gap-1">
+                <AlertCircle className="w-3 h-3 shrink-0 mt-0.5 text-rose-400" />
+                <span className="break-words line-clamp-2">{cloudSync.error}</span>
+              </div>
+            )}
 
             {/* Truncated User ID with copy button */}
             <div className="pt-1.5 border-t border-[#272730] flex items-center justify-between text-[10px] text-[#71717A]">

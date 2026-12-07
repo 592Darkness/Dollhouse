@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   Bell,
+  Check,
+  Cloud,
+  CloudOff,
   Command,
+  Copy,
   Download,
   Globe,
   Key,
@@ -11,6 +16,7 @@ import {
   LogOut,
   Moon,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Sun,
   Trash2,
@@ -27,6 +33,8 @@ import type {
   UserPersona,
 } from '../types/soul';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import type { CloudSyncState } from '../hooks/useSoulEngineStore';
+import { SUPABASE_SCHEMA_SQL } from '../services/supabaseStorageService';
 import { useAuth } from '../context/AuthContext';
 import {
   buildSoulNotificationPayload,
@@ -42,6 +50,8 @@ interface StudioSettingsViewProps {
   shortcuts: ChatShortcut[];
   settings: AppSettings;
   activeSoul?: Soul | null;
+  cloudSync?: CloudSyncState;
+  onRetryCloudSync?: () => void;
   onSelectPersona: (id: string) => void;
   onAddPersona: (p: Omit<UserPersona, 'id'>) => void;
   onUpdatePersona: (patch: Partial<UserPersona>, id?: string) => void;
@@ -65,6 +75,8 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
   shortcuts,
   settings,
   activeSoul,
+  cloudSync,
+  onRetryCloudSync,
   onSelectPersona,
   onAddPersona,
   onUpdatePersona,
@@ -78,6 +90,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
   const { user, profile, isConfigured, setAuthModalOpen, setConfigModalOpen, signOut } = useAuth();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [copiedSchema, setCopiedSchema] = useState(false);
 
   const [scLabel, setScLabel] = useState('');
   const [scCommand, setScCommand] = useState('');
@@ -86,6 +99,12 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
     getNotificationPermissionState()
   );
   const [notifStatusMsg, setNotifStatusMsg] = useState<string | null>(null);
+
+  const handleCopySchemaSql = () => {
+    void navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
+    setCopiedSchema(true);
+    window.setTimeout(() => setCopiedSchema(false), 2000);
+  };
 
   const handleAddShortcutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,15 +209,74 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
               />
             </div>
             {user ? (
-              <span className="text-[11px] font-medium text-emerald-400">
-                Active Account
-              </span>
+              <div className="flex items-center gap-2.5 flex-wrap justify-end">
+                {cloudSync && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                      cloudSync.status === 'syncing'
+                        ? 'text-amber-400'
+                        : cloudSync.status === 'error'
+                          ? 'text-rose-400'
+                          : 'text-emerald-400'
+                    }`}
+                  >
+                    {cloudSync.status === 'syncing' ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : cloudSync.status === 'error' ? (
+                      <CloudOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {cloudSync.status === 'syncing'
+                        ? 'Syncing...'
+                        : cloudSync.status === 'error'
+                          ? 'Sync error'
+                          : cloudSync.lastSyncedAt
+                            ? `Synced · ${new Date(cloudSync.lastSyncedAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}`
+                            : 'Synced'}
+                    </span>
+                  </span>
+                )}
+                {onRetryCloudSync && (
+                  <button
+                    type="button"
+                    onClick={onRetryCloudSync}
+                    className="text-[11px] font-medium text-[#9898A6] hover:text-[#F2F2F5] flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Sync Now</span>
+                  </button>
+                )}
+              </div>
             ) : (
               <span className="text-[11px] font-medium text-[#71717A]">
                 {isConfigured ? 'Not Signed In' : 'Setup Required'}
               </span>
             )}
           </div>
+
+          {user && cloudSync?.status === 'error' && cloudSync.error && (
+            <div className="rounded-xl border border-rose-900/60 bg-rose-950/20 p-3 text-xs text-rose-300 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{cloudSync.error}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopySchemaSql}
+                  className="px-2.5 py-1 rounded-lg border border-rose-800/60 bg-[#09090B] hover:border-[#D94A56] text-[11px] font-semibold text-[#F2F2F5] flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  {copiedSchema ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedSchema ? 'Copied SQL' : 'Copy RLS SQL'}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217]">
             {user && profile ? (
@@ -233,7 +311,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   Not signed in
                 </div>
                 <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
-                  Sign in with Email or Google to scope Souls and Google Workspace tokens to your account.
+                  Sign in with Email or Google to sync Souls, threads, Mind Maps, and non-secret settings to Supabase Postgres.
                 </p>
               </div>
             )}

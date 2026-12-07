@@ -56,6 +56,7 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
   const [language, setLanguage] = useState(soul.voiceLanguage || 'en-US');
   const [userCaption, setUserCaption] = useState('');
   const [soulCaption, setSoulCaption] = useState('');
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -144,7 +145,9 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
       soul.backstory ? `Backstory: ${soul.backstory.slice(0, 600)}` : '',
       lockedTraits.length ? `Immutable Traits: ${lockedTraits.join(', ')}` : '',
       soul.keyMemories ? `Key Memories: ${soul.keyMemories.slice(0, 400)}` : '',
-      soul.voiceStyle ? `Voice style & delivery: ${soul.voiceStyle}` : '',
+      (soul.vocalDelivery || soul.voiceStyle)
+        ? `Vocal Delivery & Pacing Direction: ${soul.vocalDelivery || soul.voiceStyle}`
+        : '',
       soul.clonedVoiceProfile ? `Vocal timbre guide: ${soul.clonedVoiceProfile}` : '',
       mindMapBlock,
     ]

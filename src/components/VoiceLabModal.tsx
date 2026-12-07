@@ -3,6 +3,7 @@ import { AudioLines, Loader2, Mic, Play, Sparkles, Upload, Volume2, X } from 'lu
 import type { Soul, VoiceName } from '../types/soul';
 import { analyzeVoiceCloneSample, synthesizeSoulVoice } from '../services/geminiClient';
 import { HelpTip } from './HelpTip';
+import { VoiceAuditionSelector } from './soulStudio/VoiceAuditionSelector';
 
 interface VoiceLabModalProps {
   open: boolean;
@@ -11,14 +12,6 @@ interface VoiceLabModalProps {
   onUpdateSoulPatch: (soulId: string, patch: Partial<Soul>) => void;
   onClose: () => void;
 }
-
-const VOICES: Array<{ id: VoiceName; tone: string }> = [
-  { id: 'Kore', tone: 'Warm & expressive' },
-  { id: 'Zephyr', tone: 'Bright & breezy' },
-  { id: 'Puck', tone: 'Lively & crisp' },
-  { id: 'Charon', tone: 'Deep & grounded' },
-  { id: 'Fenrir', tone: 'Steady & rich' },
-];
 
 export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
   open,
@@ -160,51 +153,16 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                {VOICES.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => onUpdateSoulPatch(targetSoul.id, { voiceName: v.id })}
-                    className={`p-2.5 rounded-xl border text-left transition-colors ${
-                      targetSoul.voiceName === v.id
-                        ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
-                        : 'border-[#272730] bg-[#0E0E11] text-[#9898A6] hover:text-[#F2F2F5]'
-                    }`}
-                  >
-                    <div className="font-semibold">{v.id}</div>
-                    <div className="text-[10px] opacity-80 truncate">{v.tone}</div>
-                  </button>
-                ))}
-              </div>
-
-              <div>
-                <label htmlFor="voicelab-style" className="block font-medium text-[#9898A6] mb-1">
-                  Text-to-Voice Design Description
-                </label>
-                <input
-                  id="voicelab-style"
-                  type="text"
-                  value={targetSoul.voiceStyle}
-                  onChange={(e) => onUpdateSoulPatch(targetSoul.id, { voiceStyle: e.target.value })}
-                  placeholder="e.g. Warm slightly husky evening voice with playful inflection"
-                  className="w-full min-h-[40px] rounded-xl border border-[#272730] bg-[#0E0E11] px-3 text-xs text-[#F2F2F5]"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="voicelab-lang" className="block font-medium text-[#9898A6] mb-1">
-                  Primary Call Language
-                </label>
-                <input
-                  id="voicelab-lang"
-                  type="text"
-                  value={targetSoul.voiceLanguage}
-                  onChange={(e) => onUpdateSoulPatch(targetSoul.id, { voiceLanguage: e.target.value })}
-                  placeholder="en-US, es-ES, ja-JP, fr-FR..."
-                  className="w-full min-h-[40px] rounded-xl border border-[#272730] bg-[#0E0E11] px-3 text-xs text-[#F2F2F5]"
-                />
-              </div>
+              <VoiceAuditionSelector
+                selectedVoice={targetSoul.voiceName}
+                onSelectVoice={(v) => onUpdateSoulPatch(targetSoul.id, { voiceName: v })}
+                vocalDelivery={targetSoul.vocalDelivery || targetSoul.voiceStyle}
+                onChangeVocalDelivery={(delivery) =>
+                  onUpdateSoulPatch(targetSoul.id, { vocalDelivery: delivery, voiceStyle: delivery })
+                }
+                spokenLanguage={targetSoul.voiceLanguage}
+                onChangeSpokenLanguage={(lang) => onUpdateSoulPatch(targetSoul.id, { voiceLanguage: lang })}
+              />
 
               <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">

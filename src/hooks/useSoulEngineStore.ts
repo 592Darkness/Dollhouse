@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { INITIAL_SOUL_ENGINE_STATE } from '../data/emptyState';
 import {
   DEFAULT_SOUL_PERMISSIONS,
@@ -21,6 +21,32 @@ import {
   type SoulServicePermissions,
   type UserPersona,
 } from '../types/soul';
+import { getSupabaseClient, type UserProfileData } from '../services/supabaseClient';
+import {
+  clearGroupMessagesRemote,
+  clearSoulMessages,
+  deleteGroupCascade,
+  deleteGroupMessageRow,
+  deleteMessageRow,
+  deleteSoulCascade,
+  fetchUserCloudState,
+  hasCompletedCloudMigration,
+  insertGroupMessage,
+  insertMessage,
+  runFirstTimeLocalMigration,
+  syncFullBackupSnapshotToCloud,
+  upsertGroup,
+  upsertGroupMessage,
+  upsertMessage,
+  upsertMindMap,
+  upsertSoul,
+  upsertUserProfile,
+  upsertUserSettings,
+} from '../services/supabaseStorageService';
+import {
+  hydrateCloudStateIntoLocal,
+  sanitizeUserSettingsForCloud,
+} from '../utils/supabaseSyncUtils';
 import { createEmptyMindMap, mergeCumulativeMindMap, type MindMapPatch } from '../utils/mindMapEngine';
 import {
   SOUL_ENGINE_STORAGE_KEY,
@@ -28,6 +54,13 @@ import {
   loadAndMigrateSoulEngineState,
   migrateLegacyState,
 } from '../utils/storageMigration';
+
+export interface CloudSyncState {
+  status: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncedAt: number | null;
+  error: string | null;
+  migratedCount: number;
+}
 
 export function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -37,21 +70,109 @@ export function getScopedStorageKey(userId?: string | null): string {
   return userId ? `${SOUL_ENGINE_STORAGE_KEY}_user_${userId}` : SOUL_ENGINE_STORAGE_KEY;
 }
 
-export function useSoulEngineStore(userId?: string | null) {
+export function useSoulEngineStore(
+  userId?: string | null,
+  options?: { profile?: UserProfileData | null; isSupabaseConfigured?: boolean }
+) {
   const currentKey = getScopedStorageKey(userId);
   const [state, setState] = useState<SoulEngineState>(() =>
     loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey)
+  );
+  const [cloudSync, setCloudSync] = useState<CloudSyncState>({
+    status: 'idle',
+    lastSyncedAt: null,
+    error: null,
+    migratedCount: 0,
+  });
+
+  const stateRef = useRef<SoulEngineState>(state);
+  stateRef.current = state;
+
+  const userIdRef = useRef<string | null | undefined>(userId);
+  userIdRef.current = userId;
+
+  const pendingWritesRef = useRef<number>(0);
+  const settingsSyncTimerRef = useRef<number | null>(null);
+  const syncRunIdRef = useRef<number>(0);
+
+  const commitState = (updater: (prev: SoulEngineState) => SoulEngineState): SoulEngineState => {
+    const next = updater(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+    return next;
+  };
+
+  const enqueueCloudWrite = useCallback(
+    (task: (client: NonNullable<ReturnType<typeof getSupabaseClient>>, uid: string) => Promise<void>) => {
+      const uidValue = userIdRef.current;
+      const client = getSupabaseClient();
+      if (!uidValue || !client) return;
+
+      pendingWritesRef.current += 1;
+      setCloudSync((prev) => ({
+        ...prev,
+        status: 'syncing',
+        error: null,
+      }));
+
+      void (async () => {
+        try {
+          await task(client, uidValue);
+          pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+          if (pendingWritesRef.current === 0 && userIdRef.current === uidValue) {
+            setCloudSync((prev) => ({
+              ...prev,
+              status: 'synced',
+              lastSyncedAt: Date.now(),
+              error: null,
+            }));
+          }
+        } catch (err) {
+          pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+          if (userIdRef.current === uidValue) {
+            setCloudSync((prev) => ({
+              ...prev,
+              status: 'error',
+              error: (err as Error).message || 'Supabase cloud sync failed.',
+            }));
+          }
+        }
+      })();
+    },
+    []
+  );
+
+  const scheduleSettingsSync = useCallback(
+    (snapshotState: SoulEngineState) => {
+      if (!userIdRef.current || !getSupabaseClient()) return;
+      if (settingsSyncTimerRef.current !== null) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+      }
+      const payload = sanitizeUserSettingsForCloud(snapshotState);
+      settingsSyncTimerRef.current = window.setTimeout(() => {
+        settingsSyncTimerRef.current = null;
+        enqueueCloudWrite((client, uidValue) => upsertUserSettings(client, uidValue, payload));
+      }, 300);
+    },
+    [enqueueCloudWrite]
   );
 
   useEffect(() => {
     void cleanupLegacyIndexedDbStores();
   }, []);
 
-  // When active userId changes, switch to their scoped state
+  // When active userId changes, load user-scoped local cache immediately
   useEffect(() => {
-    setState(loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey));
+    if (settingsSyncTimerRef.current !== null) {
+      window.clearTimeout(settingsSyncTimerRef.current);
+      settingsSyncTimerRef.current = null;
+    }
+    const localLoaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey);
+    stateRef.current = localLoaded;
+    setState(localLoaded);
   }, [currentKey]);
 
+  // Persist locally on every state transition
   useEffect(() => {
     try {
       window.localStorage.setItem(currentKey, JSON.stringify(state));
@@ -59,6 +180,88 @@ export function useSoulEngineStore(userId?: string | null) {
       // ignore storage quota overflow
     }
   }, [state, currentKey]);
+
+  const syncWithCloud = useCallback(async () => {
+    const client = getSupabaseClient();
+    const uidValue = userIdRef.current;
+    if (!uidValue || !client) {
+      setCloudSync({
+        status: 'idle',
+        lastSyncedAt: null,
+        error: null,
+        migratedCount: 0,
+      });
+      return;
+    }
+
+    const runId = ++syncRunIdRef.current;
+    setCloudSync((prev) => ({
+      ...prev,
+      status: 'syncing',
+      error: null,
+    }));
+
+    try {
+      if (options?.profile) {
+        await upsertUserProfile(client, options.profile);
+      }
+
+      const localSnapshot = loadAndMigrateSoulEngineState(
+        INITIAL_SOUL_ENGINE_STATE,
+        getScopedStorageKey(uidValue)
+      );
+      const remoteSnapshot = await fetchUserCloudState(client, uidValue);
+
+      if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
+
+      let finalSnapshot = remoteSnapshot;
+      let migratedCount = 0;
+
+      if (!hasCompletedCloudMigration(uidValue)) {
+        const migrationRes = await runFirstTimeLocalMigration(
+          client,
+          uidValue,
+          localSnapshot,
+          remoteSnapshot
+        );
+        if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
+        finalSnapshot = migrationRes.snapshot;
+        migratedCount = migrationRes.migratedItems;
+      }
+
+      const hydrated = hydrateCloudStateIntoLocal(finalSnapshot, stateRef.current);
+      stateRef.current = hydrated;
+      setState(hydrated);
+
+      setCloudSync({
+        status: 'synced',
+        lastSyncedAt: Date.now(),
+        error: null,
+        migratedCount,
+      });
+    } catch (err) {
+      if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
+      setCloudSync((prev) => ({
+        ...prev,
+        status: 'error',
+        error: (err as Error).message || 'Failed to sync with Supabase.',
+      }));
+    }
+  }, [options?.profile]);
+
+  // Trigger cloud load + one-time non-destructive migration when signed in
+  useEffect(() => {
+    if (!userId || options?.isSupabaseConfigured === false) {
+      setCloudSync({
+        status: 'idle',
+        lastSyncedAt: null,
+        error: null,
+        migratedCount: 0,
+      });
+      return;
+    }
+    void syncWithCloud();
+  }, [userId, options?.isSupabaseConfigured, syncWithCloud]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -86,83 +289,104 @@ export function useSoulEngineStore(userId?: string | null) {
     INITIAL_SOUL_ENGINE_STATE.personas[0];
 
   const selectSoul = (soulId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       activeSoulId: soulId,
       activeGroupId: null,
     }));
+    scheduleSettingsSync(next);
   };
 
   const selectGroup = (groupId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       activeGroupId: groupId,
     }));
+    scheduleSettingsSync(next);
   };
 
   const saveSoul = (
     input: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
   ): Soul => {
     const now = Date.now();
-    let savedSoul!: Soul;
+    const existing = input.id
+      ? stateRef.current.souls.find((s) => s.id === input.id)
+      : undefined;
 
-    setState((prev) => {
-      const existing = input.id ? prev.souls.find((s) => s.id === input.id) : undefined;
-      if (existing) {
-        savedSoul = { ...existing, ...input, id: existing.id, updatedAt: now };
-        return {
-          ...prev,
-          souls: prev.souls.map((s) => (s.id === existing.id ? savedSoul : s)),
-        };
-      }
-
-      const newId = uid('soul');
-      savedSoul = {
-        ...input,
-        id: newId,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      const greetingMsg: ChatMessage[] = savedSoul.greeting.trim()
-        ? [
-            {
-              id: uid('msg'),
-              role: 'soul',
-              speakerSoulId: newId,
-              variants: [savedSoul.greeting.trim()],
-              activeVariantIndex: 0,
-              createdAt: now,
-            },
-          ]
-        : [];
-
-      return {
+    if (existing) {
+      const savedSoul: Soul = { ...existing, ...input, id: existing.id, updatedAt: now };
+      const next = commitState((prev) => ({
         ...prev,
-        souls: [savedSoul, ...prev.souls],
-        activeSoulId: newId,
-        activeGroupId: null,
-        threads: {
-          ...prev.threads,
-          [newId]: greetingMsg,
-        },
-      };
+        souls: prev.souls.map((s) => (s.id === existing.id ? savedSoul : s)),
+      }));
+      enqueueCloudWrite(async (client, uidValue) => {
+        await upsertSoul(client, uidValue, savedSoul);
+        await upsertMindMap(client, uidValue, existing.id, savedSoul.mindMap);
+      });
+      scheduleSettingsSync(next);
+      return savedSoul;
+    }
+
+    const newId = uid('soul');
+    const savedSoul: Soul = {
+      ...input,
+      id: newId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const greetingMsg: ChatMessage[] = savedSoul.greeting.trim()
+      ? [
+          {
+            id: uid('msg'),
+            role: 'soul',
+            speakerSoulId: newId,
+            variants: [savedSoul.greeting.trim()],
+            activeVariantIndex: 0,
+            createdAt: now,
+          },
+        ]
+      : [];
+
+    const next = commitState((prev) => ({
+      ...prev,
+      souls: [savedSoul, ...prev.souls],
+      activeSoulId: newId,
+      activeGroupId: null,
+      threads: {
+        ...prev.threads,
+        [newId]: greetingMsg,
+      },
+    }));
+
+    enqueueCloudWrite(async (client, uidValue) => {
+      await upsertSoul(client, uidValue, savedSoul);
+      await upsertMindMap(client, uidValue, newId, savedSoul.mindMap);
+      if (greetingMsg[0]) {
+        await insertMessage(client, uidValue, newId, greetingMsg[0]);
+      }
     });
+    scheduleSettingsSync(next);
 
     return savedSoul;
   };
 
   const updateSoulPatch = (soulId: string, patch: Partial<Soul>) => {
-    setState((prev) => ({
+    const now = Date.now();
+    const next = commitState((prev) => ({
       ...prev,
       souls: prev.souls.map((s) =>
-        s.id === soulId ? { ...s, ...patch, updatedAt: Date.now() } : s
+        s.id === soulId ? { ...s, ...patch, updatedAt: now } : s
       ),
     }));
+    const target = next.souls.find((s) => s.id === soulId);
+    if (target) {
+      enqueueCloudWrite((client, uidValue) => upsertSoul(client, uidValue, target));
+    }
   };
 
   const updateSoulPermissions = (soulId: string, patch: Partial<SoulServicePermissions>) => {
-    setState((prev) => ({
+    const now = Date.now();
+    const next = commitState((prev) => ({
       ...prev,
       souls: prev.souls.map((s) =>
         s.id === soulId
@@ -173,20 +397,37 @@ export function useSoulEngineStore(userId?: string | null) {
                 ...(s.permissions || {}),
                 ...patch,
               },
-              updatedAt: Date.now(),
+              updatedAt: now,
             }
           : s
       ),
     }));
+    const target = next.souls.find((s) => s.id === soulId);
+    if (target) {
+      enqueueCloudWrite((client, uidValue) => upsertSoul(client, uidValue, target));
+    }
+    scheduleSettingsSync(next);
   };
 
   const deleteSoul = (soulId: string) => {
-    setState((prev) => {
+    const affectedGroups: GroupRoom[] = [];
+    const next = commitState((prev) => {
       const remaining = prev.souls.filter((s) => s.id !== soulId);
       const nextThreads = { ...prev.threads };
       delete nextThreads[soulId];
       const nextActiveSoulId =
         prev.activeSoulId === soulId ? remaining[0]?.id || '' : prev.activeSoulId;
+
+      const updatedGroups = prev.groups.map((g) => {
+        if (!g.soulIds.includes(soulId) && g.focusSoulId !== soulId) return g;
+        const cleaned: GroupRoom = {
+          ...g,
+          soulIds: g.soulIds.filter((id) => id !== soulId),
+          focusSoulId: g.focusSoulId === soulId ? null : g.focusSoulId,
+        };
+        affectedGroups.push(cleaned);
+        return cleaned;
+      });
 
       return {
         ...prev,
@@ -198,20 +439,24 @@ export function useSoulEngineStore(userId?: string | null) {
         journals: prev.journals.filter((j) => j.soulId !== soulId),
         calendarEvents: prev.calendarEvents.filter((c) => c.soulId !== soulId),
         branches: prev.branches.filter((b) => b.soulId !== soulId),
-        groups: prev.groups.map((g) => ({
-          ...g,
-          soulIds: g.soulIds.filter((id) => id !== soulId),
-          focusSoulId: g.focusSoulId === soulId ? null : g.focusSoulId,
-        })),
+        groups: updatedGroups,
       };
     });
+
+    enqueueCloudWrite(async (client, uidValue) => {
+      await deleteSoulCascade(client, uidValue, soulId);
+      for (const grp of affectedGroups) {
+        await upsertGroup(client, uidValue, grp);
+      }
+    });
+    scheduleSettingsSync(next);
   };
 
   const appendMessage = (
     target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     message: ChatMessage
   ) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       if (target.type === 'soul') {
         const list = prev.threads[target.soulId] || [];
         return {
@@ -231,6 +476,20 @@ export function useSoulEngineStore(userId?: string | null) {
         ),
       };
     });
+
+    if (target.type === 'soul') {
+      enqueueCloudWrite((client, uidValue) =>
+        insertMessage(client, uidValue, target.soulId, message)
+      );
+    } else {
+      const grp = next.groups.find((g) => g.id === target.groupId);
+      enqueueCloudWrite(async (client, uidValue) => {
+        await insertGroupMessage(client, uidValue, target.groupId, message);
+        if (grp) {
+          await upsertGroup(client, uidValue, grp);
+        }
+      });
+    }
   };
 
   const updateMessageVariant = (
@@ -238,7 +497,7 @@ export function useSoulEngineStore(userId?: string | null) {
     messageId: string,
     updater: (msg: ChatMessage) => ChatMessage
   ) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       if (target.type === 'soul') {
         const list = prev.threads[target.soulId] || [];
         return {
@@ -261,13 +520,31 @@ export function useSoulEngineStore(userId?: string | null) {
         ),
       };
     });
+
+    if (target.type === 'soul') {
+      const finalMsg = (next.threads[target.soulId] || []).find((m) => m.id === messageId);
+      if (finalMsg) {
+        enqueueCloudWrite((client, uidValue) =>
+          upsertMessage(client, uidValue, target.soulId, finalMsg)
+        );
+      }
+    } else {
+      const finalMsg = next.groups
+        .find((g) => g.id === target.groupId)
+        ?.messages.find((m) => m.id === messageId);
+      if (finalMsg) {
+        enqueueCloudWrite((client, uidValue) =>
+          upsertGroupMessage(client, uidValue, target.groupId, finalMsg)
+        );
+      }
+    }
   };
 
   const deleteMessage = (
     target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string
   ) => {
-    setState((prev) => {
+    commitState((prev) => {
       if (target.type === 'soul') {
         const list = prev.threads[target.soulId] || [];
         return {
@@ -287,65 +564,77 @@ export function useSoulEngineStore(userId?: string | null) {
         ),
       };
     });
+
+    if (target.type === 'soul') {
+      enqueueCloudWrite((client, uidValue) => deleteMessageRow(client, uidValue, messageId));
+    } else {
+      enqueueCloudWrite((client, uidValue) => deleteGroupMessageRow(client, uidValue, messageId));
+    }
   };
 
   const createBranchFromMessage = (soulId: string, messageId: string, title?: string) => {
-    let createdId = '';
-    setState((prev) => {
-      const list = prev.threads[soulId] || [];
-      const idx = list.findIndex((m) => m.id === messageId);
-      if (idx < 0) return prev;
+    const list = stateRef.current.threads[soulId] || [];
+    const idx = list.findIndex((m) => m.id === messageId);
+    if (idx < 0) return '';
 
-      const snapshot: ChatBranch = {
-        id: uid('branch'),
-        soulId,
-        title: title?.trim() || `Saved thread (${list.length} msgs)`,
-        messages: list,
-        createdAt: Date.now(),
-      };
-      createdId = snapshot.id;
-      return {
-        ...prev,
-        branches: [snapshot, ...prev.branches],
-        threads: {
-          ...prev.threads,
-          [soulId]: list.slice(0, idx + 1),
-        },
-      };
-    });
-    return createdId;
+    const snapshot: ChatBranch = {
+      id: uid('branch'),
+      soulId,
+      title: title?.trim() || `Saved thread (${list.length} msgs)`,
+      messages: list,
+      createdAt: Date.now(),
+    };
+    const truncated = list.slice(0, idx + 1);
+    const next = commitState((prev) => ({
+      ...prev,
+      branches: [snapshot, ...prev.branches],
+      threads: {
+        ...prev.threads,
+        [soulId]: truncated,
+      },
+    }));
+
+    enqueueCloudWrite((client, uidValue) =>
+      clearSoulMessages(client, uidValue, soulId, truncated)
+    );
+    scheduleSettingsSync(next);
+    return snapshot.id;
   };
 
   const switchToBranch = (branchId: string) => {
-    setState((prev) => {
-      const branch = prev.branches.find((b) => b.id === branchId);
-      if (!branch) return prev;
-      const currentList = prev.threads[branch.soulId] || [];
-      const swapBranch: ChatBranch = {
-        id: uid('branch'),
-        soulId: branch.soulId,
-        title: `Previous thread (${currentList.length} msgs)`,
-        messages: currentList,
-        createdAt: Date.now(),
-      };
-      return {
-        ...prev,
-        activeSoulId: branch.soulId,
-        activeGroupId: null,
-        threads: {
-          ...prev.threads,
-          [branch.soulId]: branch.messages,
-        },
-        branches: [swapBranch, ...prev.branches.filter((b) => b.id !== branchId)],
-      };
-    });
+    const branch = stateRef.current.branches.find((b) => b.id === branchId);
+    if (!branch) return;
+    const currentList = stateRef.current.threads[branch.soulId] || [];
+    const swapBranch: ChatBranch = {
+      id: uid('branch'),
+      soulId: branch.soulId,
+      title: `Previous thread (${currentList.length} msgs)`,
+      messages: currentList,
+      createdAt: Date.now(),
+    };
+    const next = commitState((prev) => ({
+      ...prev,
+      activeSoulId: branch.soulId,
+      activeGroupId: null,
+      threads: {
+        ...prev.threads,
+        [branch.soulId]: branch.messages,
+      },
+      branches: [swapBranch, ...prev.branches.filter((b) => b.id !== branchId)],
+    }));
+
+    enqueueCloudWrite((client, uidValue) =>
+      clearSoulMessages(client, uidValue, branch.soulId, branch.messages)
+    );
+    scheduleSettingsSync(next);
   };
 
   const deleteBranch = (branchId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       branches: prev.branches.filter((b) => b.id !== branchId),
     }));
+    scheduleSettingsSync(next);
   };
 
   const rewindToMessage = (
@@ -356,88 +645,115 @@ export function useSoulEngineStore(userId?: string | null) {
       createBranchFromMessage(target.soulId, messageId);
       return;
     }
-    setState((prev) => ({
+    const prevGroup = stateRef.current.groups.find((g) => g.id === target.groupId);
+    const prevIdx = prevGroup ? prevGroup.messages.findIndex((m) => m.id === messageId) : -1;
+    if (prevIdx < 0) return;
+
+    const next = commitState((prev) => ({
       ...prev,
       groups: prev.groups.map((g) => {
         if (g.id !== target.groupId) return g;
         const idx = g.messages.findIndex((m) => m.id === messageId);
-        return idx < 0 ? g : { ...g, messages: g.messages.slice(0, idx + 1) };
+        if (idx < 0) return g;
+        return { ...g, messages: g.messages.slice(0, idx + 1) };
       }),
     }));
+
+    const updatedGroup = next.groups.find((g) => g.id === target.groupId);
+    if (updatedGroup) {
+      enqueueCloudWrite((client, uidValue) =>
+        clearGroupMessagesRemote(client, uidValue, target.groupId, updatedGroup.messages)
+      );
+    }
   };
 
   const resetThread = (soulId: string) => {
-    setState((prev) => {
-      const soul = prev.souls.find((s) => s.id === soulId);
-      const greetingMsg: ChatMessage[] = soul?.greeting.trim()
-        ? [
-            {
-              id: uid('msg'),
-              role: 'soul',
-              speakerSoulId: soul.id,
-              variants: [soul.greeting.trim()],
-              activeVariantIndex: 0,
-              createdAt: Date.now(),
-            },
-          ]
-        : [];
-      return {
-        ...prev,
-        threads: {
-          ...prev.threads,
-          [soulId]: greetingMsg,
-        },
-      };
-    });
+    const soul = stateRef.current.souls.find((s) => s.id === soulId);
+    const greetingMsg: ChatMessage[] = soul?.greeting.trim()
+      ? [
+          {
+            id: uid('msg'),
+            role: 'soul',
+            speakerSoulId: soul.id,
+            variants: [soul.greeting.trim()],
+            activeVariantIndex: 0,
+            createdAt: Date.now(),
+          },
+        ]
+      : [];
+
+    commitState((prev) => ({
+      ...prev,
+      threads: {
+        ...prev.threads,
+        [soulId]: greetingMsg,
+      },
+    }));
+
+    enqueueCloudWrite((client, uidValue) =>
+      clearSoulMessages(client, uidValue, soulId, greetingMsg)
+    );
   };
 
   const clearGroupMessages = (groupId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       groups: prev.groups.map((g) =>
         g.id === groupId ? { ...g, messages: [], updatedAt: Date.now() } : g
       ),
     }));
+
+    const grp = next.groups.find((g) => g.id === groupId);
+    enqueueCloudWrite(async (client, uidValue) => {
+      await clearGroupMessagesRemote(client, uidValue, groupId, []);
+      if (grp) {
+        await upsertGroup(client, uidValue, grp);
+      }
+    });
   };
 
   const addMemories = (items: Array<Omit<MemoryItem, 'id' | 'createdAt'>>) => {
     if (!items.length) return;
     const now = Date.now();
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       memories: [
         ...items.map((item) => ({ ...item, id: uid('mem'), createdAt: now })),
         ...prev.memories,
       ],
     }));
+    scheduleSettingsSync(next);
   };
 
   const toggleMemoryPin = (memoryId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       memories: prev.memories.map((m) =>
         m.id === memoryId ? { ...m, pinned: !m.pinned } : m
       ),
     }));
+    scheduleSettingsSync(next);
   };
 
   const deleteMemory = (memoryId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.id !== memoryId),
     }));
+    scheduleSettingsSync(next);
   };
 
   const clearSoulMemories = (soulId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.soulId !== soulId),
     }));
+    scheduleSettingsSync(next);
   };
 
   const updateMindMap = (soulId: string, patch: MindMapPatch) => {
     const now = Date.now();
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       souls: prev.souls.map((s) =>
         s.id === soulId
@@ -449,11 +765,19 @@ export function useSoulEngineStore(userId?: string | null) {
           : s
       ),
     }));
+
+    const target = next.souls.find((s) => s.id === soulId);
+    if (target) {
+      enqueueCloudWrite(async (client, uidValue) => {
+        await upsertMindMap(client, uidValue, soulId, target.mindMap);
+        await upsertSoul(client, uidValue, target);
+      });
+    }
   };
 
   const resetMindMap = (soulId: string) => {
     const now = Date.now();
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       souls: prev.souls.map((s) =>
         s.id === soulId
@@ -465,61 +789,76 @@ export function useSoulEngineStore(userId?: string | null) {
           : s
       ),
     }));
+
+    const target = next.souls.find((s) => s.id === soulId);
+    if (target) {
+      enqueueCloudWrite(async (client, uidValue) => {
+        await upsertMindMap(client, uidValue, soulId, target.mindMap);
+        await upsertSoul(client, uidValue, target);
+      });
+    }
   };
 
   const addDiaryEntry = (entry: Omit<DiaryEntry, 'id' | 'createdAt'>) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       diaries: [{ ...entry, id: uid('diary'), createdAt: Date.now() }, ...prev.diaries],
     }));
+    scheduleSettingsSync(next);
   };
 
   const deleteDiaryEntry = (id: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       diaries: prev.diaries.filter((d) => d.id !== id),
     }));
+    scheduleSettingsSync(next);
   };
 
   const addJournal = (entry: Omit<JournalEntry, 'id' | 'createdAt'>) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       journals: [{ ...entry, id: uid('jour'), createdAt: Date.now() }, ...prev.journals],
     }));
+    scheduleSettingsSync(next);
   };
 
   const toggleJournalPinned = (journalId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       journals: prev.journals.map((j) =>
         j.id === journalId ? { ...j, pinnedAlways: !j.pinnedAlways } : j
       ),
     }));
+    scheduleSettingsSync(next);
   };
 
   const deleteJournal = (journalId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       journals: prev.journals.filter((j) => j.id !== journalId),
     }));
+    scheduleSettingsSync(next);
   };
 
   const addCalendarEvent = (ev: Omit<CalendarEvent, 'id'>) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       calendarEvents: [{ ...ev, id: uid('cal') }, ...prev.calendarEvents],
     }));
+    scheduleSettingsSync(next);
   };
 
   const deleteCalendarEvent = (id: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       calendarEvents: prev.calendarEvents.filter((c) => c.id !== id),
     }));
+    scheduleSettingsSync(next);
   };
 
   const upsertGoogleCalendarEvents = (soulId: string, googleEvents: CalendarEvent[]) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       const preserved = prev.calendarEvents.filter(
         (ev) => !(ev.soulId === soulId && ev.source === 'google')
       );
@@ -528,10 +867,16 @@ export function useSoulEngineStore(userId?: string | null) {
         calendarEvents: [...googleEvents, ...preserved],
       };
     });
+    scheduleSettingsSync(next);
   };
 
   const replaceEntireState = (nextState: unknown) => {
-    setState(migrateLegacyState(nextState, INITIAL_SOUL_ENGINE_STATE));
+    const migrated = migrateLegacyState(nextState, INITIAL_SOUL_ENGINE_STATE);
+    stateRef.current = migrated;
+    setState(migrated);
+    enqueueCloudWrite((client, uidValue) =>
+      syncFullBackupSnapshotToCloud(client, uidValue, migrated)
+    );
   };
 
   const createGroupRoom = (room: Omit<GroupRoom, 'id' | 'messages' | 'updatedAt'>) => {
@@ -541,55 +886,66 @@ export function useSoulEngineStore(userId?: string | null) {
       messages: [],
       updatedAt: Date.now(),
     };
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       groups: [newRoom, ...prev.groups],
       activeGroupId: newRoom.id,
     }));
+    enqueueCloudWrite((client, uidValue) => upsertGroup(client, uidValue, newRoom));
+    scheduleSettingsSync(next);
     return newRoom;
   };
 
   const updateGroupRoom = (groupId: string, patch: Partial<GroupRoom>) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       groups: prev.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)),
     }));
+    const grp = next.groups.find((g) => g.id === groupId);
+    if (grp) {
+      enqueueCloudWrite((client, uidValue) => upsertGroup(client, uidValue, grp));
+    }
   };
 
   const deleteGroupRoom = (groupId: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       groups: prev.groups.filter((g) => g.id !== groupId),
       activeGroupId: prev.activeGroupId === groupId ? null : prev.activeGroupId,
     }));
+    enqueueCloudWrite((client, uidValue) => deleteGroupCascade(client, uidValue, groupId));
+    scheduleSettingsSync(next);
   };
 
   const selectPersona = (id: string) => {
-    setState((prev) => ({ ...prev, activePersonaId: id }));
+    const next = commitState((prev) => ({ ...prev, activePersonaId: id }));
+    scheduleSettingsSync(next);
   };
 
   const addPersona = (p: Omit<UserPersona, 'id'>) => {
     const created: UserPersona = { ...p, id: uid('persona') };
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       personas: [...prev.personas, created],
       activePersonaId: created.id,
     }));
+    scheduleSettingsSync(next);
     return created;
   };
 
   const updatePersona = (patch: Partial<UserPersona>, id?: string) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       const targetId = id || prev.activePersonaId;
       return {
         ...prev,
         personas: prev.personas.map((p) => (p.id === targetId ? { ...p, ...patch } : p)),
       };
     });
+    scheduleSettingsSync(next);
   };
 
   const deletePersona = (id: string) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       if (prev.personas.length <= 1) return prev;
       const remaining = prev.personas.filter((p) => p.id !== id);
       return {
@@ -598,27 +954,31 @@ export function useSoulEngineStore(userId?: string | null) {
         activePersonaId: prev.activePersonaId === id ? remaining[0].id : prev.activePersonaId,
       };
     });
+    scheduleSettingsSync(next);
   };
 
   const addShortcut = (s: Omit<ChatShortcut, 'id'>) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       shortcuts: [...prev.shortcuts, { ...s, id: uid('sc') }],
     }));
+    scheduleSettingsSync(next);
   };
 
   const deleteShortcut = (id: string) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       shortcuts: prev.shortcuts.filter((s) => s.id !== id),
     }));
+    scheduleSettingsSync(next);
   };
 
   const updateSettings = (patch: Partial<AppSettings>) => {
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
     }));
+    scheduleSettingsSync(next);
   };
 
   const getSafePersonalHub = (prev: SoulEngineState): PersonalContextHubState =>
@@ -630,7 +990,7 @@ export function useSoulEngineStore(userId?: string | null) {
     };
 
   const updateIcsConfig = (patch: Partial<IcsCalendarConfig>) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -640,10 +1000,11 @@ export function useSoulEngineStore(userId?: string | null) {
         },
       };
     });
+    scheduleSettingsSync(next);
   };
 
   const updateGitHubConfig = (patch: Partial<GitHubConnectorConfig>) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -653,10 +1014,14 @@ export function useSoulEngineStore(userId?: string | null) {
         },
       };
     });
+    // Only sync non-secret fields (username / lastSynced); token stays strictly local
+    if (patch.username !== undefined || patch.lastSynced !== undefined) {
+      scheduleSettingsSync(next);
+    }
   };
 
   const addLocalNote = (note: LocalNoteFile) => {
-    setState((prev) => {
+    commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       const filtered = hub.localNotes.filter((n) => n.name !== note.name);
       return {
@@ -670,7 +1035,7 @@ export function useSoulEngineStore(userId?: string | null) {
   };
 
   const deleteLocalNote = (noteId: string) => {
-    setState((prev) => {
+    commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -683,7 +1048,7 @@ export function useSoulEngineStore(userId?: string | null) {
   };
 
   const updateWebhookConfig = (patch: Partial<CustomWebhookConfig>) => {
-    setState((prev) => {
+    const next = commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -693,6 +1058,10 @@ export function useSoulEngineStore(userId?: string | null) {
         },
       };
     });
+    // Only sync non-secret URL/timestamp; bearerToken stays strictly local
+    if (patch.url !== undefined || patch.lastSynced !== undefined) {
+      scheduleSettingsSync(next);
+    }
   };
 
   const importSoulWithExtras = (payload: {
@@ -702,7 +1071,7 @@ export function useSoulEngineStore(userId?: string | null) {
   }) => {
     const created = saveSoul(payload.soul);
     const now = Date.now();
-    setState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       journals: [
         ...(payload.journals || []).map((j) => ({
@@ -723,6 +1092,7 @@ export function useSoulEngineStore(userId?: string | null) {
         ...prev.memories,
       ],
     }));
+    scheduleSettingsSync(next);
     return created;
   };
 
@@ -731,6 +1101,8 @@ export function useSoulEngineStore(userId?: string | null) {
     activeSoul,
     activeGroup,
     activePersona,
+    cloudSync,
+    retryCloudSync: syncWithCloud,
     selectSoul,
     selectGroup,
     saveSoul,

@@ -72,6 +72,7 @@ export default function App() {
   const {
     user,
     profile,
+    isConfigured,
     authNotice,
     clearAuthNotice,
     configModalOpen,
@@ -84,6 +85,8 @@ export default function App() {
     activeSoul,
     activeGroup,
     activePersona,
+    cloudSync,
+    retryCloudSync,
     selectSoul,
     selectGroup,
     saveSoul,
@@ -129,7 +132,10 @@ export default function App() {
     deleteLocalNote,
     updateWebhookConfig,
     importSoulWithExtras,
-  } = useSoulEngineStore(user?.id);
+  } = useSoulEngineStore(user?.id, {
+    profile,
+    isSupabaseConfigured: isConfigured,
+  });
 
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -466,6 +472,8 @@ export default function App() {
             <ShieldCheck className="w-4 h-4" />
           </button>
           <UserProfileMenu
+            cloudSync={cloudSync}
+            onRetryCloudSync={() => void retryCloudSync()}
             onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
             align="right"
           />
@@ -483,6 +491,8 @@ export default function App() {
             <UserProfileMenu
               compact
               align="left"
+              cloudSync={cloudSync}
+              onRetryCloudSync={() => void retryCloudSync()}
               onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
               className="mb-1"
             />
@@ -804,6 +814,8 @@ export default function App() {
               shortcuts={state.shortcuts}
               settings={state.settings}
               activeSoul={activeSoul}
+              cloudSync={cloudSync}
+              onRetryCloudSync={() => void retryCloudSync()}
               onSelectPersona={selectPersona}
               onAddPersona={addPersona}
               onUpdatePersona={updatePersona}

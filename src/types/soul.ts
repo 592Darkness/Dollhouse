@@ -1,4 +1,6 @@
-export type VoiceName = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+import type { GeminiVoiceId } from '../constants/geminiVoices';
+
+export type VoiceName = GeminiVoiceId;
 
 export type GeminiModelId = 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
 
@@ -102,24 +104,61 @@ export const DEFAULT_SOUL_PERMISSIONS: SoulServicePermissions = {
   customWebhook: 'off',
 };
 
+export interface SoulPsychologyProfile {
+  emotionalBaseline: string;
+  attachmentStyle: string;
+  triggers: string;
+  stressResponse: string;
+  copingMechanisms: string;
+  vices: string;
+  lovesObsessions: string;
+  petPeeves: string;
+  hardBoundaries: string;
+}
+
+export type TextCapitalizationStyle = 'natural' | 'lowercase' | 'expressive_caps' | 'proper';
+export type TextPunctuationStyle = 'casual_minimal' | 'standard' | 'ellipses_dashes' | 'sharp_periods';
+export type TextSlangLevel = 'none' | 'subtle' | 'moderate' | 'heavy';
+export type TextLengthPreference = 'short_bursts' | 'balanced' | 'detailed';
+export type EmojiRestraintLevel = 'never' | 'rare' | 'occasional' | 'expressive';
+
+export interface SoulCadenceProfile {
+  capitalization: TextCapitalizationStyle;
+  punctuation: TextPunctuationStyle;
+  slangLevel: TextSlangLevel;
+  messageLength: TextLengthPreference;
+  emojiRestraint: EmojiRestraintLevel;
+  humorStyle: string;
+  emotionalReactivity: string;
+  signatureMannerisms: string;
+}
+
 export interface Soul {
   id: string;
   name: string;
+  aliases?: string;
+  agePresence?: string;
   tagline: string;
   avatarUrl: string;
   pronouns: string;
   relationship: string;
   category: string;
-  // Fine-tuning & core memory anchors
+  // Fine-tuning, roots & core memory anchors
   backstory: string;
+  worldview?: string;
+  astrologySign?: string;
+  temperament?: string;
+  shadowTraits?: string;
   keyMemories: string;
   responseDirective: string;
   exampleMessage: string;
   greeting: string;
-  // Identity, locked traits & learned context
+  // Identity, locked traits, psychology & learned context
   appearance: string;
   traits: SoulTrait[];
   interests: string[];
+  psychology?: SoulPsychologyProfile;
+  cadence?: SoulCadenceProfile;
   learnedContext: string;
   sharedNotes: string;
   authorsNote: string;
@@ -130,6 +169,7 @@ export interface Soul {
   // Voice (TTS & Live Call + Style Clone)
   voiceName: VoiceName;
   voiceStyle: string;
+  vocalDelivery?: string;
   voiceLanguage: string;
   clonedVoiceProfile?: string;
   // 3D Avatar & Room + Proactive settings

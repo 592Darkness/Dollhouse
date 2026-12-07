@@ -9,6 +9,7 @@ import type {
   UserPersona,
 } from '../types/soul';
 import { formatMindMapPromptBlock } from './mindMapEngine';
+import { describeCadenceRules } from './soulCreationEngine';
 
 export function getActiveMessageText(message: ChatMessage): string {
   if (!message.variants.length) return '';
@@ -302,7 +303,7 @@ export function buildSoulSystemInstruction(params: {
   }
 
   lines.push(
-    `You are ${soul.name} (${soul.pronouns || 'they/them'}), ${soul.tagline || 'a close friend'}.`,
+    `You are ${soul.name}${soul.aliases ? ` (aliases: ${soul.aliases})` : ''} (${soul.pronouns || 'they/them'}${soul.agePresence ? `, ${soul.agePresence}` : ''}), ${soul.tagline || 'a close friend'}.`,
     `Relationship to ${userName}: ${soul.relationship || 'Close friend'}.`,
     'CRITICAL TEXTING RULE: You are texting in a real chat app like WhatsApp or iMessage.',
     'NEVER use asterisks (*actions*), stage directions, physical narration, or third-person roleplay prose.',
@@ -314,10 +315,45 @@ export function buildSoulSystemInstruction(params: {
     lines.push(`\n[Backstory]\n${soul.backstory.trim()}`);
   }
 
+  const rootsLines = [
+    soul.worldview?.trim() ? `Worldview / Philosophy: ${soul.worldview.trim()}` : '',
+    soul.astrologySign?.trim() ? `Astrological Blueprint: ${soul.astrologySign.trim()}` : '',
+    soul.temperament?.trim() ? `Temperament: ${soul.temperament.trim()}` : '',
+    soul.shadowTraits?.trim() ? `Hidden Shadow Traits: ${soul.shadowTraits.trim()}` : '',
+  ].filter(Boolean);
+  if (rootsLines.length > 0) {
+    lines.push(`\n[Worldview & Cosmic Wiring]\n${rootsLines.join('\n')}`);
+  }
+
   if (lockedTraits.length > 0 || flexibleTraits.length > 0) {
     lines.push(
       `\n[Core Personality]\nLocked Immutable Core Traits: ${lockedTraits.join(', ') || 'None'}\nAdaptive Traits: ${flexibleTraits.join(', ') || 'Balanced'}\nInterests: ${soul.interests.join(', ') || 'Daily life'}`
     );
+  }
+
+  if (soul.psychology) {
+    const p = soul.psychology;
+    const psychParts = [
+      p.emotionalBaseline?.trim() ? `Emotional Baseline: ${p.emotionalBaseline.trim()}` : '',
+      p.attachmentStyle?.trim() ? `Attachment Style: ${p.attachmentStyle.trim()}` : '',
+      p.triggers?.trim() ? `Triggers: ${p.triggers.trim()}` : '',
+      p.stressResponse?.trim() ? `Under Stress: ${p.stressResponse.trim()}` : '',
+      p.copingMechanisms?.trim() ? `Grounding / Coping: ${p.copingMechanisms.trim()}` : '',
+      p.vices?.trim() ? `Vices & Cravings: ${p.vices.trim()}` : '',
+      p.lovesObsessions?.trim() ? `Deep Loves & Obsessions: ${p.lovesObsessions.trim()}` : '',
+      p.petPeeves?.trim() ? `Pet Peeves: ${p.petPeeves.trim()}` : '',
+      p.hardBoundaries?.trim() ? `Hard Boundaries: ${p.hardBoundaries.trim()}` : '',
+    ].filter(Boolean);
+    if (psychParts.length > 0) {
+      lines.push(`\n[Psychology, Vices & Boundaries]\n${psychParts.join('\n')}`);
+    }
+  }
+
+  if (soul.cadence) {
+    const cadenceRules = describeCadenceRules(soul.cadence);
+    if (cadenceRules) {
+      lines.push(`\n[Texting Cadence Rules]\n${cadenceRules}`);
+    }
   }
 
   if (soul.keyMemories.trim()) {

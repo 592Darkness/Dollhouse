@@ -730,6 +730,8 @@ export default function App() {
               groups={state.groups}
               journals={state.journals}
               memories={state.memories}
+              diaries={state.diaries}
+              calendarEvents={state.calendarEvents}
               onSelectSoul={(id) => {
                 selectSoul(id);
                 setWorkspaceTab('chat');

@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
+  Check,
+  Copy,
   Download,
   Globe,
   Link2,
@@ -12,8 +14,16 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import type { GroupRoom, JournalEntry, MemoryItem, Soul } from '../types/soul';
+import type {
+  CalendarEvent,
+  DiaryEntry,
+  GroupRoom,
+  JournalEntry,
+  MemoryItem,
+  Soul,
+} from '../types/soul';
 import {
+  buildFullSoulUploadTemplate,
   exportSoulCard,
   importCharacterCardFile,
   parseImportedCard,
@@ -28,6 +38,8 @@ interface SoulsRosterViewProps {
   groups: GroupRoom[];
   journals: JournalEntry[];
   memories: MemoryItem[];
+  diaries?: DiaryEntry[];
+  calendarEvents?: CalendarEvent[];
   onSelectSoul: (soulId: string) => void;
   onSelectGroup: (groupId: string) => void;
   onCreateSoul: () => void;
@@ -45,6 +57,8 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
   groups,
   journals,
   memories,
+  diaries = [],
+  calendarEvents = [],
   onSelectSoul,
   onSelectGroup,
   onCreateSoul,
@@ -58,6 +72,7 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [copiedTemplate, setCopiedTemplate] = useState(false);
   const [pendingDeleteSoul, setPendingDeleteSoul] = useState<Soul | null>(null);
   const [pendingDeleteGroup, setPendingDeleteGroup] = useState<GroupRoom | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -84,7 +99,7 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
   };
 
   const handleExport = (soul: Soul) => {
-    const card = exportSoulCard(soul, journals, memories);
+    const card = exportSoulCard(soul, journals, memories, diaries, calendarEvents);
     const blob = new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -95,13 +110,25 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
   };
 
   const handleExportPng = async (soul: Soul) => {
-    const blob = await renderExportPngBlob(soul, journals, memories);
+    const blob = await renderExportPngBlob(soul, journals, memories, diaries, calendarEvents);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${soul.name.toLowerCase().replace(/\s+/g, '_')}.soul-card.png`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleCopyTemplate = async () => {
+    setImportError(null);
+    try {
+      const json = JSON.stringify(buildFullSoulUploadTemplate(), null, 2);
+      await navigator.clipboard.writeText(json);
+      setCopiedTemplate(true);
+      window.setTimeout(() => setCopiedTemplate(false), 2000);
+    } catch {
+      setImportError('Could not copy JSON template to clipboard in this browser frame.');
+    }
   };
 
   return (
@@ -159,10 +186,23 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[42px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap hover:border-[#D94A56]"
+            className="min-h-[42px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:border-[#D94A56]"
           >
             <Upload className="w-4 h-4" />
             Import
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyTemplate()}
+            title="Copy full character upload JSON template"
+            className="min-h-[42px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:border-[#D94A56]"
+          >
+            {copiedTemplate ? (
+              <Check className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <Copy className="w-4 h-4 text-[#D94A56]" />
+            )}
+            <span>{copiedTemplate ? 'Copied Template' : 'Copy JSON Template'}</span>
           </button>
           <input
             ref={fileInputRef}
@@ -203,10 +243,22 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[44px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2E3A] bg-white dark:bg-[#1E1E26] px-4 text-xs font-semibold flex items-center gap-1.5"
+              className="min-h-[44px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2E3A] bg-white dark:bg-[#1E1E26] px-4 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Upload className="h-4 w-4" />
               Import .soul.json / PNG Card
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyTemplate()}
+              className="min-h-[44px] rounded-xl border border-[#E6E1DA] dark:border-[#2E2E3A] bg-white dark:bg-[#1E1E26] px-4 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:border-[#D94A56]"
+            >
+              {copiedTemplate ? (
+                <Check className="h-4 w-4 text-emerald-400" />
+              ) : (
+                <Copy className="h-4 w-4 text-[#D94A56]" />
+              )}
+              <span>{copiedTemplate ? 'Copied Template' : 'Copy JSON Template'}</span>
             </button>
           </div>
         </div>

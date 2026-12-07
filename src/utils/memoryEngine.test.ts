@@ -12,6 +12,7 @@ import {
   retrieveRelevantMemories,
 } from './memoryEngine';
 import {
+  buildFullSoulUploadTemplate,
   embedCardInPngBytes,
   exportSoulCard,
   extractPngCardJson,
@@ -202,4 +203,78 @@ test('exportSoulCard, PNG chara metadata embed/extract, and parseImportedCard ro
   const fromPng = parseImportedCard(extractedJson);
   assert.equal(fromPng.soul.name, 'Aria Vance');
   assert.equal(fromPng.soul.proactive.autoDiaryEnabled, true);
+});
+
+test('buildFullSoulUploadTemplate and parseImportedCard preserve all Soul fields, diaries, and calendarEvents in both V2 and flat JSON formats', () => {
+  const templateV2 = buildFullSoulUploadTemplate();
+  const parsedV2 = parseImportedCard(JSON.stringify(templateV2));
+
+  assert.equal(parsedV2.soul.name, 'Maren Voss');
+  assert.equal(parsedV2.soul.aliases, 'Mare, Voss');
+  assert.equal(parsedV2.soul.agePresence, templateV2.data.soul_engine_ext.agePresence);
+  assert.equal(parsedV2.soul.worldview, templateV2.data.soul_engine_ext.worldview);
+  assert.equal(parsedV2.soul.astrologySign, 'Scorpio Sun · Capricorn Moon · Virgo Rising');
+  assert.equal(parsedV2.soul.temperament, templateV2.data.soul_engine_ext.temperament);
+  assert.equal(parsedV2.soul.shadowTraits, templateV2.data.soul_engine_ext.shadowTraits);
+  assert.equal(parsedV2.soul.vocalDelivery, 'Soft & Late-Night');
+  assert.deepEqual(parsedV2.soul.psychology, templateV2.data.soul_engine_ext.psychology);
+  assert.deepEqual(parsedV2.soul.cadence, templateV2.data.soul_engine_ext.cadence);
+  assert.deepEqual(parsedV2.soul.permissions, templateV2.data.soul_engine_ext.permissions);
+  assert.equal(parsedV2.journals.length, 1);
+  assert.equal(parsedV2.memories.length, 1);
+  assert.equal(parsedV2.diaries.length, 1);
+  assert.equal(parsedV2.diaries[0].mood, 'reflective');
+  assert.equal(parsedV2.calendarEvents.length, 1);
+  assert.equal(parsedV2.calendarEvents[0].title, 'Weekly Friday Check-In');
+
+  // Verify flat Soul JSON (no spec / data / soul_engine_ext wrapper) parses identically
+  const flatPayload = {
+    ...templateV2.data.soul_engine_ext,
+    journals: templateV2.data.journals,
+    memories: templateV2.data.memories,
+    diaries: templateV2.data.diaries,
+    calendarEvents: templateV2.data.calendarEvents,
+  };
+  const parsedFlat = parseImportedCard(JSON.stringify(flatPayload));
+  assert.deepEqual(parsedFlat.soul, parsedV2.soul);
+  assert.deepEqual(parsedFlat.journals, parsedV2.journals);
+  assert.deepEqual(parsedFlat.memories, parsedV2.memories);
+  assert.deepEqual(parsedFlat.diaries, parsedV2.diaries);
+  assert.deepEqual(parsedFlat.calendarEvents, parsedV2.calendarEvents);
+});
+
+test('parseImportedCard maps Tavern/V2 character_book entries and creator_notes cleanly', () => {
+  const v2External = {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name: 'Kael',
+      description: 'Harbor cartographer who maps submerged ruins.',
+      personality: 'Analytical, Patient, Dry wit',
+      scenario: 'Comparing sonar charts over late-night tea.',
+      first_mes: 'Look at this depth contour.',
+      mes_example: 'That shelf shouldn’t drop off so steeply.',
+      system_prompt: 'Speak naturally and concisely.',
+      creator_notes: 'Always stay grounded in nautical facts.',
+      character_book: {
+        entries: [
+          {
+            name: 'Sunken Breakwater',
+            keys: ['breakwater', 'harbor', 'ruins'],
+            content: 'Old granite seawall submerged in 1924.',
+            constant: true,
+          },
+        ],
+      },
+    },
+  };
+
+  const imported = parseImportedCard(JSON.stringify(v2External));
+  assert.equal(imported.soul.name, 'Kael');
+  assert.equal(imported.soul.authorsNote, 'Always stay grounded in nautical facts.');
+  assert.equal(imported.soul.traits.length, 3);
+  assert.equal(imported.journals.length, 1);
+  assert.equal(imported.journals[0].title, 'Sunken Breakwater');
+  assert.deepEqual(imported.journals[0].keywords, ['breakwater', 'harbor', 'ruins']);
+  assert.equal(imported.journals[0].pinnedAlways, true);
 });

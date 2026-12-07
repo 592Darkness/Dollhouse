@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Globe, Heart, Plus, Search, Share2, Sparkles, Upload, X } from 'lucide-react';
+import { Check, Copy, Globe, Heart, Plus, Search, Share2, Sparkles, Upload, X } from 'lucide-react';
 import type { Soul } from '../types/soul';
 import {
   fetchCommunitySouls,
@@ -8,7 +8,11 @@ import {
   trackCommunityDownload,
   type CommunityFeedItem,
 } from '../services/geminiClient';
-import { importCharacterCardFile, type parseImportedCard } from '../utils/cardFormat';
+import {
+  buildFullSoulUploadTemplate,
+  importCharacterCardFile,
+  type parseImportedCard,
+} from '../utils/cardFormat';
 import { SoulAvatar } from './SoulAvatar';
 
 interface CommunityHubModalProps {
@@ -37,6 +41,7 @@ export function CommunityHubModal({
   const [shareSoulId, setShareSoulId] = useState(userSouls[0]?.id || '');
   const [publishing, setPublishing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [copiedTemplate, setCopiedTemplate] = useState(false);
   const cardInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -102,6 +107,18 @@ export function CommunityHubModal({
     }
   };
 
+  const handleCopyTemplate = async () => {
+    setNotice(null);
+    try {
+      const json = JSON.stringify(buildFullSoulUploadTemplate(), null, 2);
+      await navigator.clipboard.writeText(json);
+      setCopiedTemplate(true);
+      window.setTimeout(() => setCopiedTemplate(false), 2000);
+    } catch {
+      setNotice('Could not copy template to clipboard in this browser frame.');
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -148,10 +165,23 @@ export function CommunityHubModal({
               <button
                 type="button"
                 onClick={() => cardInputRef.current?.click()}
-                className="min-h-[40px] px-3 rounded-xl border border-[#272730] bg-[#1C1C22] text-[#F2F2F5] hover:border-[#D94A56] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[40px] px-3 rounded-xl border border-[#272730] bg-[#1C1C22] text-[#F2F2F5] hover:border-[#D94A56] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <Upload className="w-3.5 h-3.5 text-[#D94A56]" />
                 Import PNG/JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyTemplate()}
+                title="Copy full Soul upload JSON template covering all fields"
+                className="min-h-[40px] px-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] hover:border-[#D94A56] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                {copiedTemplate ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[#D94A56]" />
+                )}
+                <span>{copiedTemplate ? 'Copied Template' : 'Copy JSON Template'}</span>
               </button>
               <input
                 ref={cardInputRef}

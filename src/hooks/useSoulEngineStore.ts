@@ -1109,6 +1109,8 @@ export function useSoulEngineStore(
     soul: Omit<Soul, 'id' | 'createdAt' | 'updatedAt'>;
     journals?: Array<Omit<JournalEntry, 'id' | 'soulId' | 'createdAt'>>;
     memories?: Array<Omit<MemoryItem, 'id' | 'soulId' | 'createdAt'>>;
+    diaries?: Array<Omit<DiaryEntry, 'id' | 'soulId' | 'createdAt'>>;
+    calendarEvents?: Array<Omit<CalendarEvent, 'id' | 'soulId'>>;
   }) => {
     const created = saveSoul(payload.soul);
     const now = Date.now();
@@ -1124,20 +1126,44 @@ export function useSoulEngineStore(
       soulId: created.id,
       createdAt: now,
     }));
+    const createdDiaries: DiaryEntry[] = (payload.diaries || []).map((d) => ({
+      ...d,
+      id: uid('diary'),
+      soulId: created.id,
+      createdAt: now,
+    }));
+    const createdCalendarEvents: CalendarEvent[] = (payload.calendarEvents || []).map((ev) => ({
+      ...ev,
+      id: uid('cal'),
+      soulId: created.id,
+    }));
 
     commitState((prev) => ({
       ...prev,
       journals: [...createdJournals, ...prev.journals],
       memories: [...createdMemories, ...prev.memories],
+      diaries: [...createdDiaries, ...prev.diaries],
+      calendarEvents: [...createdCalendarEvents, ...prev.calendarEvents],
     }));
 
-    if (createdJournals.length > 0 || createdMemories.length > 0) {
+    if (
+      createdJournals.length > 0 ||
+      createdMemories.length > 0 ||
+      createdDiaries.length > 0 ||
+      createdCalendarEvents.length > 0
+    ) {
       enqueueCloudWrite(async (client, uidValue) => {
         if (createdJournals.length > 0) {
           await upsertJournals(client, uidValue, createdJournals);
         }
         if (createdMemories.length > 0) {
           await upsertMemories(client, uidValue, createdMemories);
+        }
+        for (const diary of createdDiaries) {
+          await upsertDiaryEntry(client, uidValue, diary);
+        }
+        for (const ev of createdCalendarEvents) {
+          await upsertCalendarEvent(client, uidValue, ev);
         }
       });
     }

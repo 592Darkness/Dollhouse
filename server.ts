@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   GoogleGenAI,

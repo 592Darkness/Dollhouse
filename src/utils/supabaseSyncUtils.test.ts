@@ -127,6 +127,7 @@ function makeTestSoul(overrides: Partial<Soul> = {}): Soul {
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
+      voiceNoteFrequency: 'occasional',
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
@@ -157,6 +158,7 @@ test('serialize/deserialize round-trips Soul with full personality/settings, Mes
   assert.equal(soulBack.cadence?.humorStyle, 'Dry wit');
   assert.equal(soulBack.avatarConfig.portraitUrl, 'https://cdn.example.com/aria-portrait.webp');
   assert.equal(soulBack.avatarConfig.eyeY, 0.39);
+  assert.equal(soulBack.proactive.voiceNoteFrequency, 'occasional');
 
   const msg = {
     id: 'msg-1',
@@ -165,6 +167,12 @@ test('serialize/deserialize round-trips Soul with full personality/settings, Mes
     variants: ['Drafting that task now.'],
     activeVariantIndex: 0,
     createdAt: 1700000005000,
+    voiceNote: {
+      audioDataUrl: 'data:audio/wav;base64,UklGRg==',
+      durationSec: 6.4,
+      transcript: 'Drafting that task now.',
+      voiceName: 'Kore',
+    },
     actionProposals: [
       {
         id: 'act-1',
@@ -179,6 +187,10 @@ test('serialize/deserialize round-trips Soul with full personality/settings, Mes
   const msgBack = deserializeMessageRow(msgRow);
   assert.ok(msgBack);
   assert.equal(msgBack.actionProposals?.[0]?.payload.title, 'Ship Part 3');
+  assert.equal(msgBack.voiceNote?.audioDataUrl, 'data:audio/wav;base64,UklGRg==');
+  assert.equal(msgBack.voiceNote?.durationSec, 6.4);
+  assert.equal(msgBack.voiceNote?.transcript, 'Drafting that task now.');
+  assert.equal(msgBack.voiceNote?.voiceName, 'Kore');
 
   const group: GroupRoom = {
     id: 'group-1',
@@ -320,7 +332,6 @@ test('sanitizeUserSettingsForCloud strips secrets and omits normalized feature l
     settings: {
       ...INITIAL_SOUL_ENGINE_STATE.settings,
       notificationsEnabled: true,
-      autoSpeak: true,
     },
     personalContext: {
       icsCalendar: {
@@ -371,7 +382,7 @@ test('sanitizeUserSettingsForCloud strips secrets and omits normalized feature l
   assert.equal(payload.connectors.customWebhook.url, 'https://api.example.com/context');
   assert.equal(payload.perSoulPermissions[soul.id]?.gmail, 'propose_actions');
   assert.equal(payload.appSettings.notificationsEnabled, true);
-  assert.equal(payload.appSettings.autoSpeak, true);
+  assert.equal('autoSpeak' in payload.appSettings, false);
 });
 
 test('planLocalToCloudMigration promotes missing items & legacy settings arrays with FK guard', () => {
@@ -536,7 +547,7 @@ test('planLocalToCloudMigration promotes missing items & legacy settings arrays 
   assert.equal(hydrated.personalContext?.github.token, 'local-pat-kept');
   assert.equal(hydrated.personalContext?.customWebhook.bearerToken, 'local-bearer-kept');
   assert.equal(hydrated.personalContext?.localNotes.length, 1);
-  assert.equal(hydrated.settings.autoSpeak, false);
+  assert.equal(hydrated.settings.notificationsEnabled, false);
 });
 
 test('classifySupabaseSyncError treats network/5xx as retryable and RLS/schema errors as fatal', () => {

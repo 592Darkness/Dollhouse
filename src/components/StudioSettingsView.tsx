@@ -21,7 +21,6 @@ import {
   Sun,
   Trash2,
   User,
-  Volume2,
   Zap,
 } from 'lucide-react';
 import type {
@@ -780,22 +779,6 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
           </div>
 
           <div className="space-y-3 pt-2 border-t border-[#E6E1DA] dark:border-[#272730]">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.autoSpeak}
-                  onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
-                  className="accent-[#D94A56] h-4 w-4"
-                />
-                <Volume2 className="w-3.5 h-3.5 text-[#D94A56]" />
-                <span>Auto-read active Soul replies aloud</span>
-              </label>
-              <span className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
-                Uses each Soul&apos;s configured voice
-              </span>
-            </div>
-
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
                 <input

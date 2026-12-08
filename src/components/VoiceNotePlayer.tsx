@@ -1,210 +1,129 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Play, Pause, Loader2, AlertCircle, RotateCcw, Volume2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+} from 'lucide-react';
+import { voiceNoteAudio, type VoiceNotePlaybackSnapshot } from '../utils/voiceNoteAudio';
 
 interface VoiceNotePlayerProps {
+  id: string;
   src: string;
+  durationSec?: number;
+  transcript?: string;
+  voiceName?: string;
   title?: string;
+  isUserBubble?: boolean;
   className?: string;
   onPlayStart?: () => void;
 }
 
-type AudioState = 'idle' | 'loading' | 'buffering' | 'playing' | 'paused' | 'error';
+const WAVE_BAR_COUNT = 28;
+const BASE_BAR_HEIGHTS = [
+  32, 62, 44, 88, 72, 38, 84, 54, 96, 60, 34, 70, 82, 48, 92, 42, 64, 86, 38, 76, 52, 90, 66,
+  36, 74, 50, 80, 42,
+];
 
-function formatTime(seconds: number): string {
-  if (isNaN(seconds) || !isFinite(seconds) || seconds < 0) return '0:00';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
+function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const totalSec = Math.round(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
 export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
+  id,
   src,
+  durationSec = 0,
+  transcript,
+  voiceName,
   title = 'Voice Note',
+  isUserBubble = false,
   className = '',
   onPlayStart,
 }) => {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [status, setStatus] = useState<AudioState>('idle');
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [retryAttempt, setRetryAttempt] = useState(0);
+  const [snap, setSnap] = useState<VoiceNotePlaybackSnapshot>(() => voiceNoteAudio.getSnapshot());
+  const [showTranscript, setShowTranscript] = useState(false);
 
-  // Initialize or reset audio on src or retry change
   useEffect(() => {
-    if (!src) {
-      setStatus('error');
-      setErrorMessage('No audio source provided.');
-      return;
+    return voiceNoteAudio.subscribe(setSnap);
+  }, []);
+
+  const isThisActive = snap.activeId === id;
+  const status = isThisActive ? snap.status : 'idle';
+  const currentTime = isThisActive ? snap.currentTime : 0;
+  const resolvedDuration =
+    (isThisActive && snap.duration > 0 ? snap.duration : 0) ||
+    voiceNoteAudio.getCachedDuration(src) ||
+    durationSec ||
+    0;
+
+  const progressRatio =
+    resolvedDuration > 0 ? Math.min(1, Math.max(0, currentTime / resolvedDuration)) : 0;
+
+  // Deterministic subtle variation per message ID so each voice note has its own organic waveform shape
+  const barHeights = useMemo(() => {
+    let seed = 0;
+    for (let i = 0; i < id.length; i += 1) {
+      seed = (seed * 31 + id.charCodeAt(i)) % 997;
     }
+    return Array.from({ length: WAVE_BAR_COUNT }, (_, idx) => {
+      const base = BASE_BAR_HEIGHTS[(idx + (seed % 7)) % BASE_BAR_HEIGHTS.length];
+      return Math.max(24, Math.min(100, base));
+    });
+  }, [id]);
 
-    const audio = new Audio();
-    audioRef.current = audio;
-    audio.preload = 'metadata';
-    setStatus('loading');
-    setErrorMessage(null);
-    setCurrentTime(0);
-    setDuration(0);
-
-    const handleLoadStart = () => {
-      setStatus('loading');
-    };
-
-    const handleLoadedMetadata = () => {
-      if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
-        setDuration(audio.duration);
-      }
-      setStatus('idle');
-    };
-
-    const handleCanPlay = () => {
-      if (status === 'loading' || status === 'buffering') {
-        setStatus(audio.paused ? 'idle' : 'playing');
-      }
-    };
-
-    const handleWaiting = () => {
-      setStatus('buffering');
-    };
-
-    const handlePlaying = () => {
-      setStatus('playing');
-    };
-
-    const handlePause = () => {
-      if (audio.currentTime >= (audio.duration || 0) && audio.duration > 0) {
-        setStatus('paused');
-        setCurrentTime(0);
-      } else {
-        setStatus('paused');
-      }
-    };
-
-    const handleTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
-      if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
-        setDuration(audio.duration);
-      }
-    };
-
-    const handleEnded = () => {
-      setStatus('idle');
-      setCurrentTime(0);
-    };
-
-    const handleError = () => {
-      const err = audio.error;
-      let msg = 'Audio failed to load or play.';
-      if (err) {
-        switch (err.code) {
-          case MediaError.MEDIA_ERR_ABORTED:
-            msg = 'Audio playback was aborted.';
-            break;
-          case MediaError.MEDIA_ERR_NETWORK:
-            msg = 'Network error while loading audio.';
-            break;
-          case MediaError.MEDIA_ERR_DECODE:
-            msg = 'Audio format could not be decoded.';
-            break;
-          case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-            msg = 'Audio source format is not supported.';
-            break;
-        }
-      }
-      setStatus('error');
-      setErrorMessage(msg);
-    };
-
-    audio.addEventListener('loadstart', handleLoadStart);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('canplay', handleCanPlay);
-    audio.addEventListener('waiting', handleWaiting);
-    audio.addEventListener('playing', handlePlaying);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('error', handleError);
-
-    // Apply src with optional cache-busting param on retries if HTTP URL
-    let effectiveSrc = src;
-    if (retryAttempt > 0 && !src.startsWith('data:')) {
-      const sep = src.includes('?') ? '&' : '?';
-      effectiveSrc = `${src}${sep}_retry=${retryAttempt}_${Date.now()}`;
+  const handleTogglePlay = async () => {
+    if (!src) return;
+    if (status !== 'playing' && onPlayStart) {
+      onPlayStart();
     }
-    audio.src = effectiveSrc;
-    audio.load();
+    await voiceNoteAudio.toggle(id, src, durationSec);
+  };
 
-    return () => {
-      audio.pause();
-      audio.removeEventListener('loadstart', handleLoadStart);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('canplay', handleCanPlay);
-      audio.removeEventListener('waiting', handleWaiting);
-      audio.removeEventListener('playing', handlePlaying);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('error', handleError);
-      audio.src = '';
-      audioRef.current = null;
-    };
-  }, [src, retryAttempt]);
-
-  const handleTogglePlay = useCallback(async () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
+  const handleWaveformClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!src || resolvedDuration <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const targetTime = pct * resolvedDuration;
     if (status === 'playing') {
-      audio.pause();
-      setStatus('paused');
+      await voiceNoteAudio.play(id, src, resolvedDuration, targetTime);
     } else {
-      try {
-        setStatus('buffering');
-        if (onPlayStart) onPlayStart();
-        await audio.play();
-        setStatus('playing');
-      } catch (err) {
-        setStatus('error');
-        setErrorMessage((err as Error).message || 'Autoplay was blocked or audio failed.');
-      }
+      await voiceNoteAudio.seek(id, src, targetTime, resolvedDuration);
     }
-  }, [status, onPlayStart]);
-
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const seekTime = Number(e.target.value);
-    audio.currentTime = seekTime;
-    setCurrentTime(seekTime);
   };
 
-  const handleRetry = (e: React.MouseEvent) => {
+  const handleRetry = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    setRetryAttempt((prev) => prev + 1);
+    await voiceNoteAudio.play(id, src, durationSec, 0);
   };
 
-  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-
-  // Render error recovery state
-  if (status === 'error') {
+  if (status === 'error' && isThisActive) {
     return (
       <div
-        className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border border-red-500/30 bg-red-950/20 text-red-200 text-xs ${className}`}
+        className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border border-red-500/35 bg-red-950/20 text-red-700 dark:text-red-200 text-xs ${className}`}
         role="alert"
         aria-live="polite"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-          <div className="truncate">
-            <span className="font-semibold text-red-300 block">{title} failed</span>
-            <span className="text-[11px] opacity-80 truncate block">{errorMessage || 'Could not load audio.'}</span>
+          <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400 shrink-0" />
+          <div className="min-w-0">
+            <span className="font-semibold block truncate">{title} unavailable</span>
+            <span className="text-[11px] opacity-80 block truncate">
+              {snap.errorMessage || 'Audio could not be decoded.'}
+            </span>
           </div>
         </div>
         <button
           type="button"
           onClick={handleRetry}
-          title="Retry loading audio"
-          className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-100 font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0"
+          className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 font-medium text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Retry</span>
@@ -213,98 +132,140 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
     );
   }
 
+  const timeDisplay =
+    status === 'playing' || status === 'paused' || currentTime > 0
+      ? `${formatDuration(currentTime)} / ${formatDuration(resolvedDuration)}`
+      : formatDuration(resolvedDuration);
+
+  const cleanTranscript = (transcript || '').trim();
+
   return (
     <div
-      className={`rounded-xl border border-[#272730] bg-[#16161B]/90 p-2.5 flex flex-col gap-2 shadow-sm text-[#F2F2F5] ${className}`}
+      className={`min-w-[240px] max-w-[330px] flex flex-col gap-1.5 ${className}`}
       role="region"
       aria-label={title}
     >
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Volume2 className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
-          <span className="font-medium truncate opacity-90">{title}</span>
-        </div>
-
-        {/* Status text badge */}
-        <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-mono tabular-nums">
-          {status === 'loading' && (
-            <span className="text-amber-400/90 flex items-center gap-1">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Loading...
-            </span>
-          )}
-          {status === 'buffering' && (
-            <span className="text-cyan-400/90 flex items-center gap-1">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Buffering...
-            </span>
-          )}
-          {(status === 'playing' || status === 'paused' || status === 'idle') && (
-            <span className="opacity-70">
-              {formatTime(currentTime)} / {formatTime(duration)}
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3">
-        {/* Play/Pause/Loading Button */}
+      <div className="flex items-center gap-2.5">
         <button
           type="button"
-          onClick={handleTogglePlay}
-          disabled={status === 'loading'}
-          aria-label={status === 'playing' ? 'Pause audio' : 'Play audio'}
-          className="h-8 w-8 rounded-lg bg-[#D94A56] hover:bg-[#c43e49] disabled:opacity-50 text-white flex items-center justify-center transition-all shrink-0 shadow-sm active:scale-95"
+          onClick={() => void handleTogglePlay()}
+          disabled={status === 'loading' || !src}
+          aria-label={status === 'playing' ? `Pause ${title}` : `Play ${title}`}
+          className={`h-9 w-9 rounded-full flex items-center justify-center transition-transform active:scale-95 whitespace-nowrap shrink-0 shadow-sm ${
+            isUserBubble
+              ? 'bg-white/20 hover:bg-white/30 text-white'
+              : 'bg-[#D94A56] hover:bg-[#c43e49] text-white'
+          } disabled:opacity-50`}
         >
-          {status === 'loading' || status === 'buffering' ? (
+          {status === 'loading' ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : status === 'playing' ? (
-            <Pause className="w-4 h-4 fill-white" />
+            <Pause className="w-4 h-4 fill-current" />
           ) : (
-            <Play className="w-4 h-4 fill-white ml-0.5" />
+            <Play className="w-4 h-4 fill-current ml-0.5" />
           )}
         </button>
 
-        {/* Scrubber & Waveform visualizer */}
-        <div className="relative flex-1 flex flex-col justify-center">
-          {/* Subtle animated sound wave simulation bars */}
-          <div className="flex items-center gap-0.5 h-4 mb-1 px-1">
-            {Array.from({ length: 24 }).map((_, idx) => {
-              const active = (idx / 24) * 100 <= progressPercent;
-              // Generate varied height bars for waveform feel
-              const heights = [30, 65, 45, 90, 75, 40, 85, 55, 100, 60, 35, 70, 80, 50, 95, 45, 60, 85, 40, 75, 55, 90, 65, 35];
-              const h = heights[idx % heights.length];
-              const isPlayingAnim = status === 'playing';
+        <div className="flex-1 min-w-0 flex flex-col gap-1">
+          {/* Interactive animated waveform scrubber */}
+          <div
+            role="slider"
+            tabIndex={0}
+            aria-label="Voice note playback progress"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(resolvedDuration)}
+            aria-valuenow={Math.round(currentTime)}
+            onClick={(e) => void handleWaveformClick(e)}
+            onKeyDown={(e) => {
+              if (!resolvedDuration) return;
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                void voiceNoteAudio.seek(
+                  id,
+                  src,
+                  Math.min(resolvedDuration, currentTime + 2),
+                  resolvedDuration
+                );
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                void voiceNoteAudio.seek(id, src, Math.max(0, currentTime - 2), resolvedDuration);
+              }
+            }}
+            className="flex items-center gap-[2.5px] h-7 cursor-pointer select-none"
+          >
+            {barHeights.map((baseHeight, idx) => {
+              const barRatio = (idx + 1) / barHeights.length;
+              const isPlayed = barRatio <= progressRatio;
+              const isPlayingNow = status === 'playing';
+              const liveScale = isPlayingNow
+                ? 0.72 + Math.abs(Math.sin(currentTime * 6.5 + idx * 0.75)) * 0.36
+                : 1;
 
               return (
-                <div
+                <span
                   key={idx}
-                  className="flex-1 rounded-full transition-all duration-150"
+                  className={`flex-1 rounded-full transition-colors duration-100 min-h-[4px] ${
+                    isPlayed
+                      ? isUserBubble
+                        ? 'bg-white'
+                        : 'bg-[#D94A56]'
+                      : isUserBubble
+                        ? 'bg-white/35'
+                        : 'bg-[#D7D0C5] dark:bg-[#343440]'
+                  }`}
                   style={{
-                    height: `${h}%`,
-                    backgroundColor: active ? '#D94A56' : '#33333F',
-                    opacity: isPlayingAnim && active ? (idx % 2 === 0 ? 0.95 : 0.75) : active ? 0.85 : 0.4,
-                    transform: isPlayingAnim && active ? `scaleY(${0.8 + Math.sin(idx + currentTime * 4) * 0.25})` : 'scaleY(1)',
+                    height: `${Math.round(baseHeight * liveScale)}%`,
                   }}
                 />
               );
             })}
           </div>
 
-          {/* Interactive range slider */}
-          <input
-            type="range"
-            min={0}
-            max={duration || 100}
-            step={0.1}
-            value={currentTime}
-            onChange={handleSeek}
-            disabled={status === 'loading' || duration === 0}
-            aria-label="Seek audio"
-            className="w-full h-1 bg-[#272730] rounded-lg appearance-none cursor-pointer accent-[#D94A56] focus:outline-none"
-          />
+          <div
+            className={`flex items-center justify-between gap-2 text-[11px] ${
+              isUserBubble ? 'text-white/80' : 'text-[#6B635B] dark:text-[#9898A6]'
+            }`}
+          >
+            <span className="font-mono tabular-nums tracking-tight">
+              {status === 'loading' ? 'Decoding…' : timeDisplay}
+              {voiceName ? ` · ${voiceName}` : ''}
+            </span>
+
+            {cleanTranscript && (
+              <button
+                type="button"
+                onClick={() => setShowTranscript((v) => !v)}
+                aria-expanded={showTranscript}
+                className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  isUserBubble
+                    ? 'text-white/90 hover:text-white'
+                    : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]'
+                }`}
+              >
+                <span>Transcript</span>
+                {showTranscript ? (
+                  <ChevronUp className="w-3 h-3 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-3 h-3 shrink-0" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Collapsible Transcript (hidden by default so user listens first) */}
+      {showTranscript && cleanTranscript && (
+        <div
+          className={`mt-1 pt-1.5 border-t text-[13px] leading-relaxed whitespace-pre-wrap ${
+            isUserBubble
+              ? 'border-white/20 text-white/95'
+              : 'border-[#E6E1DA] dark:border-[#272730] text-[#1A1715] dark:text-[#EAEAEF]'
+          }`}
+        >
+          {cleanTranscript}
+        </div>
+      )}
     </div>
   );
 };

@@ -319,7 +319,9 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   {previewAudioUrl && (
                     <div className="flex-1 max-w-sm">
                       <VoiceNotePlayer
+                        id={`voice-lab-${targetSoul?.id || 'preview'}`}
                         src={previewAudioUrl}
+                        voiceName={targetSoul?.voiceName}
                         title={`${targetSoul?.name || 'Soul'} Preview`}
                         onPlayStart={() => {
                           if (audioRef.current) {

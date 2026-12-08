@@ -2028,6 +2028,99 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   />
                 </div>
 
+                {/* Voice Notes Toggle & Segmented Frequency Selector */}
+                <div className="pt-3 border-t border-[#27272F] space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                        <label htmlFor="ms-allow-voice-notes" className="cursor-pointer">
+                          Allow Voice Notes
+                        </label>
+                        <HelpTip
+                          title="Autonomous Voice Notes"
+                          body="Lets this Soul send WhatsApp-style spoken voice notes organically on warm, greeting, teasing, or late-night replies. Explicit user requests always work in 1-on-1 chats."
+                        />
+                      </div>
+                      <p className="text-xs text-[#71717A] mt-0.5">
+                        Synthesizes spoken audio clips using {form.voiceName || 'the configured voice'}.
+                      </p>
+                    </div>
+                    <input
+                      id="ms-allow-voice-notes"
+                      type="checkbox"
+                      checked={form.proactive.allowVoiceNotes}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          proactive: {
+                            ...p.proactive,
+                            allowVoiceNotes: e.target.checked,
+                            voiceNoteFrequency: p.proactive.voiceNoteFrequency || 'occasional',
+                          },
+                        }))
+                      }
+                      className="h-5 w-5 accent-[#D94A56] cursor-pointer"
+                    />
+                  </div>
+
+                  {form.proactive.allowVoiceNotes && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[#E4E4EC]">
+                          Voice Note Frequency
+                        </span>
+                        <span className="text-[11px] text-[#8E8E9E] tabular-nums">
+                          {form.proactive.voiceNoteFrequency === 'off'
+                            ? 'Manual requests only'
+                            : form.proactive.voiceNoteFrequency === 'rare'
+                              ? '~10% of warm replies'
+                              : form.proactive.voiceNoteFrequency === 'frequent'
+                                ? '~45% of warm replies'
+                                : '~25% of warm replies'}
+                        </span>
+                      </div>
+                      <div
+                        role="radiogroup"
+                        aria-label="Voice Note Frequency"
+                        className="grid grid-cols-4 gap-1.5 rounded-xl border border-[#27272F] bg-[#09090B] p-1"
+                      >
+                        {(
+                          [
+                            ['off', 'Off'],
+                            ['rare', 'Rare'],
+                            ['occasional', 'Occasional'],
+                            ['frequent', 'Frequent'],
+                          ] as const
+                        ).map(([value, label]) => {
+                          const active =
+                            (form.proactive.voiceNoteFrequency || 'occasional') === value;
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() =>
+                                setForm((p) => ({
+                                  ...p,
+                                  proactive: { ...p.proactive, voiceNoteFrequency: value },
+                                }))
+                              }
+                              className={`min-h-[36px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                                active
+                                  ? 'bg-[#D94A56] text-white shadow-sm'
+                                  : 'text-[#A1A1AA] hover:text-white hover:bg-white/5'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <FieldLabel

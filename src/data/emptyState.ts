@@ -42,7 +42,6 @@ export const INITIAL_SOUL_ENGINE_STATE: SoulEngineState = {
     displayPreset: 'balanced',
     webSearchEnabled: false,
     notificationsEnabled: false,
-    autoSpeak: false,
     theme: 'dark',
   },
   personalContext: {

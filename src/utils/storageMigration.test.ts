@@ -95,16 +95,16 @@ test('migrateLegacyState keeps empty souls array without injecting fake characte
   assert.equal(migrated.souls.length, 0);
   assert.equal(migrated.activeSoulId, '');
   assert.equal(migrated.settings.model, 'gemini-3.1-flash-lite');
-  assert.equal(migrated.settings.autoSpeak, false);
+  assert.equal('autoSpeak' in migrated.settings, false);
 });
 
-test('migrateLegacyState preserves autoSpeak boolean when enabled in saved settings', () => {
+test('migrateLegacyState safely strips deprecated autoSpeak flag from legacy settings', () => {
   const migrated = migrateLegacyState(
     { souls: [], threads: {}, settings: { autoSpeak: true } },
     INITIAL_SOUL_ENGINE_STATE,
     9999
   );
-  assert.equal(migrated.settings.autoSpeak, true);
+  assert.equal('autoSpeak' in migrated.settings, false);
 });
 
 import {
@@ -281,6 +281,7 @@ test('loadAndMigrateSoulEngineState migrates legacy monolithic blob to per-Soul 
           sleepStart: '23:30',
           wakeTime: '07:30',
           allowVoiceNotes: false,
+          voiceNoteFrequency: 'occasional',
           allowCalls: false,
           autoDiaryEnabled: true,
           googleCalendarSync: false,
@@ -299,6 +300,12 @@ test('loadAndMigrateSoulEngineState migrates legacy monolithic blob to per-Soul 
           variants: ['First track done'],
           activeVariantIndex: 0,
           createdAt: 1000,
+          voiceNote: {
+            audioDataUrl: 'data:audio/wav;base64,UklGRg==',
+            durationSec: 3.4,
+            transcript: 'First track done',
+            voiceName: 'Puck',
+          },
         },
         {
           id: 'msg-2',
@@ -355,7 +362,6 @@ test('loadAndMigrateSoulEngineState migrates legacy monolithic blob to per-Soul 
     settings: {
       model: 'gemini-3.1-flash-lite',
       notificationsEnabled: false,
-      autoSpeak: false,
       theme: 'dark',
     },
   };
@@ -412,6 +418,9 @@ test('loadAndMigrateSoulEngineState migrates legacy monolithic blob to per-Soul 
   );
   assert.equal(reloaded.activeSoulId, 'soul-aria');
   assert.equal(reloaded.threads['soul-aria'].length, 2);
+  assert.equal(reloaded.threads['soul-aria'][0].voiceNote?.durationSec, 3.4);
+  assert.equal(reloaded.threads['soul-aria'][0].voiceNote?.voiceName, 'Puck');
+  assert.equal(reloaded.souls[0].proactive.voiceNoteFrequency, 'occasional');
   assert.equal(mockStorage.getItem(SOUL_ENGINE_STORAGE_KEY), null);
 });
 

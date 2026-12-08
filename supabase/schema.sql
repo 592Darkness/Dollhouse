@@ -116,6 +116,7 @@ create table if not exists public.messages (
   soul_id text not null,
   role text not null check (role in ('user', 'soul')),
   content text not null default '',
+  voice_note jsonb,
   data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   primary key (user_id, id),
@@ -124,6 +125,9 @@ create table if not exists public.messages (
     references public.souls(user_id, id)
     on delete cascade
 );
+
+alter table public.messages
+  add column if not exists voice_note jsonb;
 
 create index if not exists messages_user_soul_created_idx
   on public.messages (user_id, soul_id, created_at asc);

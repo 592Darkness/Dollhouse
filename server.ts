@@ -39,6 +39,10 @@ import {
   getOrRefreshWorkspaceTokenForUser,
   verifySupabaseUserJwt,
 } from './src/utils/googleWorkspaceServer';
+import {
+  executeLockedVoiceTtsWithFallback,
+  isRateLimitOrQuotaError,
+} from './src/utils/ttsModelFallback';
 
 dotenv.config();
 
@@ -88,14 +92,6 @@ function ensureWavBuffer(
     rawPcmBase64: base64Data,
     mimeType: 'audio/wav',
   };
-}
-
-function stripWavHeaderIfPresent(base64Data: string): string {
-  const buf = Buffer.from(base64Data, 'base64');
-  if (buf.length > 44 && buf.subarray(0, 4).toString('ascii') === 'RIFF') {
-    return buf.subarray(44).toString('base64');
-  }
-  return base64Data;
 }
 
 function buildTtsStylePrompt(params: {
@@ -829,7 +825,7 @@ ${recentTranscript || 'No recent messages.'}`,
   }
 });
 
-// 7. TTS Unary (Voice Notes & Single-Clip Synthesis via gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
+// 7. TTS Unary (Single-Call Locked-Voice Voice Note Synthesis: gemini-3.8-flash-lite-tts -> gemini-2.5-flash-tts on 429)
 app.post('/api/tts', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -844,7 +840,6 @@ app.post('/api/tts', async (req, res) => {
       voiceName,
       voiceStyle,
       vocalDelivery,
-      emotive,
       clonedVoiceProfile,
       voiceLanguage,
     } = req.body as {
@@ -871,105 +866,91 @@ app.post('/api/tts', async (req, res) => {
       voiceLanguage,
     });
 
-    const useExpressive = Boolean(emotive || clonedVoiceProfile?.trim());
-    const candidateModels = useExpressive
-      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
-      : ['gemini-3.8-flash-lite-tts'];
-
     const ac = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) ac.abort();
     });
 
-    let response: any = null;
-    let lastErr: unknown = null;
+    let synthResult: Awaited<ReturnType<typeof executeLockedVoiceTtsWithFallback<any>>>;
+    try {
+      synthResult = await executeLockedVoiceTtsWithFallback(
+        {
+          voiceName: chosenVoice,
+          speechStyle: combinedStyle || undefined,
+          spokenText,
+        },
+        async ({ model, voiceName: lockedVoice, speechStyle, spokenText: promptText }) => {
+          const timeoutSignal = AbortSignal.timeout(25000);
+          const requestSignal = AbortSignal.any
+            ? AbortSignal.any([ac.signal, timeoutSignal])
+            : timeoutSignal;
 
-    for (const model of candidateModels) {
-      if (ac.signal.aborted) break;
-      try {
-        const timeoutSignal = AbortSignal.timeout(25000);
-        const requestSignal = AbortSignal.any
-          ? AbortSignal.any([ac.signal, timeoutSignal])
-          : timeoutSignal;
-
-        response = await withAutoRetry(
-          () =>
-            ttsAi.models.generateContent({
-              model,
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    {
-                      text: spokenText,
-                      ...(combinedStyle
-                        ? { speechMetadata: { style: combinedStyle } }
-                        : {}),
-                    },
-                  ],
-                },
-              ],
-              config: {
-                responseModalities: ['AUDIO'],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: chosenVoice },
+          return ttsAi.models.generateContent({
+            model,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: promptText,
+                    ...(speechStyle ? { speechMetadata: { style: speechStyle } } : {}),
                   },
+                ],
+              },
+            ],
+            config: {
+              abortSignal: requestSignal,
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: lockedVoice },
                 },
               },
-            }),
-          { signal: requestSignal, maxRetries: 1 }
-        );
-
-        if (response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data) {
-          break;
-        }
-      } catch (mErr) {
-        lastErr = mErr;
-        if (ac.signal.aborted) break;
-        const msg = mErr instanceof Error ? mErr.message : String(mErr);
-        if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
-          res.status(429).json({
-            error: 'Gemini TTS rate limit reached. Wait a moment and tap Retry.',
+            },
           });
-          return;
-        }
-        if (/PERMISSION_DENIED|API_KEY_INVALID|403/i.test(msg)) {
-          const formatted = formatApiError(mErr);
-          res.status(formatted.status).json({ error: formatted.message });
-          return;
-        }
+        },
+        (resp) => Boolean(resp?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data),
+        { signal: ac.signal }
+      );
+    } catch (synthErr) {
+      if (ac.signal.aborted || isAbortError(synthErr)) {
+        if (!res.writableEnded) res.status(499).json({ error: 'Request aborted.' });
+        return;
       }
+      if (isRateLimitOrQuotaError(synthErr)) {
+        res.status(429).json({
+          error: 'Gemini TTS rate limit reached on both primary and fallback models. Please try again shortly.',
+        });
+        return;
+      }
+      const formatted = formatApiError(synthErr);
+      res.status(formatted.status).json({ error: formatted.message });
+      return;
     }
 
-    const candidate = response?.candidates?.[0];
+    const candidate = synthResult.response?.candidates?.[0];
     const finishReason = candidate?.finishReason;
     const part = candidate?.content?.parts?.[0];
     const base64Audio = part?.inlineData?.data;
 
     if (!base64Audio) {
-      const msg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
-      if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
-        res.status(429).json({
-          error: 'Gemini TTS rate limit reached. Wait a moment and tap Retry.',
-        });
-        return;
-      }
-      console.warn(`[API/TTS] No audio produced. finishReason=${finishReason}, lastErr=`, lastErr);
-      const isTimeout = /timeout|timed out|abort/i.test(msg);
-      res.status(isTimeout ? 504 : 502).json({
-        error: msg || `TTS generation failed (finishReason=${finishReason || 'unknown'}).`,
+      res.status(502).json({
+        error: `TTS generation failed (finishReason=${finishReason || 'unknown'}).`,
       });
       return;
     }
 
     const { buffer: wavBuffer, rawPcmBase64 } = ensureWavBuffer(base64Audio, 24000);
+    const pcmBytes = Math.max(0, wavBuffer.length - 44);
+    const durationSec = Math.round((pcmBytes / (24000 * 2)) * 10) / 10;
     res.json({
       audioBase64: wavBuffer.toString('base64'),
       rawPcmBase64,
       mimeType: 'audio/wav',
       sampleRate: 24000,
-      voiceName: chosenVoice,
+      durationSec,
+      voiceName: synthResult.voiceName,
+      modelUsed: synthResult.modelUsed,
     });
   } catch (err) {
     const formatted = formatApiError(err);
@@ -977,162 +958,7 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
-// 8a. Streaming TTS (Low-latency 24kHz PCM chunk streaming over SSE via gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
-app.post('/api/tts/stream', async (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-
-  const abortController = new AbortController();
-  let clientClosed = false;
-  res.on('close', () => {
-    if (!res.writableEnded) {
-      clientClosed = true;
-      abortController.abort();
-    }
-  });
-
-  const sendEvent = (payload: Record<string, unknown>) => {
-    if (!clientClosed && !res.writableEnded) {
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
-    }
-  };
-
-  try {
-    if (!process.env.GEMINI_API_KEY) {
-      sendEvent({
-        error: 'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets.',
-      });
-      res.end();
-      return;
-    }
-
-    const {
-      text,
-      voiceName,
-      voiceStyle,
-      vocalDelivery,
-      emotive,
-      clonedVoiceProfile,
-      voiceLanguage,
-    } = req.body as {
-      text?: string;
-      voiceName?: string;
-      voiceStyle?: string;
-      vocalDelivery?: string;
-      emotive?: boolean;
-      clonedVoiceProfile?: string;
-      voiceLanguage?: string;
-    };
-
-    if (!text || !text.trim()) {
-      sendEvent({ error: 'Text is required for voice synthesis.' });
-      res.end();
-      return;
-    }
-
-    const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1800);
-    const chosenVoice = normalizeCoreVoice(voiceName);
-    const combinedStyle = buildTtsStylePrompt({
-      voiceStyle,
-      vocalDelivery,
-      clonedVoiceProfile,
-      voiceLanguage,
-    });
-
-    const useExpressive = Boolean(emotive || clonedVoiceProfile?.trim());
-    const candidateModels = useExpressive
-      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
-      : ['gemini-3.8-flash-lite-tts'];
-
-    let emittedChunks = 0;
-    let lastErr: unknown = null;
-
-    for (const model of candidateModels) {
-      if (clientClosed || abortController.signal.aborted || emittedChunks > 0) break;
-      try {
-        const stream = await ttsAi.models.generateContentStream({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: spokenText,
-                  ...(combinedStyle
-                    ? { speechMetadata: { style: combinedStyle } }
-                    : {}),
-                },
-              ],
-            },
-          ],
-          config: {
-            abortSignal: abortController.signal,
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: chosenVoice },
-              },
-            },
-          },
-        });
-
-        for await (const chunk of stream) {
-          if (clientClosed || abortController.signal.aborted) break;
-          const parts = chunk.candidates?.[0]?.content?.parts ?? [];
-          for (const part of parts) {
-            const rawData = part?.inlineData?.data;
-            if (rawData) {
-              const pcmBase64 = stripWavHeaderIfPresent(rawData);
-              if (pcmBase64) {
-                emittedChunks += 1;
-                sendEvent({
-                  pcmBase64,
-                  sampleRate: 24000,
-                  voiceName: chosenVoice,
-                });
-              }
-            }
-          }
-        }
-      } catch (mErr) {
-        lastErr = mErr;
-        if (isAbortError(mErr) || clientClosed || abortController.signal.aborted) {
-          break;
-        }
-        const msg = mErr instanceof Error ? mErr.message : String(mErr);
-        if (/PERMISSION_DENIED|API_KEY_INVALID|403|429|RESOURCE_EXHAUSTED/i.test(msg)) {
-          break;
-        }
-      }
-    }
-
-    if (clientClosed || abortController.signal.aborted) {
-      if (!res.writableEnded) res.end();
-      return;
-    }
-
-    if (emittedChunks === 0) {
-      const formatted = lastErr
-        ? formatApiError(lastErr)
-        : { status: 502, message: 'No audio chunks were produced by Gemini TTS.' };
-      sendEvent({ error: formatted.message });
-      if (!res.writableEnded) res.end();
-      return;
-    }
-
-    sendEvent({ done: true, voiceName: chosenVoice, chunks: emittedChunks });
-    if (!res.writableEnded) res.end();
-  } catch (err) {
-    if (!isAbortError(err) && !clientClosed) {
-      const formatted = formatApiError(err);
-      sendEvent({ error: formatted.message });
-    }
-    if (!res.writableEnded) res.end();
-  }
-});
-
-// 8b. Real-time Voice Audition Preview (gemini-3.8-flash-lite-tts with prebuiltVoiceConfig & speechMetadata)
+// 8. Real-time Voice Audition Preview (locked voice with gemini-3.8-flash-lite-tts -> gemini-2.5-flash-tts 429 fallback)
 app.post('/api/voice-preview', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -1161,48 +987,65 @@ app.post('/api/voice-preview', async (req, res) => {
       if (!res.writableEnded) ac.abort();
     });
 
-    const response = await withAutoRetry(
-      () =>
-        ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
+    const synthResult = await executeLockedVoiceTtsWithFallback(
+      {
+        voiceName: chosenVoice,
+        speechStyle: combinedStyle || 'Warm, natural, expressive voice',
+        spokenText,
+      },
+      async ({ model, voiceName: lockedVoice, speechStyle, spokenText: promptText }) => {
+        const timeoutSignal = AbortSignal.timeout(25000);
+        const requestSignal = AbortSignal.any
+          ? AbortSignal.any([ac.signal, timeoutSignal])
+          : timeoutSignal;
+
+        return ttsAi.models.generateContent({
+          model,
           contents: [
             {
               role: 'user',
               parts: [
                 {
-                  text: spokenText,
+                  text: promptText,
                   speechMetadata: {
-                    style: combinedStyle || 'Warm, natural, expressive voice',
+                    style: speechStyle || 'Warm, natural, expressive voice',
                   },
                 },
               ],
             },
           ],
           config: {
+            abortSignal: requestSignal,
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: chosenVoice },
+                prebuiltVoiceConfig: { voiceName: lockedVoice },
               },
             },
           },
-        }),
-      { signal: ac.signal, maxRetries: 1 }
+        });
+      },
+      (resp) => Boolean(resp?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data),
+      { signal: ac.signal }
     );
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    const base64Audio = synthResult.response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
       res.status(502).json({ error: 'No audio data was generated by Gemini TTS.' });
       return;
     }
 
     const { buffer: wavBuffer, rawPcmBase64 } = ensureWavBuffer(base64Audio, 24000);
+    const pcmBytes = Math.max(0, wavBuffer.length - 44);
+    const durationSec = Math.round((pcmBytes / (24000 * 2)) * 10) / 10;
     res.json({
       audioBase64: wavBuffer.toString('base64'),
       rawPcmBase64,
       mimeType: 'audio/wav',
       sampleRate: 24000,
-      voiceName: chosenVoice,
+      durationSec,
+      voiceName: synthResult.voiceName,
+      modelUsed: synthResult.modelUsed,
     });
   } catch (err) {
     const formatted = formatApiError(err);

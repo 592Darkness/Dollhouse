@@ -41,7 +41,7 @@ import {
   getNotificationPermissionState,
   shouldDispatchOutreachNotification,
 } from './utils/notifications';
-import { streamingAudioQueue } from './utils/streamingAudioQueue';
+import { voiceNoteAudio } from './utils/voiceNoteAudio';
 import { subscribeOAuthState } from './utils/googleOAuthManager';
 import type { ChatMessage, Soul } from './types/soul';
 import { ControlCenterSidebar } from './components/ControlCenterSidebar';
@@ -311,7 +311,7 @@ export default function App() {
     workspaceTab === 'chat' && state.settings.displayPreset === 'balanced';
 
   const handleOpenVoiceCall = useCallback(() => {
-    streamingAudioQueue.stop();
+    voiceNoteAudio.stop();
     setMobileInspectorOpen(false);
     setCallOpen(true);
   }, []);

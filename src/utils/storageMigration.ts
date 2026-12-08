@@ -19,6 +19,7 @@ import {
 import { normalizeMindMap } from './mindMapEngine';
 import { normalizeCoreVoice } from '../constants/geminiVoices';
 import { getSafeLocalStorage } from './safeStorage';
+import { normalizeVoiceNoteFrequency } from './voiceNoteTriggers';
 import {
   extractSoulBundleFromState,
   getSoulCacheScope,
@@ -149,6 +150,18 @@ function migrateMessage(raw: unknown): ChatMessage | null {
     ...(typeof m.imageUrl === 'string' ? { imageUrl: m.imageUrl } : {}),
     ...(typeof m.videoUrl === 'string' ? { videoUrl: m.videoUrl } : {}),
     ...(typeof m.audioUrl === 'string' ? { audioUrl: m.audioUrl } : {}),
+    ...(m.voiceNote &&
+    typeof m.voiceNote === 'object' &&
+    typeof (m.voiceNote as { audioDataUrl?: unknown }).audioDataUrl === 'string'
+      ? {
+          voiceNote: {
+            audioDataUrl: String((m.voiceNote as { audioDataUrl: string }).audioDataUrl),
+            durationSec: Number((m.voiceNote as { durationSec?: unknown }).durationSec) || 0,
+            transcript: String((m.voiceNote as { transcript?: unknown }).transcript || ''),
+            voiceName: String((m.voiceNote as { voiceName?: unknown }).voiceName || ''),
+          },
+        }
+      : {}),
     ...(Array.isArray(m.reactions) ? { reactions: m.reactions.map(String) } : {}),
     ...(typeof m.replyToId === 'string' ? { replyToId: m.replyToId } : {}),
     ...(typeof m.isOOC === 'boolean' ? { isOOC: m.isOOC } : {}),
@@ -273,6 +286,7 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
         sleepStart: typeof rawPro.sleepStart === 'string' ? rawPro.sleepStart : '23:30',
         wakeTime: typeof rawPro.wakeTime === 'string' ? rawPro.wakeTime : '07:30',
         allowVoiceNotes: Boolean(rawPro.allowVoiceNotes),
+        voiceNoteFrequency: normalizeVoiceNoteFrequency(rawPro.voiceNoteFrequency, 'occasional'),
         allowCalls: Boolean(rawPro.allowCalls),
         autoDiaryEnabled:
           typeof rawPro.autoDiaryEnabled === 'boolean' ? rawPro.autoDiaryEnabled : true,
@@ -457,14 +471,14 @@ export function migrateLegacyState(
     obj.settings && typeof obj.settings === 'object'
       ? (obj.settings as Record<string, unknown>)
       : {};
+  const { autoSpeak: _ignoredLegacyAutoSpeak, ...restSettings } = rawSettings;
   const settings: AppSettings = {
     ...fallback.settings,
-    ...(rawSettings as Partial<AppSettings>),
+    ...(restSettings as Partial<AppSettings>),
     model: normalizeModelId(rawSettings.model),
     notificationsEnabled: Boolean(
       rawSettings.notificationsEnabled ?? fallback.settings.notificationsEnabled
     ),
-    autoSpeak: Boolean(rawSettings.autoSpeak ?? fallback.settings.autoSpeak),
   };
 
   const personas =

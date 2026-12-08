@@ -42,6 +42,8 @@ export interface SoulTrait {
   locked: boolean;
 }
 
+export type VoiceNoteFrequency = 'off' | 'rare' | 'occasional' | 'frequent';
+
 export interface ProactiveConfig {
   actOnItsOwn: boolean;
   directive: string;
@@ -51,6 +53,7 @@ export interface ProactiveConfig {
   sleepStart: string; // HH:MM
   wakeTime: string; // HH:MM
   allowVoiceNotes: boolean;
+  voiceNoteFrequency: VoiceNoteFrequency;
   allowCalls: boolean;
   autoDiaryEnabled: boolean;
   googleCalendarSync: boolean;
@@ -272,6 +275,13 @@ export interface ProposedActionState {
   executedAt?: number;
 }
 
+export interface VoiceNoteAttachment {
+  audioDataUrl: string;
+  durationSec: number;
+  transcript: string;
+  voiceName: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'soul';
@@ -282,6 +292,7 @@ export interface ChatMessage {
   imageUrl?: string;
   videoUrl?: string;
   audioUrl?: string;
+  voiceNote?: VoiceNoteAttachment;
   reactions?: string[];
   replyToId?: string;
   isOOC?: boolean;
@@ -335,7 +346,6 @@ export interface AppSettings {
   displayPreset: DisplayPreset;
   webSearchEnabled: boolean;
   notificationsEnabled: boolean;
-  autoSpeak: boolean;
   theme: 'dark' | 'light';
 }
 

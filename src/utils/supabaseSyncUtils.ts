@@ -17,10 +17,12 @@ import {
   type SoulEngineState,
   type SoulServicePermissions,
   type UserPersona,
+  type VoiceNoteAttachment,
 } from '../types/soul';
 import { normalizeMindMap } from './mindMapEngine';
 import { getActiveMessageText } from './memoryEngine';
 import { mergeSoulBundleIntoState, type HydratedSoulBundle } from './soulCache';
+import { normalizeVoiceNoteFrequency } from './voiceNoteTriggers';
 
 export interface SupabaseProfileRow {
   id: string;
@@ -46,7 +48,8 @@ export interface SupabaseMessageRow {
   soul_id: string;
   role: 'user' | 'soul';
   content: string;
-  data: ChatMessage;
+  voice_note?: VoiceNoteAttachment | null;
+  data: ChatMessage & { voice_note?: VoiceNoteAttachment };
   created_at: string;
 }
 
@@ -323,6 +326,33 @@ export function deserializeSoulRow(row: Partial<SupabaseSoulRow>): Soul | null {
     id,
     name,
     category: String(raw.category || row.category || 'Creative'),
+    proactive: {
+      actOnItsOwn: Boolean(raw.proactive?.actOnItsOwn),
+      directive: String(
+        raw.proactive?.directive ||
+          'Send occasional brief, thoughtful check-ins based on recent topics.'
+      ),
+      frequencyMinutes:
+        typeof raw.proactive?.frequencyMinutes === 'number' &&
+        Number.isFinite(raw.proactive.frequencyMinutes)
+          ? raw.proactive.frequencyMinutes
+          : 0,
+      quietStart: String(raw.proactive?.quietStart || '23:00'),
+      quietEnd: String(raw.proactive?.quietEnd || '07:30'),
+      sleepStart: String(raw.proactive?.sleepStart || '23:30'),
+      wakeTime: String(raw.proactive?.wakeTime || '07:30'),
+      allowVoiceNotes: Boolean(raw.proactive?.allowVoiceNotes),
+      voiceNoteFrequency: normalizeVoiceNoteFrequency(
+        raw.proactive?.voiceNoteFrequency,
+        'occasional'
+      ),
+      allowCalls: Boolean(raw.proactive?.allowCalls),
+      autoDiaryEnabled:
+        typeof raw.proactive?.autoDiaryEnabled === 'boolean'
+          ? raw.proactive.autoDiaryEnabled
+          : true,
+      googleCalendarSync: Boolean(raw.proactive?.googleCalendarSync),
+    },
     mindMap: normalizeMindMap(raw.mindMap, updatedMs),
     permissions: {
       ...DEFAULT_SOUL_PERMISSIONS,
@@ -379,25 +409,41 @@ export function deserializeJoinedSoulRow(
   };
 }
 
+function normalizeVoiceNote(raw: unknown): VoiceNoteAttachment | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const v = raw as Record<string, unknown>;
+  if (typeof v.audioDataUrl !== 'string' || !v.audioDataUrl) return undefined;
+  return {
+    audioDataUrl: v.audioDataUrl,
+    durationSec: typeof v.durationSec === 'number' && Number.isFinite(v.durationSec) ? v.durationSec : 0,
+    transcript: typeof v.transcript === 'string' ? v.transcript : '',
+    voiceName: typeof v.voiceName === 'string' ? v.voiceName : '',
+  };
+}
+
 export function serializeMessageRow(
   userId: string,
   soulId: string,
   msg: ChatMessage
 ): SupabaseMessageRow {
+  const normalizedVoiceNote = normalizeVoiceNote(msg.voiceNote);
   return {
     id: msg.id,
     user_id: userId,
     soul_id: soulId,
     role: msg.role === 'soul' ? 'soul' : 'user',
     content: getActiveMessageText(msg),
-    data: msg,
+    data: {
+      ...msg,
+      ...(normalizedVoiceNote ? { voiceNote: normalizedVoiceNote, voice_note: normalizedVoiceNote } : {}),
+    },
     created_at: toIso(msg.createdAt),
   };
 }
 
 export function deserializeMessageRow(row: Partial<SupabaseMessageRow>): ChatMessage | null {
   if (row.data && typeof row.data === 'object') {
-    const raw = row.data as ChatMessage;
+    const raw = row.data as ChatMessage & { voice_note?: unknown };
     const id = String(raw.id || row.id || '').trim();
     if (!id) return null;
     const createdMs =
@@ -406,24 +452,29 @@ export function deserializeMessageRow(row: Partial<SupabaseMessageRow>): ChatMes
       Array.isArray(raw.variants) && raw.variants.length > 0
         ? raw.variants.map((v) => String(v ?? ''))
         : [String(row.content || '')];
+    const voiceNote = normalizeVoiceNote(row.voice_note ?? raw.voiceNote ?? raw.voice_note);
+    const { voice_note: _ignoredSnake, ...cleanRaw } = raw;
     return {
-      ...raw,
+      ...cleanRaw,
       id,
       role: raw.role === 'soul' || row.role === 'soul' ? 'soul' : 'user',
       variants,
       activeVariantIndex:
         typeof raw.activeVariantIndex === 'number' ? raw.activeVariantIndex : 0,
       createdAt: createdMs,
+      ...(voiceNote ? { voiceNote } : {}),
     };
   }
 
   if (!row.id) return null;
+  const fallbackVoiceNote = normalizeVoiceNote(row.voice_note);
   return {
     id: String(row.id),
     role: row.role === 'soul' ? 'soul' : 'user',
     variants: [String(row.content || '')],
     activeVariantIndex: 0,
     createdAt: parseMs(row.created_at),
+    ...(fallbackVoiceNote ? { voiceNote: fallbackVoiceNote } : {}),
   };
 }
 
@@ -916,9 +967,6 @@ export function hydrateCloudStateIntoLocal(
       ? {
           ...localState.settings,
           ...remoteSettings.appSettings,
-          autoSpeak: Boolean(
-            remoteSettings.appSettings.autoSpeak ?? localState.settings.autoSpeak
-          ),
         }
       : localState.settings,
     personalContext,
@@ -1033,9 +1081,6 @@ export function hydrateBootCloudStateIntoLocal(
       ? {
           ...localState.settings,
           ...remoteSettings.appSettings,
-          autoSpeak: Boolean(
-            remoteSettings.appSettings.autoSpeak ?? localState.settings.autoSpeak
-          ),
         }
       : localState.settings,
     personalContext,

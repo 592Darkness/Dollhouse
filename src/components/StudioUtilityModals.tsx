@@ -11,7 +11,6 @@ import {
   Sun,
   Trash2,
   Upload,
-  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -429,17 +428,6 @@ export const SystemSettingsModal: React.FC<{
           </div>
 
           <div className="space-y-2.5 pt-2 border-t border-[#272730]">
-            <label className="flex items-center gap-2 font-medium cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.autoSpeak}
-                onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
-                className="accent-[#D94A56]"
-              />
-              <Volume2 className="w-3.5 h-3.5 text-[#D94A56]" />
-              <span>Auto-read active Soul replies aloud</span>
-            </label>
-
             <div className="flex items-center justify-between gap-2">
               <label className="flex items-center gap-2 font-medium cursor-pointer">
                 <input

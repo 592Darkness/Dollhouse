@@ -404,6 +404,13 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
         typeof rawProactive.allowVoiceNotes === 'boolean'
           ? rawProactive.allowVoiceNotes
           : true,
+      voiceNoteFrequency:
+        rawProactive.voiceNoteFrequency === 'off' ||
+        rawProactive.voiceNoteFrequency === 'rare' ||
+        rawProactive.voiceNoteFrequency === 'occasional' ||
+        rawProactive.voiceNoteFrequency === 'frequent'
+          ? rawProactive.voiceNoteFrequency
+          : 'occasional',
       allowCalls: Boolean(rawProactive.allowCalls),
       autoDiaryEnabled:
         typeof rawProactive.autoDiaryEnabled === 'boolean'
@@ -643,6 +650,7 @@ export function buildFullSoulUploadTemplate(): SoulEngineCardExport {
       sleepStart: '00:00',
       wakeTime: '08:00',
       allowVoiceNotes: true,
+      voiceNoteFrequency: 'occasional',
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,

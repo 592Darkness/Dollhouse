@@ -10,6 +10,10 @@ import type {
 } from '../types/soul';
 import { formatMindMapPromptBlock } from './mindMapEngine';
 import { describeCadenceRules } from './cadenceRules';
+import {
+  buildVoiceNotePromptDirective,
+  normalizeVoiceNoteFrequency,
+} from './voiceNoteTriggers';
 
 export function getActiveMessageText(message: ChatMessage): string {
   if (!message.variants.length) return '';
@@ -279,6 +283,7 @@ export function buildSoulSystemInstruction(params: {
   lastMessageAt?: number;
   oocDirective?: string;
   liveContextBlock?: string;
+  explicitVoiceNoteRequest?: boolean;
   groupContext?: {
     roomTitle: string;
     roomBackstory: string;
@@ -442,6 +447,16 @@ export function buildSoulSystemInstruction(params: {
 
   if (soul.exampleMessage.trim()) {
     lines.push(`\n[Example Texting Cadence]\n${soul.exampleMessage.trim()}`);
+  }
+
+  const voiceNoteDirective = buildVoiceNotePromptDirective({
+    allowVoiceNotes: Boolean(soul.proactive.allowVoiceNotes),
+    frequency: normalizeVoiceNoteFrequency(soul.proactive.voiceNoteFrequency, 'occasional'),
+    explicitRequest: Boolean(params.explicitVoiceNoteRequest),
+    isGroupChat: Boolean(groupContext),
+  });
+  if (voiceNoteDirective) {
+    lines.push(`\n${voiceNoteDirective}`);
   }
 
   return lines.join('\n').replace(/\{\{user\}\}/gi, userName).replace(/\{\{char\}\}/gi, soul.name);

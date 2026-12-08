@@ -144,6 +144,7 @@ export function createEmptySoulDraft(): SoulDraft {
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
+      voiceNoteFrequency: 'occasional',
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
@@ -153,8 +154,9 @@ export function createEmptySoulDraft(): SoulDraft {
 }
 
 export function normalizeSoulDraft(soul: SoulDraft): SoulDraft {
+  const empty = createEmptySoulDraft();
   return {
-    ...createEmptySoulDraft(),
+    ...empty,
     ...soul,
     aliases: soul.aliases || '',
     agePresence: soul.agePresence || '',
@@ -169,6 +171,12 @@ export function normalizeSoulDraft(soul: SoulDraft): SoulDraft {
     cadence: {
       ...DEFAULT_CADENCE_PROFILE,
       ...(soul.cadence || {}),
+    },
+    proactive: {
+      ...empty.proactive,
+      ...(soul.proactive || {}),
+      voiceNoteFrequency:
+        soul.proactive?.voiceNoteFrequency || empty.proactive.voiceNoteFrequency,
     },
     mindMap: normalizeMindMap(soul.mindMap),
     permissions: {

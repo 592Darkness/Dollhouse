@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DEFAULT_EYE_Y, DEFAULT_MOUTH_Y } from '../data/starterPortraits';
-import { streamingAudioQueue } from '../utils/streamingAudioQueue';
+import { voiceNoteAudio } from '../utils/voiceNoteAudio';
 
 export interface LivingPortraitStageProps {
   name: string;
@@ -13,7 +13,7 @@ export interface LivingPortraitStageProps {
   showGuides?: boolean;
   /**
    * Optional ref providing real-time speaking RMS amplitude (0..1) e.g. from Gemini Live Call.
-   * When omitted, automatically reads from the 24 kHz Web Audio TTS `streamingAudioQueue`.
+   * When omitted, automatically reads from the shared Web Audio `voiceNoteAudio` AnalyserNode.
    */
   speakingLevelRef?: React.MutableRefObject<number>;
   /**
@@ -433,12 +433,12 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       const cfg = propsRef.current;
       const img = imgRef.current;
 
-      // 24 kHz Web Audio RMS / Live Call RMS
+      // Voice Note Web Audio AnalyserNode RMS / Live Call RMS
       const externalRefRms = cfg.speakingLevelRef ? cfg.speakingLevelRef.current : 0;
-      const queueRms = streamingAudioQueue.getSpeakingLevel();
+      const voiceNoteRms = voiceNoteAudio.getSpeakingLevel();
       const targetRms = Math.min(
         1,
-        Math.max(0, externalRefRms, queueRms, cfg.speakingLevel || 0)
+        Math.max(0, externalRefRms, voiceNoteRms, cfg.speakingLevel || 0)
       );
 
       const parallaxSettling =

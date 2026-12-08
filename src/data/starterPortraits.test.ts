@@ -73,6 +73,7 @@ function makeSoul(overrides: Partial<Soul> = {}): Soul {
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
+      voiceNoteFrequency: 'occasional',
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,

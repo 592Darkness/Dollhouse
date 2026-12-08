@@ -45,6 +45,7 @@ interface MemoryDrawerProps {
   onResetMindMap: () => void;
   onClearMemories: () => void;
   onGenerateDiaryNow: () => void;
+  onAddDiary?: (entry: Omit<DiaryEntry, 'id' | 'createdAt'>) => void;
   onDeleteDiary: (id: string) => void;
   onAddMemory: (item: Omit<MemoryItem, 'id' | 'createdAt'>) => void;
   onToggleMemoryPin: (memoryId: string) => void;
@@ -58,7 +59,8 @@ interface MemoryDrawerProps {
   onCloseMobile?: () => void;
 }
 
-type MemorySubTab = 'mindmap' | 'ltm' | 'diary' | 'journals' | 'calendar';
+type MemorySubTab = 'mindmap' | 'ltm' | 'lore_journals' | 'calendar';
+type EntryKindFilter = 'all' | 'lore' | 'diary';
 
 export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   soul,
@@ -73,6 +75,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   onResetMindMap,
   onClearMemories,
   onGenerateDiaryNow,
+  onAddDiary,
   onDeleteDiary,
   onAddMemory,
   onToggleMemoryPin,
@@ -88,6 +91,9 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   const [subTab, setSubTab] = useState<MemorySubTab>('mindmap');
   const [search, setSearch] = useState('');
   const [tierFilter, setTierFilter] = useState<'all' | MemoryTier>('all');
+  const [kindFilter, setKindFilter] = useState<EntryKindFilter>('all');
+  const [addEntryOpen, setAddEntryOpen] = useState(false);
+  const [newEntryKind, setNewEntryKind] = useState<'lore' | 'diary'>('lore');
   const [confirmClearMemOpen, setConfirmClearMemOpen] = useState(false);
 
   const [memSummary, setMemSummary] = useState('');
@@ -102,6 +108,11 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   const [jourPhotoUrl, setJourPhotoUrl] = useState('');
   const [jourScope, setJourScope] = useState<'soul' | 'global'>('soul');
   const [jourPinned, setJourPinned] = useState(false);
+
+  const [diaryDateStr, setDiaryDateStr] = useState(() => new Date().toISOString().slice(0, 10));
+  const [diaryTitle, setDiaryTitle] = useState('');
+  const [diaryMood, setDiaryMood] = useState('');
+  const [diaryBody, setDiaryBody] = useState('');
 
   const [calTitle, setCalTitle] = useState('');
   const [calWhen, setCalWhen] = useState(() => new Date(Date.now() + 3600000).toISOString().slice(0, 16));
@@ -118,23 +129,51 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
     [memories, soul.id, search, tierFilter]
   );
 
-  const soulDiaries = useMemo(
-    () => diaries.filter((d) => d.soulId === soul.id),
-    [diaries, soul.id]
-  );
+  const soulDiaries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return diaries
+      .filter((d) => d.soulId === soul.id)
+      .filter((d) =>
+        q
+          ? d.title.toLowerCase().includes(q) ||
+            d.mood.toLowerCase().includes(q) ||
+            d.entry.toLowerCase().includes(q) ||
+            d.dateStr.toLowerCase().includes(q)
+          : true
+      );
+  }, [diaries, soul.id, search]);
 
-  const soulJournals = useMemo(
-    () =>
-      journals
-        .filter((j) => j.soulId === soul.id || j.soulId === 'global')
-        .filter((j) =>
-          search.trim()
-            ? j.title.toLowerCase().includes(search.toLowerCase()) ||
-              j.keywords.some((k) => k.toLowerCase().includes(search.toLowerCase()))
-            : true
-        ),
-    [journals, soul.id, search]
-  );
+  const soulJournals = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return journals
+      .filter((j) => j.soulId === soul.id || j.soulId === 'global')
+      .filter((j) =>
+        q
+          ? j.title.toLowerCase().includes(q) ||
+            j.content.toLowerCase().includes(q) ||
+            j.keywords.some((k) => k.toLowerCase().includes(q))
+          : true
+      );
+  }, [journals, soul.id, search]);
+
+  const unifiedEntries = useMemo(() => {
+    type UnifiedEntry =
+      | { kind: 'lore'; id: string; createdAt: number; journal: JournalEntry }
+      | { kind: 'diary'; id: string; createdAt: number; diary: DiaryEntry };
+
+    const items: UnifiedEntry[] = [];
+    if (kindFilter === 'all' || kindFilter === 'lore') {
+      for (const journal of soulJournals) {
+        items.push({ kind: 'lore', id: `lore:${journal.id}`, createdAt: journal.createdAt, journal });
+      }
+    }
+    if (kindFilter === 'all' || kindFilter === 'diary') {
+      for (const diary of soulDiaries) {
+        items.push({ kind: 'diary', id: `diary:${diary.id}`, createdAt: diary.createdAt, diary });
+      }
+    }
+    return items.sort((a, b) => b.createdAt - a.createdAt);
+  }, [soulJournals, soulDiaries, kindFilter]);
 
   const soulCalendar = useMemo(
     () => calendarEvents.filter((c) => c.soulId === soul.id),
@@ -211,6 +250,23 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
     setJourContent('');
     setJourPhotoUrl('');
     setJourPinned(false);
+    setAddEntryOpen(false);
+  };
+
+  const handleAddDiarySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddDiary || !diaryTitle.trim() || !diaryBody.trim()) return;
+    onAddDiary({
+      soulId: soul.id,
+      dateStr: diaryDateStr.trim() || new Date().toISOString().slice(0, 10),
+      title: diaryTitle.trim(),
+      mood: diaryMood.trim() || 'Reflective',
+      entry: diaryBody.trim(),
+    });
+    setDiaryTitle('');
+    setDiaryMood('');
+    setDiaryBody('');
+    setAddEntryOpen(false);
   };
 
   const handleAddCalendarSubmit = (e: React.FormEvent) => {
@@ -277,8 +333,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           [
             ['mindmap', 'Mind Map'],
             ['ltm', 'Memory'],
-            ['diary', 'Diary'],
-            ['journals', 'Journals'],
+            ['lore_journals', 'Lore & Journals'],
             ['calendar', 'Schedule'],
           ] as const
         ).map(([key, label]) => (
@@ -308,14 +363,18 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           />
         )}
 
-        {(subTab === 'ltm' || subTab === 'journals') && (
+        {(subTab === 'ltm' || subTab === 'lore_journals') && (
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B635B] dark:text-[#9898A6]" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={subTab === 'ltm' ? 'Filter memories...' : 'Filter journals or keywords...'}
+              placeholder={
+                subTab === 'ltm'
+                  ? 'Filter memories...'
+                  : 'Filter lore keywords, titles, or diary reflections...'
+              }
               aria-label="Search memory records"
               className="w-full min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1A1A22] pl-9 pr-3 text-xs"
             />
@@ -500,183 +559,304 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           </>
         )}
 
-        {subTab === 'diary' && (
+        {subTab === 'lore_journals' && (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={onGenerateDiaryNow}
-              disabled={isGeneratingDiary}
-              className="w-full min-h-[42px] px-4 rounded-xl bg-[#D94A56] text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-40"
-            >
-              <NotebookPen className="w-3.5 h-3.5" />
-              {isGeneratingDiary ? 'Writing Daily Diary...' : `Generate Today's Diary Entry`}
-            </button>
-
-            {soulDiaries.length === 0 ? (
-              <p className="text-xs text-[#6B635B] dark:text-[#9898A6] py-4 text-center">
-                No automated daily diary entries yet.
-              </p>
-            ) : (
-              soulDiaries.map((d) => (
-                <article
-                  key={d.id}
-                  className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold">{d.title}</div>
-                      <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
-                        {d.dateStr} · Mood: {d.mood}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteDiary(d.id)}
-                      aria-label="Delete diary entry"
-                      className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-500"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <p className="text-xs text-[#4A433D] dark:text-[#C5C5D2] leading-relaxed">
-                    {d.entry}
-                  </p>
-                </article>
-              ))
-            )}
-          </div>
-        )}
-
-        {subTab === 'journals' && (
-          <>
-            <form
-              onSubmit={handleAddJournalSubmit}
-              className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5"
-            >
-              <div className="text-xs font-semibold flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5" />
-                Add Keyword Journal / Lorebook + Photo
-              </div>
-              <input
-                type="text"
-                value={jourTitle}
-                onChange={(e) => setJourTitle(e.target.value)}
-                placeholder="Entry title (e.g. Studio Desk)"
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                value={jourKeywords}
-                onChange={(e) => setJourKeywords(e.target.value)}
-                placeholder="Keywords, comma-separated (e.g. guitar, desk, studio)"
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
-              />
-              <textarea
-                rows={2}
-                value={jourContent}
-                onChange={(e) => setJourContent(e.target.value)}
-                placeholder="Lore injected automatically whenever a keyword appears in chat..."
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2.5 text-xs"
-              />
-              <div className="flex items-center gap-2">
-                <label className="px-3 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#272730] text-xs cursor-pointer flex items-center gap-1.5">
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  <span>{jourPhotoUrl ? 'Photo Attached' : 'Attach Photo'}</span>
-                  <input type="file" accept="image/*" onChange={handleJournalPhoto} className="hidden" />
-                </label>
-                {jourPhotoUrl && (
-                  <img
-                    src={jourPhotoUrl}
-                    alt="Journal attachment preview"
-                    className="h-8 w-8 rounded-lg object-cover"
-                  />
-                )}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <select
-                    value={jourScope}
-                    onChange={(e) => setJourScope(e.target.value as 'soul' | 'global')}
-                    aria-label="Journal scope"
-                    className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-2 py-1 text-xs"
+            {/* Kind Filter + Unified Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-0.5">
+                {(
+                  [
+                    ['all', `All (${soulJournals.length + soulDiaries.length})`],
+                    ['lore', `Lore (${soulJournals.length})`],
+                    ['diary', `Diary (${soulDiaries.length})`],
+                  ] as const
+                ).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => setKindFilter(kind)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                      kindFilter === kind
+                        ? 'bg-[#D94A56] text-white'
+                        : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#1A1715] dark:hover:text-[#F2F2F5]'
+                    }`}
                   >
-                    <option value="soul">{soul.name} only</option>
-                    <option value="global">Global (All Souls)</option>
-                  </select>
-                  <label className="flex items-center gap-1 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={jourPinned}
-                      onChange={(e) => setJourPinned(e.target.checked)}
-                      className="accent-[#D94A56]"
-                    />
-                    Always on
-                  </label>
-                </div>
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
-                  type="submit"
-                  disabled={!jourTitle.trim() || !jourContent.trim()}
-                  className="px-3 py-1.5 rounded-lg bg-[#D94A56] text-white text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+                  type="button"
+                  onClick={onGenerateDiaryNow}
+                  disabled={isGeneratingDiary}
+                  className="min-h-[34px] px-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] hover:border-[#D94A56] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
+                >
+                  <NotebookPen className="w-3.5 h-3.5 text-[#D94A56]" />
+                  <span>{isGeneratingDiary ? 'Writing Diary...' : "Generate Today's Diary"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddEntryOpen((open) => !open)}
+                  className="min-h-[34px] px-3 rounded-xl bg-[#D94A56] text-white text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 hover:bg-[#C33B47]"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add
+                  <span>{addEntryOpen ? 'Close' : 'Add Entry'}</span>
                 </button>
               </div>
-            </form>
+            </div>
 
-            <div className="space-y-2.5">
-              {soulJournals.map((j) => {
-                const isTriggered = triggeredJournals.some((t) => t.id === j.id);
-                return (
-                  <div
-                    key={j.id}
-                    className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{j.title}</div>
-                        <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
-                          {j.soulId === 'global' ? 'Global' : soul.name} ·{' '}
-                          {j.keywords.join(', ') || 'No keywords'}
-                          {isTriggered ? ' · Triggered' : ''}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onToggleJournalPin(j.id)}
-                          aria-label="Toggle always active journal"
-                          className={`p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 ${
-                            j.pinnedAlways ? 'text-[#D94A56]' : ''
-                          }`}
+            {addEntryOpen && (
+              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold flex items-center gap-1.5">
+                    {newEntryKind === 'lore' ? (
+                      <BookOpen className="w-3.5 h-3.5 text-[#D94A56]" />
+                    ) : (
+                      <NotebookPen className="w-3.5 h-3.5 text-[#D94A56]" />
+                    )}
+                    New {newEntryKind === 'lore' ? 'Keyword Lore Entry' : 'Diary Reflection'}
+                  </span>
+                  <div className="inline-flex items-center rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setNewEntryKind('lore')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                        newEntryKind === 'lore'
+                          ? 'bg-[#D94A56] text-white'
+                          : 'text-[#6B635B] dark:text-[#9898A6]'
+                      }`}
+                    >
+                      Lore
+                    </button>
+                    {onAddDiary && (
+                      <button
+                        type="button"
+                        onClick={() => setNewEntryKind('diary')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                          newEntryKind === 'diary'
+                            ? 'bg-[#D94A56] text-white'
+                            : 'text-[#6B635B] dark:text-[#9898A6]'
+                        }`}
+                      >
+                        Diary
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {newEntryKind === 'lore' ? (
+                  <form onSubmit={handleAddJournalSubmit} className="space-y-2.5">
+                    <input
+                      type="text"
+                      value={jourTitle}
+                      onChange={(e) => setJourTitle(e.target.value)}
+                      placeholder="Lore title (e.g. Studio Desk)"
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={jourKeywords}
+                      onChange={(e) => setJourKeywords(e.target.value)}
+                      placeholder="Keywords, comma-separated (e.g. guitar, desk, studio)"
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      value={jourContent}
+                      onChange={(e) => setJourContent(e.target.value)}
+                      placeholder="Lore injected automatically whenever a keyword appears in chat..."
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2.5 text-xs"
+                    />
+                    <div className="flex items-center gap-2">
+                      <label className="px-3 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#272730] text-xs cursor-pointer flex items-center gap-1.5">
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        <span>{jourPhotoUrl ? 'Photo Attached' : 'Attach Photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleJournalPhoto}
+                          className="hidden"
+                        />
+                      </label>
+                      {jourPhotoUrl && (
+                        <img
+                          src={jourPhotoUrl}
+                          alt="Lore attachment preview"
+                          className="h-8 w-8 rounded-lg object-cover"
+                        />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={jourScope}
+                          onChange={(e) => setJourScope(e.target.value as 'soul' | 'global')}
+                          aria-label="Lore scope"
+                          className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-2 py-1 text-xs"
                         >
-                          <Pin className="w-3.5 h-3.5" />
-                        </button>
+                          <option value="soul">{soul.name} only</option>
+                          <option value="global">Global (All Souls)</option>
+                        </select>
+                        <label className="flex items-center gap-1 text-xs cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={jourPinned}
+                            onChange={(e) => setJourPinned(e.target.checked)}
+                            className="accent-[#D94A56]"
+                          />
+                          Always on
+                        </label>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={!jourTitle.trim() || !jourContent.trim()}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#D94A56] text-white text-xs font-semibold flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Save Lore
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleAddDiarySubmit} className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        value={diaryDateStr}
+                        onChange={(e) => setDiaryDateStr(e.target.value)}
+                        aria-label="Diary date"
+                        className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs font-mono-tabular"
+                      />
+                      <input
+                        type="text"
+                        value={diaryMood}
+                        onChange={(e) => setDiaryMood(e.target.value)}
+                        placeholder="Mood (e.g. Reflective)"
+                        className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={diaryTitle}
+                      onChange={(e) => setDiaryTitle(e.target.value)}
+                      placeholder="Diary headline..."
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      value={diaryBody}
+                      onChange={(e) => setDiaryBody(e.target.value)}
+                      placeholder={`Write a personal diary entry from ${soul.name}'s perspective...`}
+                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2.5 text-xs"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={!diaryTitle.trim() || !diaryBody.trim()}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#D94A56] text-white text-xs font-semibold flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Save Diary
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {unifiedEntries.length === 0 ? (
+              <p className="text-xs text-[#6B635B] dark:text-[#9898A6] py-6 text-center">
+                No lore or diary entries match this filter yet.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {unifiedEntries.map((item) => {
+                  if (item.kind === 'lore') {
+                    const j = item.journal;
+                    const isTriggered = triggeredJournals.some((t) => t.id === j.id);
+                    return (
+                      <article
+                        key={item.id}
+                        className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{j.title}</div>
+                            <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                              Lore · {j.soulId === 'global' ? 'Global' : soul.name} ·{' '}
+                              {j.keywords.join(', ') || 'No keywords'}
+                              {j.pinnedAlways ? ' · Always on' : ''}
+                              {isTriggered ? ' · Triggered' : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onToggleJournalPin(j.id)}
+                              aria-label="Toggle always active lore"
+                              className={`p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 ${
+                                j.pinnedAlways ? 'text-[#D94A56]' : ''
+                              }`}
+                            >
+                              <Pin className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteJournal(j.id)}
+                              aria-label={`Delete lore ${j.title}`}
+                              className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-500"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {j.photoUrl && (
+                          <img
+                            src={j.photoUrl}
+                            alt={j.title}
+                            className="w-full max-h-36 rounded-xl object-cover"
+                          />
+                        )}
+                        <p className="text-xs text-[#6B635B] dark:text-[#C5C5D2] leading-relaxed">
+                          {j.content}
+                        </p>
+                      </article>
+                    );
+                  }
+
+                  const d = item.diary;
+                  return (
+                    <article
+                      key={item.id}
+                      className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{d.title}</div>
+                          <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] font-mono-tabular">
+                            Diary · {d.dateStr} · Mood: {d.mood}
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => onDeleteJournal(j.id)}
-                          aria-label={`Delete journal ${j.title}`}
-                          className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-500"
+                          onClick={() => onDeleteDiary(d.id)}
+                          aria-label={`Delete diary ${d.title}`}
+                          className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-500 shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    </div>
-                    {j.photoUrl && (
-                      <img
-                        src={j.photoUrl}
-                        alt={j.title}
-                        className="w-full max-h-36 rounded-xl object-cover"
-                      />
-                    )}
-                    <p className="text-xs text-[#6B635B] dark:text-[#C5C5D2] leading-relaxed">
-                      {j.content}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </>
+                      <p className="text-xs text-[#4A433D] dark:text-[#C5C5D2] leading-relaxed">
+                        {d.entry}
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         {subTab === 'calendar' && (

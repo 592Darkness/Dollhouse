@@ -16,7 +16,12 @@ import {
   hydrateTourDraftState,
   normalizeGeneratedSoulPayload,
   normalizeSoulDraft,
+  randomizeCadenceSection,
+  randomizeIdentitySection,
+  randomizeMindMapSection,
+  randomizePsychologySection,
   randomizeUnansweredCategoryVibe,
+  randomizeVisualsSection,
 } from './soulCreationEngine';
 
 test('Guided tour defines exact 8 categories and 41 unique questions', () => {
@@ -270,4 +275,60 @@ test('randomizeUnansweredCategoryVibe fills only unanswered questions and preser
   const grouped = buildGroupedTourPayload(randomized.answers, randomized.skippedIds);
   assert.equal(grouped.length, 1);
   assert.equal(grouped[0].items.length, 5);
+});
+
+test('Manual Studio per-section randomizers populate target sections while preserving unrelated fields', () => {
+  let step = 0;
+  const rng = () => {
+    step += 1;
+    return (step * 0.31) % 1;
+  };
+
+  const base = normalizeSoulDraft({
+    ...createEmptySoulDraft(),
+    name: 'Kieran',
+    backstory: 'Former sound tech working late shifts.',
+    cadence: {
+      capitalization: 'lowercase',
+      punctuation: 'casual_minimal',
+      slangLevel: 'subtle',
+      messageLength: 'short_bursts',
+      emojiRestraint: 'never',
+      humorStyle: 'Original Humor',
+      emotionalReactivity: 'Original Reactivity',
+      signatureMannerisms: 'Original Mannerisms',
+    },
+  });
+
+  const idNext = randomizeIdentitySection(base, rng);
+  assert.equal(idNext.name, 'Kieran');
+  assert.equal(idNext.backstory, 'Former sound tech working late shifts.');
+  assert.ok((idNext.worldview || '').length > 10);
+  assert.ok((idNext.temperament || '').length > 10);
+  assert.ok((idNext.shadowTraits || '').length > 10);
+  assert.ok((idNext.astrologySign || '').length > 5);
+  assert.equal(idNext.cadence?.humorStyle, 'Original Humor');
+
+  const psychNext = randomizePsychologySection(idNext, rng);
+  assert.equal(psychNext.worldview, idNext.worldview);
+  assert.ok((psychNext.psychology?.emotionalBaseline || '').length > 5);
+  assert.ok((psychNext.psychology?.vices || '').length > 5);
+  assert.ok((psychNext.psychology?.hardBoundaries || '').length > 5);
+
+  const cadNext = randomizeCadenceSection(psychNext, rng);
+  assert.equal(cadNext.psychology?.vices, psychNext.psychology?.vices);
+  assert.notEqual(cadNext.cadence?.humorStyle, 'Original Humor');
+  assert.ok((cadNext.cadence?.signatureMannerisms || '').length > 5);
+
+  const visNext = randomizeVisualsSection(cadNext, rng);
+  assert.equal(visNext.name, 'Kieran');
+  assert.notEqual(visNext.voiceName, '');
+  assert.ok((visNext.vocalDelivery || '').length > 10);
+  assert.ok(['knit', 'blazer', 'hoodie', 'linen'].includes(visNext.avatarConfig.outfit));
+
+  const mapNext = randomizeMindMapSection(visNext, rng);
+  assert.equal(mapNext.mindMap.coreBeliefs.length, 2);
+  assert.equal(mapNext.mindMap.activeGoals.length, 2);
+  assert.ok(mapNext.mindMap.emotionalTrajectory.length > 5);
+  assert.ok(mapNext.mindMap.relationshipDynamic.length > 5);
 });

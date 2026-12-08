@@ -278,3 +278,81 @@ test('parseImportedCard maps Tavern/V2 character_book entries and creator_notes 
   assert.deepEqual(imported.journals[0].keywords, ['breakwater', 'harbor', 'ruins']);
   assert.equal(imported.journals[0].pinnedAlways, true);
 });
+
+test('context retrieval and prompt builder preserve ALL pinned items and cap non-pinned items at 6 each', () => {
+  const manyJournals: JournalEntry[] = [
+    ...Array.from({ length: 7 }, (_, i) => ({
+      id: `pin-j-${i}`,
+      soulId: sampleSoul.id,
+      title: `Pinned Lore ${i}`,
+      keywords: ['unused'],
+      content: `Pinned lore content ${i}`,
+      pinnedAlways: true,
+      createdAt: 100 + i,
+    })),
+    ...Array.from({ length: 8 }, (_, i) => ({
+      id: `trig-j-${i}`,
+      soulId: sampleSoul.id,
+      title: `Triggered Lore ${i}`,
+      keywords: ['studio', i < 3 ? 'synth' : 'extra'],
+      content: `Triggered lore content ${i}`,
+      pinnedAlways: false,
+      createdAt: 200 + i,
+    })),
+  ];
+
+  const matchedJournals = matchJournalEntries(manyJournals, 'studio synth session', sampleSoul.id);
+  const matchedPinnedJournals = matchedJournals.filter((j) => j.pinnedAlways);
+  const matchedNonPinnedJournals = matchedJournals.filter((j) => !j.pinnedAlways);
+  assert.equal(matchedPinnedJournals.length, 7);
+  assert.equal(matchedNonPinnedJournals.length, 6);
+
+  const manyMemories: MemoryItem[] = [
+    ...Array.from({ length: 7 }, (_, i) => ({
+      id: `pin-m-${i}`,
+      soulId: sampleSoul.id,
+      summary: `Pinned Memory ${i}`,
+      category: 'fact' as const,
+      tier: 'long' as const,
+      importance: 3 as const,
+      pinned: true,
+      createdAt: 100 + i,
+    })),
+    ...Array.from({ length: 8 }, (_, i) => ({
+      id: `dyn-m-${i}`,
+      soulId: sampleSoul.id,
+      summary: `Dynamic espresso studio memory ${i}`,
+      category: 'episode' as const,
+      tier: 'medium' as const,
+      importance: 2 as const,
+      pinned: false,
+      createdAt: 200 + i,
+    })),
+  ];
+
+  const matchedMemories = retrieveRelevantMemories(
+    manyMemories,
+    sampleSoul.id,
+    'espresso studio'
+  );
+  assert.equal(matchedMemories.filter((m) => m.pinned).length, 7);
+  assert.equal(matchedMemories.filter((m) => !m.pinned).length, 6);
+
+  // Also ensure buildSoulSystemInstruction itself enforces the 6 non-pinned cap if larger arrays are passed
+  const prompt = buildSoulSystemInstruction({
+    soul: sampleSoul,
+    persona: samplePersona,
+    settings: sampleSettings,
+    activeJournals: manyJournals,
+    relevantMemories: manyMemories,
+    calendarEvents: [],
+  });
+  for (let i = 0; i < 7; i++) {
+    assert.ok(prompt.includes(`Pinned Lore ${i}`));
+    assert.ok(prompt.includes(`Pinned Memory ${i}`));
+  }
+  assert.equal(prompt.includes('Triggered Lore 6:'), false);
+  assert.equal(prompt.includes('Triggered Lore 7:'), false);
+  assert.equal(prompt.includes('Dynamic espresso studio memory 6'), false);
+  assert.equal(prompt.includes('Dynamic espresso studio memory 7'), false);
+});

@@ -180,12 +180,13 @@ export function isWithinQuietHours(quietStart: string, quietEnd: string, now = n
 
 /**
  * Matches Keyword-Triggered Journals & Global Lorebook entries.
+ * Preserves ALL pinned entries plus up to maxEntries (default 6) top triggered non-pinned entries.
  */
 export function matchJournalEntries(
   journals: JournalEntry[],
   recentText: string,
   soulId: string,
-  maxEntries = 5
+  maxEntries = 6
 ): JournalEntry[] {
   const haystack = recentText.toLowerCase();
   const eligible = journals.filter((entry) => entry.soulId === soulId || entry.soulId === 'global');
@@ -212,23 +213,25 @@ export function matchJournalEntries(
   }
 
   triggered.sort((a, b) => b.hits - a.hits || b.entry.createdAt - a.entry.createdAt);
-  return [...pinned, ...triggered.map((item) => item.entry)].slice(0, maxEntries);
+  const nonPinnedCap = Math.max(0, maxEntries);
+  return [...pinned, ...triggered.slice(0, nonPinnedCap).map((item) => item.entry)];
 }
 
 /**
  * Retrieves Multi-Tier Memory across Medium-Term summaries, Long-Term facts, and Cascaded Memory.
+ * Preserves ALL pinned memories plus up to limit (default 6) top scored non-pinned memories.
  */
 export function retrieveRelevantMemories(
   memories: MemoryItem[],
   soulId: string,
   queryText: string,
   queryEmbedding?: number[],
-  limit = 8
+  limit = 6
 ): MemoryItem[] {
   const soulMemories = memories.filter((m) => m.soulId === soulId);
   if (soulMemories.length === 0) return [];
 
-  const scored = soulMemories.map((memory) => {
+  const scoreMemory = (memory: MemoryItem) => {
     const semantic =
       queryEmbedding && memory.embedding && memory.embedding.length === queryEmbedding.length
         ? Math.max(0, cosineSimilarity(queryEmbedding, memory.embedding))
@@ -239,10 +242,20 @@ export function retrieveRelevantMemories(
     const pinnedBoost = memory.pinned ? 1.5 : 0;
     const score = semantic * 1.4 + lexical * 0.9 + importanceBoost + tierWeight + pinnedBoost;
     return { memory, score };
-  });
+  };
 
-  scored.sort((a, b) => b.score - a.score || b.memory.createdAt - a.memory.createdAt);
-  return scored.slice(0, limit).map((item) => item.memory);
+  const pinned = soulMemories
+    .filter((m) => m.pinned)
+    .map(scoreMemory)
+    .sort((a, b) => b.score - a.score || b.memory.createdAt - a.memory.createdAt);
+
+  const nonPinned = soulMemories
+    .filter((m) => !m.pinned)
+    .map(scoreMemory)
+    .sort((a, b) => b.score - a.score || b.memory.createdAt - a.memory.createdAt)
+    .slice(0, Math.max(0, limit));
+
+  return [...pinned, ...nonPinned].map((item) => item.memory);
 }
 
 export function inferExpressionFromText(text: string): ExpressionState {
@@ -371,9 +384,14 @@ export function buildSoulSystemInstruction(params: {
     lines.push(mindMapBlock);
   }
 
-  const cascaded = relevantMemories.filter((m) => m.tier === 'cascaded');
-  const longTerm = relevantMemories.filter((m) => m.tier === 'long');
-  const mediumTerm = relevantMemories.filter((m) => m.tier === 'medium');
+  const cappedMemories = [
+    ...relevantMemories.filter((m) => m.pinned),
+    ...relevantMemories.filter((m) => !m.pinned).slice(0, 6),
+  ];
+
+  const cascaded = cappedMemories.filter((m) => m.tier === 'cascaded');
+  const longTerm = cappedMemories.filter((m) => m.tier === 'long');
+  const mediumTerm = cappedMemories.filter((m) => m.tier === 'medium');
 
   if (cascaded.length > 0) {
     lines.push(`\n[Cascaded Life Summary]\n${cascaded.map((m) => `- ${m.summary}`).join('\n')}`);
@@ -385,9 +403,14 @@ export function buildSoulSystemInstruction(params: {
     lines.push(`\n[Medium-Term Recent Context]\n${mediumTerm.map((m) => `- ${m.summary}`).join('\n')}`);
   }
 
-  if (activeJournals.length > 0) {
+  const cappedJournals = [
+    ...activeJournals.filter((j) => j.pinnedAlways),
+    ...activeJournals.filter((j) => !j.pinnedAlways).slice(0, 6),
+  ];
+
+  if (cappedJournals.length > 0) {
     lines.push(
-      `\n[Triggered Journals & Lore]\n${activeJournals.map((j) => `- ${j.title}: ${j.content}`).join('\n')}`
+      `\n[Triggered Journals & Lore]\n${cappedJournals.map((j) => `- ${j.title}: ${j.content}`).join('\n')}`
     );
   }
 

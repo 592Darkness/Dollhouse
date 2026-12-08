@@ -4,7 +4,6 @@ import {
   Brain,
   Command,
   Download,
-  Globe,
   Link2,
   MessageCircle,
   Plus,
@@ -594,27 +593,6 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => {
-                if (state.groups[0]) {
-                  selectGroup(state.groups[0].id);
-                  setWorkspaceTab('chat');
-                } else {
-                  setGroupModalOpen(true);
-                }
-              }}
-              title="Multi-Soul Group Chats"
-              aria-label="Multi-Soul Group Chats"
-              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
-                workspaceTab === 'chat' && Boolean(activeGroup)
-                  ? 'bg-[#D94A56] text-white'
-                  : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#F2F2F5] hover:bg-white/5'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
               onClick={() => setConnectedAccountsOpen(true)}
               title="Connected Accounts & Context (GIS OAuth)"
               aria-label="Connected Accounts & Context (GIS OAuth)"
@@ -634,16 +612,6 @@ export default function App() {
             </button>
 
             <div className="w-6 h-px bg-[#E6E1DA] dark:bg-[#272730] my-1" />
-
-            <button
-              type="button"
-              onClick={() => setCommunityOpen(true)}
-              title="Community Discovery & V2 Card Importer"
-              aria-label="Community Discovery & Card Importer"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
-            >
-              <Globe className="w-4 h-4" />
-            </button>
 
             <button
               type="button"
@@ -682,7 +650,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setEditorState({ open: true, soul: null })}
-              title="Guided Soul Studio"
+              title="Manual Soul Studio"
               aria-label="Create New Soul"
               className="h-10 w-10 rounded-xl border border-dashed border-[#D94A56]/50 text-[#D94A56] flex items-center justify-center hover:bg-[#D94A56]/15"
             >
@@ -870,6 +838,7 @@ export default function App() {
                     showToast(`Cleared memories for ${activeSoul.name}.`);
                   }}
                   onGenerateDiaryNow={() => void handleGenerateDiaryForSoul(activeSoul)}
+                  onAddDiary={addDiaryEntry}
                   onDeleteDiary={deleteDiaryEntry}
                   onAddMemory={(item) => addMemories([item])}
                   onToggleMemoryPin={toggleMemoryPin}
@@ -1050,7 +1019,7 @@ export default function App() {
       {/* Core Studio Drawers & Live Experiences (Lazy-loaded on demand) */}
       {editorState.open && (
         <Suspense
-          fallback={<DarkSuspenseFallback variant="modal" label="Opening Guided Soul Creator…" />}
+          fallback={<DarkSuspenseFallback variant="modal" label="Opening Soul Studio…" />}
         >
           <GuidedSoulCreator
             initialSoul={editorState.soul}

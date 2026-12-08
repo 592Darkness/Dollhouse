@@ -11,10 +11,8 @@ import {
   Pin,
   Plus,
   RefreshCw,
-  Sliders,
   Sparkles,
   Trash2,
-  Users,
 } from 'lucide-react';
 import type {
   CalendarEvent,
@@ -34,8 +32,8 @@ import { SoulAvatar } from './SoulAvatar';
 interface ControlCenterSidebarProps {
   souls: Soul[];
   activeSoul: Soul | null;
-  groups: GroupRoom[];
-  activeGroup: GroupRoom | null;
+  groups?: GroupRoom[];
+  activeGroup?: GroupRoom | null;
   messages: ChatMessage[];
   journals: JournalEntry[];
   diaries: DiaryEntry[];
@@ -44,11 +42,11 @@ interface ControlCenterSidebarProps {
   isSyncingCalendar: boolean;
   isGeneratingDiary: boolean;
   onSelectSoul: (soulId: string) => void;
-  onSelectGroup: (groupId: string) => void;
+  onSelectGroup?: (groupId: string) => void;
   onCreateSoul: () => void;
-  onCreateGroup: () => void;
+  onCreateGroup?: () => void;
   onUpdateSoulPatch: (soulId: string, patch: Partial<Soul>) => void;
-  onUpdateGroupRoom: (groupId: string, patch: Partial<GroupRoom>) => void;
+  onUpdateGroupRoom?: (groupId: string, patch: Partial<GroupRoom>) => void;
   onAddJournal: (entry: Omit<JournalEntry, 'id' | 'createdAt'>) => void;
   onToggleJournalPin: (id: string) => void;
   onDeleteJournal: (id: string) => void;
@@ -62,7 +60,6 @@ interface ControlCenterSidebarProps {
 export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
   souls,
   activeSoul,
-  groups,
   activeGroup,
   messages,
   journals,
@@ -72,11 +69,8 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
   isSyncingCalendar,
   isGeneratingDiary,
   onSelectSoul,
-  onSelectGroup,
   onCreateSoul,
-  onCreateGroup,
   onUpdateSoulPatch,
-  onUpdateGroupRoom,
   onAddJournal,
   onToggleJournalPin,
   onDeleteJournal,
@@ -86,7 +80,6 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
   onSyncGoogleCalendar,
   onRequestCalendarAction,
 }) => {
-  const [rosterTab, setRosterTab] = useState<'souls' | 'groups'>(activeGroup ? 'groups' : 'souls');
   const [loreOpen, setLoreOpen] = useState(false);
   const [schedulerOpen, setSchedulerOpen] = useState(false);
 
@@ -182,50 +175,20 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
 
   return (
     <aside className="hidden lg:flex flex-col w-72 shrink-0 border-r border-[#E6E1DA] dark:border-[#272730] bg-[#F5F1EB] dark:bg-[#16161B] text-[#1A1715] dark:text-[#F2F2F5] overflow-hidden">
-      <div className="p-3 border-b border-[#E6E1DA] dark:border-[#272730] space-y-2.5 shrink-0">
-        <div className="grid grid-cols-2 rounded-xl bg-black/5 dark:bg-[#0E0E11] p-1 border border-transparent dark:border-[#272730]">
-          <button
-            type="button"
-            onClick={() => setRosterTab('souls')}
-            className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
-              rosterTab === 'souls'
-                ? 'bg-white dark:bg-[#1C1C22] text-[#1A1715] dark:text-[#F2F2F5] shadow-sm'
-                : 'text-[#6B635B] dark:text-[#9898A6]'
-            }`}
-          >
-            Souls ({souls.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setRosterTab('groups')}
-            className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
-              rosterTab === 'groups'
-                ? 'bg-white dark:bg-[#1C1C22] text-[#1A1715] dark:text-[#F2F2F5] shadow-sm'
-                : 'text-[#6B635B] dark:text-[#9898A6]'
-            }`}
-          >
-            Groups ({groups.length})
-          </button>
-        </div>
-
+      <div className="p-3 border-b border-[#E6E1DA] dark:border-[#272730] shrink-0">
         <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-1 text-[11px] font-medium text-[#6B635B] dark:text-[#9898A6]">
-            <span>{rosterTab === 'souls' ? '1-on-1 Threads' : 'Group Rooms'}</span>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1A1715] dark:text-[#F2F2F5]">
+            <span className="tabular-nums">Souls ({souls.length})</span>
             <HelpTip
-              title={rosterTab === 'souls' ? 'Your Souls' : 'Autonomous Group Rooms'}
-              body={
-                rosterTab === 'souls'
-                  ? 'Select a Soul to text, or create a new companion in Guided Soul Studio.'
-                  : 'Group chats support @SoulName mentions, quote-replies, and organic autonomous exchanges capped at 3 messages per Soul.'
-              }
+              title="Your Souls"
+              body="Select a 1-on-1 Soul companion to text, or create a new companion in Manual Studio."
             />
           </div>
           <button
             type="button"
-            onClick={rosterTab === 'souls' ? onCreateSoul : onCreateGroup}
-            disabled={rosterTab === 'groups' && souls.length < 2}
-            aria-label={rosterTab === 'souls' ? 'Create new Soul' : 'Create new group chat'}
-            className="px-2 py-1 rounded-lg bg-[#D94A56]/15 text-[#D94A56] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#D94A56]/25 disabled:opacity-40"
+            onClick={onCreateSoul}
+            aria-label="Create new Soul"
+            className="px-2.5 py-1 rounded-lg bg-[#D94A56]/15 text-[#D94A56] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#D94A56]/25 whitespace-nowrap shrink-0"
           >
             <Plus className="w-3 h-3" />
             New
@@ -235,116 +198,47 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
 
       <div className="flex-1 overflow-y-auto divide-y divide-[#E6E1DA] dark:divide-[#272730]">
         <div className="p-2.5 space-y-1">
-          {rosterTab === 'souls' ? (
-            souls.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#E6E1DA] dark:border-[#2C2C36] p-4 text-center space-y-2">
-                <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
-                  No Souls created yet.
-                </p>
-                <button
-                  type="button"
-                  onClick={onCreateSoul}
-                  className="w-full min-h-[34px] rounded-lg bg-[#D94A56] text-white text-[11px] font-semibold"
-                >
-                  Create First Soul
-                </button>
-              </div>
-            ) : (
-              souls.map((soul) => {
-                const selected = !activeGroup && activeSoul?.id === soul.id;
-                return (
-                  <button
-                    key={soul.id}
-                    type="button"
-                    onClick={() => onSelectSoul(soul.id)}
-                    className={`w-full p-2 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
-                      selected
-                        ? 'bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#343440]'
-                        : 'hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
-                    }`}
-                  >
-                    <SoulAvatar
-                      name={soul.name}
-                      src={resolveSoulPortraitStage(soul).portraitSrc}
-                      size="sm"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold truncate">{soul.name}</div>
-                      <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
-                        {soul.tagline}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
-            )
-          ) : (
-            <div className="space-y-2">
-              {groups.length === 0 ? (
-                <p className="px-2 py-3 text-[11px] text-[#6B635B] dark:text-[#9898A6]">
-                  {souls.length >= 2
-                    ? 'Click + New to start a multi-Soul group thread.'
-                    : 'Create at least 2 Souls to open a group chat.'}
-                </p>
-              ) : (
-                groups.map((room) => {
-                  const selected = activeGroup?.id === room.id;
-                  return (
-                    <button
-                      key={room.id}
-                      type="button"
-                      onClick={() => onSelectGroup(room.id)}
-                      className={`w-full p-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
-                        selected
-                          ? 'bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#343440]'
-                          : 'hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
-                      }`}
-                    >
-                      <div className="h-8 w-8 rounded-lg bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
-                        <Users className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold truncate">{room.title}</div>
-                        <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
-                          {room.soulIds.length} Souls · {room.turnMode}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-
-              {activeGroup && (
-                <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2 text-[11px]">
-                  <div className="font-semibold text-[#D94A56] flex items-center gap-1.5">
-                    <Sliders className="w-3 h-3" />
-                    Group Controls
-                  </div>
-                  <label className="block space-y-1">
-                    <span className="text-[#6B635B] dark:text-[#9898A6]">Group Backstory</span>
-                    <textarea
-                      rows={2}
-                      value={activeGroup.backstory}
-                      onChange={(e) =>
-                        onUpdateGroupRoom(activeGroup.id, { backstory: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent p-1.5"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[#6B635B] dark:text-[#9898A6]">Group Directives</span>
-                    <input
-                      type="text"
-                      value={activeGroup.directive}
-                      onChange={(e) =>
-                        onUpdateGroupRoom(activeGroup.id, { directive: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1"
-                    />
-                  </label>
-                </div>
-              )}
+          {souls.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#E6E1DA] dark:border-[#2C2C36] p-4 text-center space-y-2">
+              <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                No Souls created yet.
+              </p>
+              <button
+                type="button"
+                onClick={onCreateSoul}
+                className="w-full min-h-[34px] rounded-lg bg-[#D94A56] text-white text-[11px] font-semibold"
+              >
+                Create First Soul
+              </button>
             </div>
+          ) : (
+            souls.map((soul) => {
+              const selected = !activeGroup && activeSoul?.id === soul.id;
+              return (
+                <button
+                  key={soul.id}
+                  type="button"
+                  onClick={() => onSelectSoul(soul.id)}
+                  className={`w-full p-2 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
+                    selected
+                      ? 'bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#343440]'
+                      : 'hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
+                  }`}
+                >
+                  <SoulAvatar
+                    name={soul.name}
+                    src={resolveSoulPortraitStage(soul).portraitSrc}
+                    size="sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold truncate">{soul.name}</div>
+                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                      {soul.tagline}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
 

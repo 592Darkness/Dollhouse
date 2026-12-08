@@ -26,7 +26,6 @@ import {
   Sparkles,
   Square,
   Trash2,
-  Upload,
   Volume2,
   VolumeX,
   X,
@@ -146,7 +145,7 @@ interface ChatViewProps {
   onOpenSoulEditor: (soul: Soul) => void;
   onOpenInspectContext?: (soul: Soul) => void;
   onCreateNewSoul: () => void;
-  onOpenCommunity: () => void;
+  onOpenCommunity?: () => void;
   onOpenCall: () => void;
   onToggleInspector: () => void;
   onAutoConsolidate: (soul: Soul, recentMessages: ChatMessage[]) => void;
@@ -189,7 +188,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenSoulEditor,
   onOpenInspectContext,
   onCreateNewSoul,
-  onOpenCommunity,
   onOpenCall,
   onToggleInspector,
   onAutoConsolidate,
@@ -582,25 +580,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </h1>
             <p className="text-sm text-[#6B635B] dark:text-[#9898A6] leading-relaxed">
               Your workspace starts completely clean. Build a fine-tuned Soul from scratch,
-              start with a template, or import a character card to begin texting.
+              generate from a concept prompt, or import a V2 character card inside Manual Studio.
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+          <div className="flex items-center justify-center pt-1">
             <button
               type="button"
               onClick={onCreateNewSoul}
               className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#D94A56] text-white text-sm font-semibold whitespace-nowrap flex items-center justify-center gap-2 hover:bg-[#C33B47] transition-colors"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              Open Guided Soul Studio
-            </button>
-            <button
-              type="button"
-              onClick={onOpenCommunity}
-              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] text-sm font-medium whitespace-nowrap flex items-center justify-center gap-2 hover:border-[#D94A56]"
-            >
-              <Upload className="w-4 h-4 text-[#D94A56] shrink-0" />
-              Import Card / Community
+              Open Manual Studio
             </button>
           </div>
         </div>
@@ -658,7 +648,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ...historyMessages.slice(-4).map((m) => getActiveMessageText(m)),
       ].join('\n');
 
-      const activeJournals = matchJournalEntries(journals, recentWindowText, speaker.id, 4);
+      const activeJournals = matchJournalEntries(journals, recentWindowText, speaker.id, 6);
       const urls = extractUrls(recentWindowText);
 
       let queryEmbedding: number[] | undefined;
@@ -679,7 +669,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         speaker.id,
         recentWindowText,
         queryEmbedding,
-        8
+        6
       );
 
       const speakerEvents = calendarEvents.filter((c) => c.soulId === speaker.id);

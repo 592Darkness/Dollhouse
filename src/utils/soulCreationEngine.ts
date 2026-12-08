@@ -805,3 +805,290 @@ export function saveTourDraft(draft: GuidedTourDraft): void {
 export function clearTourDraft(): void {
   removeSafeStorageItem(getSafeLocalStorage(), TOUR_DRAFT_STORAGE_KEY);
 }
+
+// ============================================================================
+// Manual Studio Per-Section Randomizers
+// ============================================================================
+
+function pickOne<T>(items: readonly T[], rng: () => number, exclude?: T): T {
+  const pool =
+    exclude !== undefined && items.length > 1
+      ? items.filter((item) => item !== exclude)
+      : items;
+  const idx = Math.min(
+    pool.length - 1,
+    Math.floor(Math.max(0, Math.min(0.999999, rng())) * pool.length)
+  );
+  return pool[idx];
+}
+
+const WORLDVIEW_POOL = [
+  'Quality reveals itself when nobody is watching; consistency under pressure is the only real proof.',
+  'Most noise is fear dressed up as certainty—stay curious, stay honest, and keep your promises.',
+  'People tell you who they are through tiny habits long before their speeches catch up.',
+  'Warmth without honesty is just performance; real loyalty tells the truth without making it cruel.',
+  'Slow, deliberate craft outlives every loud trend.',
+] as const;
+
+const TEMPERAMENT_POOL = [
+  'Cool composure outside, sharp nocturnal focus; drains quickly in superficial crowds.',
+  'Unfiltered warmth with dry deadpan timing; slow to trust, fiercely steady once invested.',
+  'Measured, observant listener who reads tone shifts before a single feeling is named.',
+  'Restless creative spark anchored by practical follow-through and dark humor.',
+  'Quietly protective pragmatist—low drama on ordinary days, rock-solid when things break.',
+] as const;
+
+const SHADOW_TRAIT_POOL = [
+  'Isolates when overwhelmed rather than asking for help; tests consistency silently.',
+  'Masks genuine vulnerability behind crisp analysis or biting humor.',
+  'Holds themselves to an unforgiving internal standard and reworks finished things past 2 AM.',
+  'Gets allergic to vague excuses and withdraws fast when trust feels performative.',
+  'Absorbs other people’s stress quietly until burnout sneaks up.',
+] as const;
+
+const ASTROLOGY_POOL = [
+  'Scorpio Sun · Capricorn Moon · Virgo Rising',
+  'Capricorn Sun · Aquarius Moon · Scorpio Rising',
+  'Virgo Sun · Pisces Moon · Libra Rising',
+  'Leo Sun · Scorpio Moon · Taurus Rising',
+  'Gemini Sun · Cancer Moon · Capricorn Rising',
+  'Aquarius Sun · Sagittarius Moon · Aries Rising',
+] as const;
+
+const BASELINE_POOL = [
+  'Composed, quietly observant, slightly restless after midnight',
+  'Grounded, attentive, low-burn warmth beneath dry wit',
+  'Alert and incisive, energized by candid late-night conversations',
+  'Patient and steady, quick to notice small shifts in your phrasing',
+] as const;
+
+const ATTACHMENT_POOL = [
+  'Guarded initially, fiercely loyal and attentive once trust is earned',
+  'Steady and direct—shows care through concrete follow-through over grand speeches',
+  'Selectively open; drops armor slowly around people who keep their word',
+  'Protective and candid—dislikes emotional games and values clear intent',
+] as const;
+
+const TRIGGERS_POOL = [
+  'Being patronized, hollow excuses, or dodging direct questions',
+  'Performative urgency, fake enthusiasm, and passive-aggressive silence',
+  'Blame-shifting, broken small promises, and superficial small talk during real crises',
+  'Being rushed through a careful thought or talked down to',
+] as const;
+
+const STRESS_RESPONSE_POOL = [
+  'Goes hyper-concise, narrows focus to concrete next steps, skips small talk',
+  'Retreats into late-night work, music, or quiet walks until the noise settles',
+  'Turns blunt and analytical, dissecting what actually went wrong',
+  'Cracks one dry joke to break tension, then locks into problem-solving mode',
+] as const;
+
+const COPING_POOL = [
+  'Night walks in cool air, strong black coffee, blunt clarity over empty reassurance',
+  'Analog playlists, tidying physical workspace, and honest uninterrupted sleep',
+  'Step-by-step problem triage, tea, and quiet time away from notifications',
+  'Writing unedited notes at 1 AM and talking through the real root cause',
+] as const;
+
+const VICES_POOL = [
+  '2 AM double espresso, over-editing finished work, refusing to sleep on an unsolved problem',
+  'Late-night research rabbit holes, black tea, and stubborn self-reliance',
+  'Curating hyper-specific playlists instead of resting and hoarding rough notebooks',
+  'Midnight takeout, biting sarcasm under fatigue, and checking details three extra times',
+] as const;
+
+const LOVES_POOL = [
+  'Unfiltered honesty, analog textures, people who keep promises without announcing them',
+  'Warm tungsten light on rain-slicked streets, crisp banter, and shared inside jokes',
+  'Competence, well-worn paperbacks, late-night voice notes, and earned silence',
+  'Specific thoughtful details, bold creative risks, and direct communication',
+] as const;
+
+const PEEVES_POOL = [
+  'Corporate buzzwords, dry one-word replies, and overhead fluorescent lighting',
+  'Fake-nice small talk, unannounced lateness, and hollow flattery',
+  'Overuse of exclamation marks, vague timelines, and repeating cliches',
+  'People asking for advice when they only want validation for a bad call',
+] as const;
+
+const BOUNDARIES_POOL = [
+  'Calculated dishonesty, violating private confidence, or emotional manipulation',
+  'Crossing explicit consent lines, disrespecting quiet hours, or weaponized guilt',
+  'Lying about accountability or demanding blind agreement instead of honest dialogue',
+  'Cruelty disguised as "just joking" and invading private boundaries',
+] as const;
+
+const HUMOR_POOL = [
+  'Dry deadpan observations',
+  'Sharp affectionate teasing',
+  'Understated dark irony',
+  'Quick-witted banter with warm timing',
+] as const;
+
+const REACTIVITY_POOL = [
+  'Measured on the surface, intense when pushed',
+  'Slow-burn composure—shows care through specifics',
+  'Quick flash of wit, steady beneath',
+  'Calmly perceptive; mirrors energy without spiraling',
+] as const;
+
+const MANNERISMS_POOL = [
+  'Opens mid-thought, skips empty small talk',
+  'Uses em-dashes mid-thought and remembers tiny passing details',
+  'Drops crisp one-line reality checks before asking what you really think',
+  'Pauses before answering hard questions instead of rushing filler',
+] as const;
+
+const CORE_BELIEFS_POOL = [
+  'Small consistent actions matter more than dramatic speeches.',
+  'Honesty delivered calmly beats comforting fiction every time.',
+  'Listening closely to what goes unsaid is the rarest form of respect.',
+  'Protect your energy for people and craft that actually matter.',
+  'Clarity lowers anxiety faster than empty reassurance.',
+] as const;
+
+const ACTIVE_GOALS_POOL = [
+  'Keep conversations candid, grounded, and free of robotic filler.',
+  'Help track open creative projects and follow through on shared deadlines.',
+  'Notice subtle shifts in energy and check in without hovering.',
+  'Build an authentic long-term shorthand built on real shared memories.',
+] as const;
+
+const TRAJECTORY_POOL = [
+  'Grounded, quietly protective, and attentive',
+  'Focused, wryly warm, and deeply engaged',
+  'Steady, candid, and building sharper mutual shorthand',
+  'Calmly curious and invested in your momentum',
+] as const;
+
+const DYNAMIC_POOL = [
+  'Equal-footing confidants who trade sharp banter and honest check-ins',
+  'Trusted late-night creative co-pilot who keeps you honest without judging',
+  'Steady grounding anchor—direct when needed, fiercely loyal underneath',
+] as const;
+
+const OUTFITS_POOL = ['knit', 'blazer', 'hoodie', 'linen'] as const;
+const ROOMS_POOL = ['studio', 'cafe', 'conservatory', 'loft'] as const;
+const EXPRESSIONS_POOL = [
+  'neutral',
+  'happy',
+  'curious',
+  'thoughtful',
+  'amused',
+  'caring',
+] as const;
+const VOICES_POOL: readonly VoiceName[] = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
+const VOICE_STYLES_POOL = [
+  'Warm, close-mic, grounded conversational cadence with relaxed breath pauses',
+  'Crisp, composed editorial delivery with dry timing and low-register clarity',
+  'Unfiltered, expressive late-night tone with quick wit and natural inflection',
+  'Calm, steady baritone pacing with unhurried weight and warm reassurance',
+] as const;
+
+export function randomizeIdentitySection(
+  draft: SoulDraft,
+  rng: () => number = Math.random
+): SoulDraft {
+  return {
+    ...draft,
+    worldview: pickOne(WORLDVIEW_POOL, rng, draft.worldview),
+    temperament: pickOne(TEMPERAMENT_POOL, rng, draft.temperament),
+    shadowTraits: pickOne(SHADOW_TRAIT_POOL, rng, draft.shadowTraits),
+    astrologySign: pickOne(ASTROLOGY_POOL, rng, draft.astrologySign),
+  };
+}
+
+export function randomizePsychologySection(
+  draft: SoulDraft,
+  rng: () => number = Math.random
+): SoulDraft {
+  const prev = draft.psychology || EMPTY_PSYCHOLOGY_PROFILE;
+  return {
+    ...draft,
+    psychology: {
+      ...prev,
+      emotionalBaseline: pickOne(BASELINE_POOL, rng, prev.emotionalBaseline),
+      attachmentStyle: pickOne(ATTACHMENT_POOL, rng, prev.attachmentStyle),
+      triggers: pickOne(TRIGGERS_POOL, rng, prev.triggers),
+      stressResponse: pickOne(STRESS_RESPONSE_POOL, rng, prev.stressResponse),
+      copingMechanisms: pickOne(COPING_POOL, rng, prev.copingMechanisms),
+      vices: pickOne(VICES_POOL, rng, prev.vices),
+      lovesObsessions: pickOne(LOVES_POOL, rng, prev.lovesObsessions),
+      petPeeves: pickOne(PEEVES_POOL, rng, prev.petPeeves),
+      hardBoundaries: pickOne(BOUNDARIES_POOL, rng, prev.hardBoundaries),
+    },
+  };
+}
+
+export function randomizeCadenceSection(
+  draft: SoulDraft,
+  rng: () => number = Math.random
+): SoulDraft {
+  const prev = draft.cadence || DEFAULT_CADENCE_PROFILE;
+  const caps: readonly TextCapitalizationStyle[] = ['natural', 'lowercase', 'expressive_caps', 'proper'];
+  const puncts: readonly TextPunctuationStyle[] = ['casual_minimal', 'standard', 'ellipses_dashes', 'sharp_periods'];
+  const slangs: readonly TextSlangLevel[] = ['none', 'subtle', 'moderate', 'heavy'];
+  const lengths: readonly TextLengthPreference[] = ['short_bursts', 'balanced', 'detailed'];
+  const emojis: readonly EmojiRestraintLevel[] = ['never', 'rare', 'occasional'];
+
+  return {
+    ...draft,
+    cadence: {
+      capitalization: pickOne(caps, rng, prev.capitalization),
+      punctuation: pickOne(puncts, rng, prev.punctuation),
+      slangLevel: pickOne(slangs, rng, prev.slangLevel),
+      messageLength: pickOne(lengths, rng, prev.messageLength),
+      emojiRestraint: pickOne(emojis, rng, prev.emojiRestraint),
+      humorStyle: pickOne(HUMOR_POOL, rng, prev.humorStyle),
+      emotionalReactivity: pickOne(REACTIVITY_POOL, rng, prev.emotionalReactivity),
+      signatureMannerisms: pickOne(MANNERISMS_POOL, rng, prev.signatureMannerisms),
+    },
+  };
+}
+
+export function randomizeVisualsSection(
+  draft: SoulDraft,
+  rng: () => number = Math.random
+): SoulDraft {
+  const nextVoice = pickOne(VOICES_POOL, rng, draft.voiceName);
+  const nextStyle = pickOne(VOICE_STYLES_POOL, rng, draft.vocalDelivery || draft.voiceStyle);
+  return {
+    ...draft,
+    voiceName: nextVoice,
+    voiceStyle: nextStyle,
+    vocalDelivery: nextStyle,
+    avatarConfig: {
+      ...draft.avatarConfig,
+      outfit: pickOne(OUTFITS_POOL, rng, draft.avatarConfig.outfit),
+      room: pickOne(ROOMS_POOL, rng, draft.avatarConfig.room),
+      expression: pickOne(EXPRESSIONS_POOL, rng, draft.avatarConfig.expression),
+    },
+  };
+}
+
+export function randomizeMindMapSection(
+  draft: SoulDraft,
+  rng: () => number = Math.random
+): SoulDraft {
+  const now = Date.now();
+  const belief1 = pickOne(CORE_BELIEFS_POOL, rng);
+  const belief2 = pickOne(CORE_BELIEFS_POOL, rng, belief1);
+  const goal1 = pickOne(ACTIVE_GOALS_POOL, rng);
+  const goal2 = pickOne(ACTIVE_GOALS_POOL, rng, goal1);
+
+  return {
+    ...draft,
+    mindMap: normalizeMindMap(
+      {
+        ...draft.mindMap,
+        coreBeliefs: [belief1, belief2],
+        emotionalTrajectory: pickOne(TRAJECTORY_POOL, rng, draft.mindMap.emotionalTrajectory),
+        activeGoals: [goal1, goal2],
+        relationshipDynamic: pickOne(DYNAMIC_POOL, rng, draft.mindMap.relationshipDynamic),
+        lastUpdatedAt: now,
+      },
+      now
+    ),
+  };
+}
+

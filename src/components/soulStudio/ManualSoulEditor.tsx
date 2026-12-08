@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
   Brain,
   Clock,
   Download,
   Eye,
+  Flame,
   Loader2,
   Lock,
   MessageSquareText,
@@ -14,6 +14,8 @@ import {
   Palette,
   RotateCcw,
   ShieldCheck,
+  Shuffle,
+  Sliders,
   Sparkles,
   Square,
   Trash2,
@@ -21,8 +23,8 @@ import {
   Upload,
   User,
   Volume2,
-  VolumeX,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   DEFAULT_SOUL_PERMISSIONS,
@@ -36,17 +38,30 @@ import {
   type TextSlangLevel,
   type VoiceName,
 } from '../../types/soul';
+import { PROMPT_FORGE_PRESETS, type PromptForgePreset } from '../../data/soulCreationData';
 import {
   analyzeVoiceCloneSample,
+  forgeSoulFromPrompt,
   synthesizeSoulVoice,
+  type RetryStatusInfo,
 } from '../../services/geminiClient';
-import { exportSoulCard, renderExportPngBlob } from '../../utils/cardFormat';
+import {
+  exportSoulCard,
+  importCharacterCardFile,
+  renderExportPngBlob,
+} from '../../utils/cardFormat';
 import { estimateContextTokens } from '../../utils/memoryEngine';
 import {
   DEFAULT_CADENCE_PROFILE,
   EMPTY_PSYCHOLOGY_PROFILE,
   assembleSystemInstructionFromDraft,
+  normalizeGeneratedSoulPayload,
   normalizeSoulDraft,
+  randomizeCadenceSection,
+  randomizeIdentitySection,
+  randomizeMindMapSection,
+  randomizePsychologySection,
+  randomizeVisualsSection,
   type SoulDraft,
 } from '../../utils/soulCreationEngine';
 import {
@@ -66,6 +81,14 @@ import { VoiceAuditionSelector } from './VoiceAuditionSelector';
 
 export type ManualSectionId = 'identity' | 'psychology' | 'voice' | 'visuals' | 'autonomy';
 
+const FORGE_DYNAMIC_PRESETS = [
+  'Confidant & Creative Co-Pilot',
+  'Close Best Friend',
+  'Tactical Mentor',
+  'Intellectual Rival',
+  'Protective Partner',
+];
+
 interface ManualSoulEditorProps {
   draft: SoulDraft;
   isEditingExisting: boolean;
@@ -76,7 +99,6 @@ interface ManualSoulEditorProps {
   onSave: (soul: SoulDraft) => void;
   onDelete?: (soulId: string) => void;
   onInspectRawContext?: (draftSoul: Soul) => void;
-  onBackToModes?: () => void;
   onCancel: () => void;
 }
 
@@ -166,25 +188,45 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   onSave,
   onDelete,
   onInspectRawContext,
-  onBackToModes,
   onCancel,
 }) => {
   const [form, setForm] = useState<SoulDraft>(() => normalizeSoulDraft(draft));
   const [activeSection, setActiveSection] = useState<ManualSectionId>('identity');
   const [traitInput, setTraitInput] = useState('');
   const [interestInput, setInterestInput] = useState('');
-  const [isTestingVoice, setIsTestingVoice] = useState(false);
   const [voicePlayState, setVoicePlayState] = useState<'idle' | 'synthesizing' | 'buffering' | 'playing' | 'error'>('idle');
   const [voiceErrorMsg, setVoiceErrorMsg] = useState<string | null>(null);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [isCloningVoice, setIsCloningVoice] = useState(false);
   const [cloneNotes, setCloneNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [localBanner, setLocalBanner] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const cardImportRef = useRef<HTMLInputElement | null>(null);
+
+  // Inline "Generate from Prompt" dialog state
+  const [forgeOpen, setForgeOpen] = useState(false);
+  const [forgeConcept, setForgeConcept] = useState('');
+  const [forgePresetId, setForgePresetId] = useState<string | null>(null);
+  const [forgeRealism, setForgeRealism] = useState<'grounded' | 'heightened'>('grounded');
+  const [forgeDynamism, setForgeDynamism] = useState<number>(() => draft.dynamism || 0.7);
+  const [forgeDynamic, setForgeDynamic] = useState('');
+  const [forgeSeedMap, setForgeSeedMap] = useState(true);
+  const [isForging, setIsForging] = useState(false);
+  const [forgeRetry, setForgeRetry] = useState<RetryStatusInfo | null>(null);
+  const [forgeError, setForgeError] = useState<string | null>(null);
+  const forgeAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setForm(normalizeSoulDraft(draft));
+    setLocalBanner(null);
   }, [draft]);
+
+  useEffect(() => {
+    return () => {
+      forgeAbortRef.current?.abort();
+    };
+  }, []);
 
   const psychology = form.psychology || EMPTY_PSYCHOLOGY_PROFILE;
   const cadence = form.cadence || DEFAULT_CADENCE_PROFILE;
@@ -282,7 +324,6 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       return;
     }
     setVoicePlayState('synthesizing');
-    setIsTestingVoice(true);
     setErrorMsg(null);
     setVoiceErrorMsg(null);
     try {
@@ -323,14 +364,18 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       setVoicePlayState('error');
       setVoiceErrorMsg(errTxt);
       setErrorMsg(errTxt);
-    } finally {
-      setIsTestingVoice(false);
     }
   };
 
+  const buildExportableSoul = (): Soul => ({
+    ...form,
+    id: existingSoul?.id || 'draft-soul',
+    createdAt: existingSoul?.createdAt || Date.now(),
+    updatedAt: Date.now(),
+  });
+
   const handleExportCard = () => {
-    if (!existingSoul) return;
-    const card = exportSoulCard({ ...existingSoul, ...form }, journals, memories);
+    const card = exportSoulCard(buildExportableSoul(), journals, memories);
     const blob = new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -341,14 +386,115 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   };
 
   const handleExportPngCard = async () => {
-    if (!existingSoul) return;
-    const blob = await renderExportPngBlob({ ...existingSoul, ...form }, journals, memories);
+    const blob = await renderExportPngBlob(buildExportableSoul(), journals, memories);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${(form.name || 'soul').toLowerCase().replace(/\s+/g, '_')}.soul-card.png`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleImportCardFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setErrorMsg(null);
+    try {
+      const parsed = await importCharacterCardFile(file);
+      setForm(normalizeSoulDraft({ ...parsed.soul, id: existingSoul?.id }));
+      setLocalBanner(`Imported "${parsed.soul.name}" — review all 5 sections before saving.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not parse Character Card.');
+    }
+  };
+
+  const handleLoadForgePreset = (preset: PromptForgePreset) => {
+    setForgePresetId(preset.id);
+    setForgeConcept(preset.prompt);
+    if (!forgeDynamic.trim() || PROMPT_FORGE_PRESETS.some((p) => p.dynamicTag === forgeDynamic)) {
+      setForgeDynamic(preset.dynamicTag);
+    }
+    setForgeError(null);
+  };
+
+  const handleForgeFromPrompt = async () => {
+    if (!forgeConcept.trim() || isForging) return;
+    forgeAbortRef.current?.abort();
+    const controller = new AbortController();
+    forgeAbortRef.current = controller;
+    setIsForging(true);
+    setForgeRetry(null);
+    setForgeError(null);
+
+    try {
+      const generated = await forgeSoulFromPrompt({
+        concept: forgeConcept.trim(),
+        realismDepth: forgeRealism,
+        userDynamic: forgeDynamic.trim() || undefined,
+        autoSeedMindMap: forgeSeedMap,
+        signal: controller.signal,
+        onRetryStatus: (st) => setForgeRetry(st),
+      });
+
+      if (!generated || typeof generated !== 'object') {
+        throw new Error('Generated Soul response is empty or invalid.');
+      }
+
+      const normalized = normalizeGeneratedSoulPayload(generated, {
+        autoSeedMindMap: forgeSeedMap,
+        sourceLabel: 'Generated from Prompt in Manual Studio',
+      });
+
+      if (!normalized.name || normalized.name === 'Unnamed Soul') {
+        throw new Error('Schema parse failure: Generated Soul payload lacks a valid name.');
+      }
+
+      setForm({
+        ...normalized,
+        id: existingSoul?.id,
+        dynamism: forgeDynamism,
+      });
+      setLocalBanner(
+        `Generated "${normalized.name}" from prompt — inspect and customize any section before saving.`
+      );
+      setForgeOpen(false);
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setForgeError((err as Error).message || 'Could not generate Soul right now.');
+      }
+    } finally {
+      setForgeRetry(null);
+      setIsForging(false);
+      if (forgeAbortRef.current === controller) {
+        forgeAbortRef.current = null;
+      }
+    }
+  };
+
+  const handleRandomizeIdentity = () => {
+    setForm((prev) => randomizeIdentitySection(prev));
+    setLocalBanner('Randomized Roots, Worldview & Cosmic Blueprint in Section 01.');
+  };
+
+  const handleRandomizePsychology = () => {
+    setForm((prev) => randomizePsychologySection(prev));
+    setLocalBanner('Randomized Emotional Wiring, Vices & Boundaries in Section 02.');
+  };
+
+  const handleRandomizeCadence = () => {
+    setForm((prev) => randomizeCadenceSection(prev));
+    setLocalBanner('Randomized Texting Mechanics & Cadence in Section 03.');
+  };
+
+  const handleRandomizeVisuals = () => {
+    setForm((prev) => randomizeVisualsSection(prev));
+    setLocalBanner('Randomized Voice & Visual Framing in Section 04.');
+  };
+
+  const handleRandomizeMindMap = () => {
+    setForm((prev) => randomizeMindMapSection(prev));
+    setLocalBanner('Randomized Mind Map Anchor Seeds in Section 05.');
   };
 
   const handleAutoAssembleSystemPrompt = () => {
@@ -381,22 +527,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   const sysCharCount = form.systemPromptOverride.length;
   const sysTokenCount = estimateContextTokens(form.systemPromptOverride);
 
+  const activeBanner = localBanner || sourceBanner;
+
   return (
     <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 bg-[#09090B]">
       {/* Studio Top Bar */}
-      <div className="px-4 sm:px-6 py-3 border-b border-[#27272F] bg-[#111114] flex items-center justify-between gap-3 shrink-0">
+      <div className="px-4 sm:px-6 py-3 border-b border-[#27272F] bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          {!isEditingExisting && onBackToModes && (
-            <button
-              type="button"
-              onClick={onBackToModes}
-              aria-label="Back to Modes"
-              className="min-h-[36px] px-2.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#D4D4D8] flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Modes</span>
-            </button>
-          )}
           <SoulAvatar name={form.name || 'New Soul'} src={form.avatarUrl} size="sm" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
@@ -409,7 +546,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               </h2>
               <HelpTip
                 title="Manual Soul Studio"
-                body="Direct, granular control over every psychological, vocal, visual, and memory layer. Every section shapes how this Soul speaks, reacts, and remembers."
+                body="Direct authoring across all 5 studio sections. Generate from a prompt inline, randomize any section, or import/export V2 character cards."
               />
             </div>
             <p className="text-[11px] text-[#71717A] truncate">
@@ -418,28 +555,55 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <input
+            ref={cardImportRef}
+            type="file"
+            accept=".json,.png,application/json,image/png"
+            onChange={handleImportCardFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => cardImportRef.current?.click()}
+            className="min-h-[38px] px-3 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#D4D4D8] hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5 text-[#D94A56]" />
+            <span>Import Card</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setForgeDynamism(form.dynamism || 0.7);
+              setForgeError(null);
+              setForgeOpen(true);
+            }}
+            className="min-h-[38px] px-3 rounded-lg border border-[#D94A56]/50 bg-[#D94A56]/12 hover:bg-[#D94A56]/20 text-xs font-semibold text-[#F9C6CB] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Flame className="w-3.5 h-3.5 text-[#D94A56]" />
+            <span>Generate from Prompt</span>
+          </button>
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[38px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#A1A1AA] hover:text-white whitespace-nowrap"
+            className="min-h-[38px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#A1A1AA] hover:text-white whitespace-nowrap shrink-0"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white whitespace-nowrap shadow-sm"
+            className="min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-sm"
           >
             {isEditingExisting ? 'Save Changes' : 'Save Soul'}
           </button>
         </div>
       </div>
 
-      {sourceBanner && (
+      {activeBanner && (
         <div className="px-4 sm:px-6 py-2 bg-[#D94A56]/10 border-b border-[#D94A56]/25 flex items-center justify-between gap-2 text-xs text-[#F9C6CB] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
-            <span className="truncate">{sourceBanner}</span>
+            <span className="truncate">{activeBanner}</span>
           </div>
           <span className="text-[11px] font-mono tabular-nums text-[#F4A3AA] whitespace-nowrap shrink-0">
             Review &amp; customize freely
@@ -496,6 +660,19 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {/* SECTION 1: Identity, Roots & Worldview */}
           {activeSection === 'identity' && (
             <div className="space-y-5 max-w-4xl">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#A1A1AA]">
+                  Section 01 · Identity, Roots &amp; Worldview
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRandomizeIdentity}
+                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
+                  <span>Randomize Section</span>
+                </button>
+              </div>
               <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-white">Identity &amp; Presence</h3>
@@ -896,6 +1073,19 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {/* SECTION 2: Psychology, Mental Health, Vices & Boundaries */}
           {activeSection === 'psychology' && (
             <div className="space-y-5 max-w-4xl">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#A1A1AA]">
+                  Section 02 · Psychology, Vices &amp; Boundaries
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRandomizePsychology}
+                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
+                  <span>Randomize Section</span>
+                </button>
+              </div>
               <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-white">Emotional Wiring &amp; Stress Responses</h3>
@@ -1078,6 +1268,19 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {/* SECTION 3: Voice, Texting Cadence & System Prompt */}
           {activeSection === 'voice' && (
             <div className="space-y-5 max-w-4xl">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#A1A1AA]">
+                  Section 03 · Voice, Cadence &amp; System Prompt
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRandomizeCadence}
+                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
+                  <span>Randomize Section</span>
+                </button>
+              </div>
               <VoiceAuditionSelector
                 selectedVoice={form.voiceName}
                 onSelectVoice={(v) => setForm((p) => ({ ...p, voiceName: v }))}
@@ -1407,6 +1610,19 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {/* SECTION 4: Visuals, 2.5D Living Portrait & Gemini Live Voice */}
           {activeSection === 'visuals' && (
             <div className="space-y-5 max-w-4xl">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#A1A1AA]">
+                  Section 04 · Visuals, 2.5D Portrait &amp; Live Voice
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRandomizeVisuals}
+                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
+                  <span>Randomize Section</span>
+                </button>
+              </div>
               {/* Portrait & Appearance */}
               <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
@@ -1757,26 +1973,22 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       <span>{voiceErrorMsg || 'Voice generation failed'}</span>
                     </span>
                   )}
-                  {existingSoul && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleExportCard}
-                        className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-[#E4E4EC] flex items-center gap-2"
-                      >
-                        <Download className="w-4 h-4" />
-                        Export .soul.json
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleExportPngCard}
-                        className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-[#E4E4EC] flex items-center gap-2"
-                      >
-                        <Download className="w-4 h-4" />
-                        Export PNG Card
-                      </button>
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportCard}
+                    className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-[#E4E4EC] flex items-center gap-2 whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-4 h-4" />
+                    Export .soul.json
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportPngCard}
+                    className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-[#E4E4EC] flex items-center gap-2 whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-4 h-4" />
+                    Export PNG Card
+                  </button>
                 </div>
               </div>
             </div>
@@ -1939,17 +2151,25 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
 
               {/* Cumulative Mind Map Seeds */}
               <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Network className="w-4 h-4 text-[#D94A56]" />
                     <h3 className="text-sm font-semibold text-white">
                       Initial Cumulative Mind Map Anchor Nodes
                     </h3>
+                    <HelpTip
+                      title="Cumulative Mind Map"
+                      body="Saved directly to public.mind_maps alongside the Soul. Future memory consolidation evolves these 6 live layers."
+                    />
                   </div>
-                  <HelpTip
-                    title="Cumulative Mind Map"
-                    body="Saved directly to public.mind_maps alongside the Soul. Future memory consolidation evolves these 6 live layers."
-                  />
+                  <button
+                    type="button"
+                    onClick={handleRandomizeMindMap}
+                    className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
+                    <span>Randomize Section</span>
+                  </button>
                 </div>
                 <MindMapSeedsEditor
                   mindMap={form.mindMap}
@@ -2017,6 +2237,263 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           )}
         </div>
       </div>
+
+      {/* Inline Generate from Prompt Dialog */}
+      {forgeOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Generate Soul from Prompt"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full sm:max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#09090B] border border-[#27272F] flex flex-col overflow-hidden shadow-2xl text-[#F4F4F5]">
+            <div className="px-5 py-3.5 border-b border-[#27272F] bg-[#111114] flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Flame className="w-4 h-4 text-[#D94A56] shrink-0" />
+                <h3 className="font-display text-base font-semibold text-white truncate">
+                  Generate Soul from Prompt
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  forgeAbortRef.current?.abort();
+                  setForgeOpen(false);
+                }}
+                aria-label="Close prompt generator"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#27272F] text-[#A1A1AA] hover:text-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {forgeError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-600/60 bg-red-950/60 px-4 py-2.5 text-xs text-red-200 flex items-center justify-between gap-2"
+                >
+                  <span>{forgeError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setForgeError(null)}
+                    className="text-red-300 hover:text-white font-bold px-1"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="manual-forge-concept" className="text-xs font-semibold text-white">
+                        Describe Your Soul Concept
+                      </label>
+                      <span className="text-[11px] font-mono tabular-nums text-[#71717A]">
+                        {forgeConcept.length.toLocaleString()} chars
+                      </span>
+                    </div>
+                    {forgePresetId && (
+                      <div className="rounded-lg border border-[#D94A56]/30 bg-[#D94A56]/10 px-3 py-1.5 text-[11px] text-[#F4A3AA] flex items-center justify-between gap-2">
+                        <span>Starter prompt loaded — edit freely before generating.</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgePresetId(null);
+                            setForgeConcept('');
+                          }}
+                          className="text-white/80 hover:text-white underline shrink-0"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                    <textarea
+                      id="manual-forge-concept"
+                      rows={7}
+                      value={forgeConcept}
+                      onChange={(e) => setForgeConcept(e.target.value)}
+                      placeholder="Describe their voice, psychology, vices, cadence, and relationship dynamic with you..."
+                      className={textareaClass}
+                    />
+                  </div>
+
+                  <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 space-y-3.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                      <Sliders className="w-4 h-4 text-[#D94A56]" />
+                      <span>Generation Calibration</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setForgeRealism('grounded')}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          forgeRealism === 'grounded'
+                            ? 'border-[#D94A56] bg-[#D94A56]/12 text-white'
+                            : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">Grounded</div>
+                        <div className="text-[11px] text-[#71717A] mt-0.5">
+                          Lived-in flaws &amp; subtle subtext
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForgeRealism('heightened')}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          forgeRealism === 'heightened'
+                            ? 'border-[#D94A56] bg-[#D94A56]/12 text-white'
+                            : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">Heightened</div>
+                        <div className="text-[11px] text-[#71717A] mt-0.5">
+                          Sharper tension &amp; bold contrast
+                        </div>
+                      </button>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-xs text-[#E4E4EC]">
+                        <span>Dynamism</span>
+                        <span className="font-mono tabular-nums text-white">
+                          {forgeDynamism.toFixed(2)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.2}
+                        max={1}
+                        step={0.05}
+                        value={forgeDynamism}
+                        onChange={(e) => setForgeDynamism(parseFloat(e.target.value))}
+                        className="w-full accent-[#D94A56] cursor-pointer"
+                      />
+                    </label>
+
+                    <div className="space-y-2">
+                      <label htmlFor="manual-forge-dynamic" className="block text-xs font-medium text-[#E4E4EC]">
+                        Dynamic With User
+                      </label>
+                      <input
+                        id="manual-forge-dynamic"
+                        type="text"
+                        value={forgeDynamic}
+                        onChange={(e) => setForgeDynamic(e.target.value)}
+                        placeholder="Optional: e.g. Unfiltered creative co-pilot"
+                        className={inputClass}
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {FORGE_DYNAMIC_PRESETS.map((dyn) => (
+                          <button
+                            key={dyn}
+                            type="button"
+                            onClick={() => setForgeDynamic(dyn)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${
+                              forgeDynamic === dyn
+                                ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F4A3AA]'
+                                : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                            }`}
+                          >
+                            {dyn}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-[#27272F]">
+                      <label htmlFor="manual-forge-seed" className="text-xs font-medium text-[#E4E4EC] cursor-pointer">
+                        Auto-Seed 6-Layer Mind Map
+                      </label>
+                      <input
+                        id="manual-forge-seed"
+                        type="checkbox"
+                        checked={forgeSeedMap}
+                        onChange={(e) => setForgeSeedMap(e.target.checked)}
+                        className="h-4 w-4 accent-[#D94A56] cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-2.5">
+                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
+                    <span>Starter Concept Prompts</span>
+                  </div>
+                  <div className="space-y-2">
+                    {PROMPT_FORGE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleLoadForgePreset(preset)}
+                        className={`w-full text-left rounded-xl border p-3 transition-colors ${
+                          forgePresetId === preset.id
+                            ? 'border-[#D94A56] bg-[#D94A56]/10'
+                            : 'border-[#27272F] bg-[#18181B] hover:border-[#3F3F46]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white truncate">
+                            {preset.title}
+                          </span>
+                          <span className="text-[10px] font-mono text-[#D94A56] shrink-0">
+                            {preset.suggestedVoice}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#A1A1AA] mt-1 leading-snug line-clamp-2">
+                          {preset.subtitle}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-[#27272F] bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
+              {forgeRetry ? (
+                <span className="text-xs text-amber-400">
+                  {forgeRetry.reason} — retrying (attempt {forgeRetry.attempt})…
+                </span>
+              ) : (
+                <span className="text-xs text-[#71717A]">
+                  Populates all 5 sections in Manual Studio for direct editing.
+                </span>
+              )}
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    forgeAbortRef.current?.abort();
+                    setForgeOpen(false);
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-lg border border-[#27272F] text-xs font-medium text-[#D4D4D8] hover:border-[#D94A56]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleForgeFromPrompt()}
+                  disabled={!forgeConcept.trim() || isForging}
+                  className="min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40 whitespace-nowrap"
+                >
+                  {isForging ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Flame className="w-4 h-4" />
+                  )}
+                  <span>{isForging ? 'Generating…' : 'Populate Studio'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {existingSoul && onDelete && (
         <ConfirmModal

@@ -889,46 +889,77 @@ app.post('/api/tts', async (req, res) => {
 
     const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1200);
     const chosenVoice = isValidVoiceId(voiceName) ? voiceName! : 'Kore';
-    const combinedStyle = [vocalDelivery, voiceStyle, clonedVoiceProfile].filter(Boolean).join('. ');
 
-    const useFlagship = Boolean(emotive || (clonedVoiceProfile && clonedVoiceProfile.trim()));
-    const model = useFlagship ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
+    // Concise style prompt to keep time-to-first-byte (TTFB) minimal
+    const styleParts = [vocalDelivery, voiceStyle, clonedVoiceProfile].filter(Boolean);
+    const combinedStyle = styleParts.length > 0
+      ? styleParts.join('. ').slice(0, 120)
+      : 'Conversational, natural voice';
+
+    // Fastest low-latency Flash TTS models with graceful fallbacks
+    const candidateModels = [
+      'gemini-2.5-flash-preview-tts',
+      'gemini-2.5-flash-lite-preview-tts',
+      'gemini-3.8-flash-lite-tts',
+    ];
 
     const ac = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) ac.abort();
     });
-    const response = await withAutoRetry(
-      () =>
-        ttsAi.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
+
+    let response: any = null;
+    let lastErr: unknown = null;
+
+    for (const model of candidateModels) {
+      if (ac.signal.aborted) break;
+      try {
+        response = await withAutoRetry(
+          () =>
+            ttsAi.models.generateContent({
+              model,
+              contents: [
                 {
-                  text: spokenText,
-                  speechMetadata: {
-                    style: combinedStyle || 'Warm, natural, expressive conversational voice',
-                  },
+                  role: 'user',
+                  parts: [
+                    {
+                      text: spokenText,
+                      speechMetadata: {
+                        style: combinedStyle,
+                      },
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: chosenVoice },
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: chosenVoice },
+                  },
+                },
               },
-            },
-          },
-        }),
-      { signal: ac.signal }
-    );
+            }),
+          { signal: ac.signal, maxRetries: 1 }
+        );
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data) {
+          break;
+        }
+      } catch (mErr) {
+        lastErr = mErr;
+        const msg = mErr instanceof Error ? mErr.message : String(mErr);
+        if (/404|NOT_FOUND|not found|unsupported|invalid model/i.test(msg)) {
+          continue;
+        }
+        if (isAbortError(mErr) || ac.signal.aborted) throw mErr;
+        continue;
+      }
+    }
+
+    const base64Audio = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
+      if (lastErr) throw lastErr;
       res.status(500).json({ error: 'No audio data was generated.' });
       return;
     }

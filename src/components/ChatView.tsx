@@ -38,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
+import { streamingAudioQueue } from '../utils/streamingAudioQueue';
 import type {
   AppSettings,
   CalendarEvent,
@@ -242,6 +243,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   >([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackSeqRef = useRef(0);
+  const activeStreamingMsgIdRef = useRef<string | null>(null);
   const spokenAutoReplyKeysRef = useRef<Set<string>>(new Set());
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -445,6 +447,64 @@ export const ChatView: React.FC<ChatViewProps> = ({
     isCapturingSelfie,
   ]);
 
+  useEffect(() => {
+    streamingAudioQueue.setStatusCallback((info) => {
+      const msgId = activeStreamingMsgIdRef.current;
+      if (!msgId) {
+        if (info.state === 'idle') {
+          setPlayingMsgId(null);
+          setLoadingTtsId(null);
+        }
+        return;
+      }
+
+      if (info.state === 'playing') {
+        setPlayingMsgId(msgId);
+        setLoadingTtsId(null);
+        setMsgAudioStates((prev) => ({
+          ...prev,
+          [msgId]: { state: 'playing' },
+        }));
+      } else if (info.state === 'buffering') {
+        setLoadingTtsId(msgId);
+        setMsgAudioStates((prev) => ({
+          ...prev,
+          [msgId]: { state: 'buffering' },
+        }));
+      } else if (info.state === 'synthesizing') {
+        setLoadingTtsId(msgId);
+        setMsgAudioStates((prev) => ({
+          ...prev,
+          [msgId]: { state: 'synthesizing' },
+        }));
+      } else if (info.state === 'error') {
+        setPlayingMsgId(null);
+        setLoadingTtsId(null);
+        setMsgAudioStates((prev) => ({
+          ...prev,
+          [msgId]: { state: 'error', error: info.errorMessage || 'Audio playback failed' },
+        }));
+      } else if (info.state === 'idle') {
+        setPlayingMsgId((curr) => (curr === msgId ? null : curr));
+        setLoadingTtsId((curr) => (curr === msgId ? null : curr));
+        setMsgAudioStates((prev) => {
+          if (
+            prev[msgId]?.state === 'playing' ||
+            prev[msgId]?.state === 'buffering' ||
+            prev[msgId]?.state === 'synthesizing'
+          ) {
+            return { ...prev, [msgId]: { state: 'idle' } };
+          }
+          return prev;
+        });
+      }
+    });
+
+    return () => {
+      streamingAudioQueue.stop();
+    };
+  }, []);
+
   // Empty Workspace State (0 Souls & 0 Active Groups)
   if (!activeSoul && !activeGroup) {
     return (
@@ -492,6 +552,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setQueuedCount(0);
     setRetryStatus(null);
     abortRef.current?.abort();
+    streamingAudioQueue.stop();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    activeStreamingMsgIdRef.current = null;
+    setPlayingMsgId(null);
+    setLoadingTtsId(null);
   };
 
   const generateResponseForSoul = async (
@@ -589,6 +657,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
         settings.contextWindowMessages
       );
 
+      // Low-latency streaming TTS session setup for Auto-Speak
+      const shouldAutoSpeak = Boolean(settings.autoSpeak && !activeGroup);
+      const streamingReplyMsgId = options?.regenerateMessageId || uid('msg');
+      if (shouldAutoSpeak && !signal.aborted) {
+        activeStreamingMsgIdRef.current = streamingReplyMsgId;
+        streamingAudioQueue.startSession({
+          voiceName: speaker.voiceName,
+          voiceStyle: speaker.voiceStyle,
+          vocalDelivery: speaker.voiceStyle,
+          emotive: Boolean(speaker.clonedVoiceProfile),
+          clonedVoiceProfile: speaker.clonedVoiceProfile,
+        });
+      }
+
       const { text: finalReply, sources } = await streamSoulReply({
         model: settings.model,
         thinkingMode: settings.thinkingMode,
@@ -603,7 +685,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onChunk: (partial) => {
           setRetryStatus(null);
           const idx = partial.indexOf('[[PROPOSED_ACTION');
-          setStreamingText(idx >= 0 ? partial.slice(0, idx).trimEnd() : partial);
+          const visible = idx >= 0 ? partial.slice(0, idx).trimEnd() : partial;
+          setStreamingText(visible);
+          if (shouldAutoSpeak && !signal.aborted) {
+            streamingAudioQueue.onStreamChunk(visible);
+          }
         },
         onRetryStatus: (st) => setRetryStatus(st),
       });
@@ -616,6 +702,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         cleanText || (proposals.length > 0 ? 'Proposed a Workspace action below for your approval.' : '');
       if (!cleanReply) {
         throw new Error('The model returned an empty reply. Please try again.');
+      }
+
+      if (shouldAutoSpeak && !signal.aborted) {
+        streamingAudioQueue.onStreamEnd(cleanReply);
       }
 
       const nextExpr = inferExpressionFromText(cleanReply);
@@ -635,7 +725,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           sources: sources.length > 0 ? sources : msg.sources,
           ...(proposals.length > 0 ? { actionProposals: proposals } : {}),
         }));
-        if (!activeGroup && !signal.aborted) {
+        if (shouldAutoSpeak) {
+          spokenAutoReplyKeysRef.current.add(`${options.regenerateMessageId}:${nextVariantIndex}`);
+        } else if (!activeGroup && !signal.aborted) {
           maybeAutoSpeakActiveReply(
             {
               id: options.regenerateMessageId,
@@ -653,7 +745,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
 
       const replyMsg: ChatMessage = {
-        id: uid('msg'),
+        id: streamingReplyMsgId,
         role: 'soul',
         speakerSoulId: speaker.id,
         variants: [cleanReply],
@@ -664,7 +756,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
       };
       onAppendMessage(target, replyMsg);
 
-      if (!activeGroup && !signal.aborted) {
+      if (shouldAutoSpeak) {
+        spokenAutoReplyKeysRef.current.add(`${replyMsg.id}:0`);
+      } else if (!activeGroup && !signal.aborted) {
         maybeAutoSpeakActiveReply(replyMsg, speaker, requestTargetKey);
       }
 
@@ -839,6 +933,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleSend = async () => {
+    // Immediately stop audio playback and cancel all prefetch fetches when user sends a new message
+    streamingAudioQueue.stop();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    activeStreamingMsgIdRef.current = null;
+    setPlayingMsgId(null);
+    setLoadingTtsId(null);
+
     const rawText = draft.trim();
     if (!target || (!rawText && !pendingImageUrl)) return;
     const currentTargetKey =
@@ -1184,98 +1288,70 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (!text) return;
 
     const seq = ++playbackSeqRef.current;
+    streamingAudioQueue.stop();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
 
     setLoadingTtsId(msg.id);
+    activeStreamingMsgIdRef.current = msg.id;
     setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'synthesizing' } }));
     if (!options?.silent) {
       setErrorMsg(null);
     }
 
-    try {
-      const dataUrl =
-        msg.audioUrl ||
-        (await synthesizeSoulVoice({
-          text,
-          voiceName: speaker.voiceName,
-          voiceStyle: speaker.voiceStyle,
-          emotive: Boolean(speaker.clonedVoiceProfile),
-          clonedVoiceProfile: speaker.clonedVoiceProfile,
-        }));
-
-      if (playbackSeqRef.current !== seq) {
-        setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
-        return;
-      }
-      if (options?.silent && (!settingsRef.current.autoSpeak || activeGroupRef.current)) {
-        setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
-        return;
-      }
-
-      setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'buffering' } }));
-
-      const audio = new Audio(dataUrl);
-      audioRef.current = audio;
-
-      audio.onwaiting = () => {
-        if (audioRef.current === audio && playbackSeqRef.current === seq) {
-          setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'buffering' } }));
-        }
-      };
-
-      audio.onplaying = () => {
-        if (audioRef.current === audio && playbackSeqRef.current === seq) {
-          setPlayingMsgId(msg.id);
-          setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'playing' } }));
-        }
-      };
-
-      audio.onended = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          setPlayingMsgId(null);
-          setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
-        }
-      };
-
-      audio.onerror = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          setPlayingMsgId(null);
-          setMsgAudioStates((prev) => ({
-            ...prev,
-            [msg.id]: { state: 'error', error: 'Audio decoding or playback failed.' },
-          }));
-        }
-      };
-
-      await audio.play();
-      setPlayingMsgId(msg.id);
-      setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'playing' } }));
-    } catch (err) {
-      if (playbackSeqRef.current === seq) {
-        if (audioRef.current) {
-          audioRef.current.pause();
-          audioRef.current = null;
-        }
+    // If pre-generated audio attachment exists, play directly
+    if (msg.audioUrl) {
+      try {
+        const audio = new Audio(msg.audioUrl);
+        audioRef.current = audio;
+        audio.onplaying = () => {
+          if (playbackSeqRef.current === seq) {
+            setPlayingMsgId(msg.id);
+            setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'playing' } }));
+          }
+        };
+        audio.onended = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null;
+            setPlayingMsgId(null);
+            setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
+          }
+        };
+        audio.onerror = () => {
+          if (audioRef.current === audio) {
+            audioRef.current = null;
+            setPlayingMsgId(null);
+            setMsgAudioStates((prev) => ({
+              ...prev,
+              [msg.id]: { state: 'error', error: 'Audio decoding failed.' },
+            }));
+          }
+        };
+        await audio.play();
+        setPlayingMsgId(msg.id);
+        setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'playing' } }));
+      } catch (err) {
         setPlayingMsgId(null);
-        const errMessage = (err as Error).message || 'Could not play voice reply.';
         setMsgAudioStates((prev) => ({
           ...prev,
-          [msg.id]: { state: 'error', error: errMessage },
+          [msg.id]: { state: 'error', error: (err as Error).message },
         }));
-        if (!options?.silent) {
-          setErrorMsg(errMessage);
-        }
-      }
-    } finally {
-      if (playbackSeqRef.current === seq) {
+      } finally {
         setLoadingTtsId((curr) => (curr === msg.id ? null : curr));
       }
+      return;
     }
+
+    // Play using sentence-chunked streaming queue with LRU cache and dual prefetch
+    streamingAudioQueue.playFullText(text, {
+      voiceName: speaker.voiceName,
+      voiceStyle: speaker.voiceStyle,
+      vocalDelivery: speaker.voiceStyle,
+      emotive: Boolean(speaker.clonedVoiceProfile),
+      clonedVoiceProfile: speaker.clonedVoiceProfile,
+    });
   };
 
   const maybeAutoSpeakActiveReply = (
@@ -1295,10 +1371,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const next = !settings.autoSpeak;
     if (!next) {
       playbackSeqRef.current += 1;
+      streamingAudioQueue.stop();
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
       }
+      activeStreamingMsgIdRef.current = null;
       setPlayingMsgId(null);
       setLoadingTtsId(null);
       setMsgAudioStates({});
@@ -1308,11 +1386,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSpeak = async (msg: ChatMessage) => {
     if (!fallbackSoul) return;
-    if (playingMsgId === msg.id) {
+    if (
+      playingMsgId === msg.id ||
+      (activeStreamingMsgIdRef.current === msg.id && streamingAudioQueue.isPlaying)
+    ) {
       playbackSeqRef.current += 1;
-      audioRef.current?.pause();
-      audioRef.current = null;
+      streamingAudioQueue.stop();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      activeStreamingMsgIdRef.current = null;
       setPlayingMsgId(null);
+      setLoadingTtsId(null);
       setMsgAudioStates((prev) => ({ ...prev, [msg.id]: { state: 'idle' } }));
       return;
     }

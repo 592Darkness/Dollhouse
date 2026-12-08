@@ -790,3 +790,19 @@ export async function fetchUrlPreview(url: string): Promise<{
   });
   return res.json();
 }
+
+export async function streamSoulVoice(params: {
+  text: string;
+  voiceName: string;
+  voiceStyle: string;
+  vocalDelivery?: string;
+  emotive?: boolean;
+  clonedVoiceProfile?: string;
+  voiceLanguage?: string;
+  signal?: AbortSignal;
+  onChunk: (pcmBase64: string, sampleRate: number) => void;
+}): Promise<void> {
+  const audioDataUrl = await synthesizeSoulVoice(params);
+  const base64 = audioDataUrl.startsWith('data:') ? audioDataUrl.split(',')[1] : audioDataUrl;
+  params.onChunk(base64, 24000);
+}

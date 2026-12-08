@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import webPush from 'web-push';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   GoogleGenAI,
@@ -2808,6 +2809,59 @@ roomWss.on('connection', (clientWs) => {
       participants: Array.from(room.participants.values()),
     });
   });
+});
+
+let vapidKeys = {
+  publicKey: process.env.VAPID_PUBLIC_KEY || '',
+  privateKey: process.env.VAPID_PRIVATE_KEY || '',
+};
+
+if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
+  try {
+    const generated = webPush.generateVAPIDKeys();
+    vapidKeys = {
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey,
+    };
+    console.log('[WebPush] Using auto-generated ephemeral VAPID keys.');
+  } catch (err) {
+    console.warn('[WebPush] Could not generate VAPID keys:', err);
+  }
+}
+
+try {
+  if (vapidKeys.publicKey && vapidKeys.privateKey) {
+    webPush.setVapidDetails(
+      process.env.VAPID_SUBJECT || 'mailto:support@soulengine.app',
+      vapidKeys.publicKey,
+      vapidKeys.privateKey
+    );
+  }
+} catch (err) {
+  console.error('[WebPush] Failed to set VAPID details:', err);
+}
+
+app.get('/api/push/vapid-public-key', (_req, res) => {
+  res.json({ publicKey: vapidKeys.publicKey });
+});
+
+app.post('/api/push/send', async (req, res) => {
+  try {
+    const { subscription, payload } = req.body as {
+      subscription: webPush.PushSubscription;
+      payload: { title: string; body: string; icon?: string; data?: Record<string, unknown> };
+    };
+    if (!subscription || !subscription.endpoint) {
+      res.status(400).json({ error: 'Valid push subscription is required.' });
+      return;
+    }
+    const pushPayload = JSON.stringify(payload || { title: 'Soul Engine', body: 'New notification from your Soul' });
+    await webPush.sendNotification(subscription, pushPayload);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[WebPush] Error sending notification:', err);
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 async function startServer() {

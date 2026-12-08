@@ -1624,41 +1624,41 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
             </div>
           )}
 
-          {/* SECTION 4: Visuals, 2.5D Living Portrait & Gemini Live Voice */}
+          {/* SECTION 4: Visuals (Static Profile Picture & Appearance) */}
           {activeSection === 'visuals' && (
             <div className="space-y-5 max-w-4xl">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs font-medium text-[#A1A1AA]">
-                  Section 04 · Visuals, 2.5D Portrait &amp; Live Voice
+                  Section 04 · Visuals &amp; Profile Picture
                 </span>
-                <button
-                  type="button"
-                  onClick={handleRandomizeVisuals}
-                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
-                  <span>Randomize Section</span>
-                </button>
               </div>
               {/* Portrait & Appearance */}
               <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">2D Portrait &amp; Visual Description</h3>
+                  <h3 className="text-sm font-semibold text-white">Profile Picture &amp; Appearance</h3>
                   <HelpTip
-                    title="Portrait Avatar"
-                    body="Displayed in the chat header, roster cards, and notifications. Accepts image upload or HTTPS URL."
+                    title="Profile Portrait"
+                    body="Displayed in the chat header, roster cards, and notifications."
                   />
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <SoulAvatar
-                    name={form.name || 'Soul'}
-                    src={resolveSoulPortraitStage(form as Soul).portraitSrc}
-                    size="lg"
-                  />
+                  <div className="h-20 w-20 rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B] shrink-0">
+                    {form.avatarUrl || form.avatarConfig?.portraitUrl ? (
+                      <img
+                        src={form.avatarConfig?.portraitUrl || form.avatarUrl}
+                        alt={form.name || 'Soul'}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-xl font-bold text-[#D94A56]">
+                        {(form.name || 'S').slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] cursor-pointer">
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] cursor-pointer">
                         {uploadingPortrait ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
@@ -1717,279 +1717,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   />
                   <textarea
                     id="ms-appearance"
-                    rows={2}
+                    rows={3}
                     value={form.appearance}
                     onChange={(e) => setForm((p) => ({ ...p, appearance: e.target.value }))}
                     placeholder="e.g. Charcoal knit sweater, silver rings, dark rings under tired eyes, messy espresso-dark hair"
                     className={textareaClass}
                   />
-                </div>
-              </div>
 
-              {/* 2.5D Living Portrait Studio */}
-              {(() => {
-                const editorStage = resolveSoulPortraitStage(form as Soul);
-                return (
-                  <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Palette className="w-4 h-4 text-[#D94A56]" />
-                        <h3 className="text-sm font-semibold text-white">
-                          2.5D Living Portrait Stage
-                        </h3>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                        <div className="lg:col-span-5 space-y-3">
-                          <div className="aspect-[4/5] w-full rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B]">
-                            <LivingPortraitStage
-                              name={form.name || 'Soul'}
-                              portraitSrc={editorStage.portraitSrc}
-                              fallbackSrc={editorStage.starterPreset.imageSrc}
-                              accentColor={editorStage.accentColor}
-                              eyeY={editorStage.eyeY}
-                              mouthY={editorStage.mouthY}
-                              interactive
-                              showGuides={showPortraitGuides}
-                              className="h-full w-full"
-                            />
-                          </div>
-
-                          <div
-                            className="rounded-xl border border-[#27272F] bg-[#09090B] p-3 space-y-2.5 text-xs"
-                            onPointerEnter={() => setShowPortraitGuides(true)}
-                            onPointerLeave={() => setShowPortraitGuides(false)}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold text-[#E4E4EC]">
-                                Eye &amp; Mouth Alignment
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setForm((p) => ({
-                                    ...p,
-                                    avatarConfig: {
-                                      ...p.avatarConfig,
-                                      eyeY: editorStage.starterPreset.eyeY,
-                                      mouthY: editorStage.starterPreset.mouthY,
-                                    },
-                                  }))
-                                }
-                                className="text-[11px] text-[#D94A56] hover:underline"
-                              >
-                                Reset
-                              </button>
-                            </div>
-                            <label className="block space-y-1">
-                              <div className="flex justify-between text-[11px] text-[#A1A1AA]">
-                                <span>Eye Blink (eyeY)</span>
-                                <span className="font-mono-tabular text-white">
-                                  {Math.round(editorStage.eyeY * 100)}%
-                                </span>
-                              </div>
-                              <input
-                                type="range"
-                                min={0.22}
-                                max={0.56}
-                                step={0.01}
-                                value={editorStage.eyeY}
-                                onChange={(e) =>
-                                  setForm((p) => ({
-                                    ...p,
-                                    avatarConfig: {
-                                      ...p.avatarConfig,
-                                      eyeY: parseFloat(e.target.value),
-                                    },
-                                  }))
-                                }
-                                className="w-full accent-[#D94A56]"
-                              />
-                            </label>
-                            <label className="block space-y-1">
-                              <div className="flex justify-between text-[11px] text-[#A1A1AA]">
-                                <span>Mouth Speech (mouthY)</span>
-                                <span className="font-mono-tabular text-white">
-                                  {Math.round(editorStage.mouthY * 100)}%
-                                </span>
-                              </div>
-                              <input
-                                type="range"
-                                min={0.42}
-                                max={0.76}
-                                step={0.01}
-                                value={editorStage.mouthY}
-                                onChange={(e) =>
-                                  setForm((p) => ({
-                                    ...p,
-                                    avatarConfig: {
-                                      ...p.avatarConfig,
-                                      mouthY: parseFloat(e.target.value),
-                                    },
-                                  }))
-                                }
-                                className="w-full accent-[#D94A56]"
-                              />
-                            </label>
-                          </div>
-                        </div>
-
-                        <div className="lg:col-span-7 space-y-2.5">
-                          <div className="text-xs text-[#A1A1AA]">
-                            Starter Portrait Vault (or upload a custom portrait above)
-                          </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                            {STARTER_PORTRAITS.map((preset) => {
-                              const selected =
-                                !editorStage.isCustomPortrait &&
-                                editorStage.starterPreset.id === preset.id;
-                              return (
-                                <button
-                                  key={preset.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setForm((p) => ({
-                                      ...p,
-                                      avatarUrl: '',
-                                      avatarConfig: {
-                                        ...p.avatarConfig,
-                                        portraitUrl: undefined,
-                                        starterPortraitId: preset.id,
-                                        eyeY: preset.eyeY,
-                                        mouthY: preset.mouthY,
-                                      },
-                                    }))
-                                  }
-                                  className={`text-left rounded-xl overflow-hidden border bg-[#09090B] transition-colors ${
-                                    selected
-                                      ? 'border-[#D94A56] ring-1 ring-[#D94A56]/60'
-                                      : 'border-[#27272F] hover:border-[#525263]'
-                                  }`}
-                                >
-                                  <div className="aspect-[4/5] w-full overflow-hidden">
-                                    <img
-                                      src={preset.imageSrc}
-                                      alt={preset.label}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  </div>
-                                  <div className="p-2">
-                                    <div className="text-[11px] font-semibold text-white truncate">
-                                      {preset.label}
-                                    </div>
-                                    <div className="text-[10px] text-[#71717A] truncate">
-                                      {preset.vibe}
-                                    </div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                  </div>
-                );
-              })()}
-
-              <VoiceAuditionSelector
-                selectedVoice={form.voiceName}
-                onSelectVoice={(v) => setForm((p) => ({ ...p, voiceName: v }))}
-                vocalDelivery={form.vocalDelivery || form.voiceStyle}
-                onChangeVocalDelivery={(delivery) =>
-                  setForm((p) => ({ ...p, vocalDelivery: delivery, voiceStyle: delivery }))
-                }
-                spokenLanguage={form.voiceLanguage}
-                onChangeSpokenLanguage={(lang) => setForm((p) => ({ ...p, voiceLanguage: lang }))}
-              />
-
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
-
-                {/* Voice Clone Reference Analyzer */}
-                <div className="rounded-xl border border-[#27272F] bg-[#09090B] p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                      <Mic className="w-4 h-4 text-[#D94A56]" />
-                      <span>Voice Clone Reference Analyzer</span>
-                    </div>
-                    <HelpTip
-                      title="Voice Clone Sample"
-                      body="Upload a short voice reference clip so Gemini analyzes pacing and tone to configure voice styling."
-                    />
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={cloneNotes}
-                      onChange={(e) => setCloneNotes(e.target.value)}
-                      placeholder="Optional timbre note (e.g. calm, low-pitched, deliberate)"
-                      className="flex-1 min-h-[38px] rounded-lg border border-[#27272F] bg-[#18181B] px-3 text-xs text-[#F4F4F5]"
-                    />
-                    <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] cursor-pointer whitespace-nowrap">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{isCloningVoice ? 'Analyzing...' : 'Upload Audio Sample'}</span>
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={handleVoiceSampleUpload}
-                        disabled={isCloningVoice}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-                  {form.clonedVoiceProfile && (
-                    <p className="text-[11px] text-emerald-400">
-                      Active Voice Profile: {form.clonedVoiceProfile}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handlePreviewVoice}
-                    disabled={voicePlayState === 'synthesizing'}
-                    className={`px-4 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-all ${
-                      voicePlayState === 'error'
-                        ? 'border-red-500/50 bg-red-950/30 text-red-200 hover:bg-red-950/50'
-                        : voicePlayState === 'playing'
-                        ? 'border-[#D94A56] bg-[#D94A56]/20 text-white animate-pulse'
-                        : 'border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-white'
-                    }`}
-                  >
-                    {voicePlayState === 'synthesizing' ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
-                        <span>Synthesizing voice...</span>
-                      </>
-                    ) : voicePlayState === 'buffering' ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-                        <span>Buffering audio...</span>
-                      </>
-                    ) : voicePlayState === 'playing' ? (
-                      <>
-                        <Square className="w-4 h-4 fill-current text-[#D94A56]" />
-                        <span>Stop Voice Preview</span>
-                      </>
-                    ) : voicePlayState === 'error' ? (
-                      <>
-                        <RotateCcw className="w-4 h-4 text-red-400" />
-                        <span>Retry Voice Preview</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="w-4 h-4 text-[#D94A56]" />
-                        <span>Preview Emotive Voice</span>
-                      </>
-                    )}
-                  </button>
-                  {voicePlayState === 'error' && (
-                    <span className="text-xs text-red-400 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-950/40 border border-red-500/30">
-                      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                      <span>{voiceErrorMsg || 'Voice generation failed'}</span>
-                    </span>
-                  )}
                   <button
                     type="button"
                     onClick={handleExportCard}

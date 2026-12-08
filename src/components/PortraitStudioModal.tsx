@@ -1,14 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { ImagePlus, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ImagePlus, Loader2, Sparkles, Trash2, X } from 'lucide-react';
 import type { Soul } from '../types/soul';
-import {
-  DEFAULT_EYE_Y,
-  DEFAULT_MOUTH_Y,
-  STARTER_PORTRAITS,
-  resolveSoulPortraitStage,
-} from '../data/starterPortraits';
 import { uploadOrCompressPortrait } from '../utils/assetUpload';
-import { LivingPortraitStage } from './LivingPortraitStage';
+import { SoulAvatar } from './SoulAvatar';
 
 export const AvatarStudioModal: React.FC<{
   open: boolean;
@@ -17,25 +11,19 @@ export const AvatarStudioModal: React.FC<{
   onClose: () => void;
 }> = ({ open, soul, onUpdateSoulPatch, onClose }) => {
   const portraitFileRef = useRef<HTMLInputElement | null>(null);
-  const [uploadingPortrait, setUploadingPortrait] = useState(false);
-  const [portraitError, setPortraitError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!open || !soul) return null;
 
-  const stageInfo = resolveSoulPortraitStage(soul);
+  const portraitSrc = soul.avatarConfig?.portraitUrl || soul.avatarUrl || '';
 
-  const updateCfg = (patch: Partial<Soul['avatarConfig']>) => {
-    onUpdateSoulPatch(soul.id, {
-      avatarConfig: { ...soul.avatarConfig, ...patch },
-    });
-  };
-
-  const handlePortraitUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    setPortraitError(null);
-    setUploadingPortrait(true);
+    setErrorMsg(null);
+    setUploading(true);
     try {
       const result = await uploadOrCompressPortrait(file, { soulId: soul.id });
       onUpdateSoulPatch(soul.id, {
@@ -43,31 +31,21 @@ export const AvatarStudioModal: React.FC<{
         avatarConfig: {
           ...soul.avatarConfig,
           portraitUrl: result.url,
-          eyeY: soul.avatarConfig.eyeY ?? DEFAULT_EYE_Y,
-          mouthY: soul.avatarConfig.mouthY ?? DEFAULT_MOUTH_Y,
         },
       });
     } catch (err) {
-      setPortraitError(
-        err instanceof Error ? err.message : 'Could not upload custom portrait.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Could not upload profile picture.');
     } finally {
-      setUploadingPortrait(false);
+      setUploading(false);
     }
   };
 
-  const handleSelectStarterPortrait = (presetId: string) => {
-    const preset = STARTER_PORTRAITS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setPortraitError(null);
+  const handleClear = () => {
     onUpdateSoulPatch(soul.id, {
       avatarUrl: '',
       avatarConfig: {
         ...soul.avatarConfig,
         portraitUrl: undefined,
-        starterPortraitId: preset.id,
-        eyeY: preset.eyeY,
-        mouthY: preset.mouthY,
       },
     });
   };
@@ -79,18 +57,18 @@ export const AvatarStudioModal: React.FC<{
       aria-label="Portrait Studio"
       className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl border border-[#272730] bg-[#16161B] text-[#F2F2F5] flex flex-col overflow-hidden shadow-2xl">
-        <div className="px-5 py-4 border-b border-[#272730] flex flex-wrap items-center justify-between gap-3">
+      <div className="w-full sm:max-w-xl max-h-[90dvh] rounded-t-3xl sm:rounded-2xl border border-[#272730] bg-[#16161B] text-[#F2F2F5] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 border-b border-[#272730] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-xl bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
               <h2 className="font-display text-base font-semibold">
-                Portrait Studio · {soul.name}
+                Profile Portrait &amp; Visuals · {soul.name}
               </h2>
               <p className="text-xs text-[#9898A6]">
-                Static Profile Portrait &amp; Starter Vault
+                Static profile picture &amp; physical appearance description
               </p>
             </div>
           </div>
@@ -105,139 +83,98 @@ export const AvatarStudioModal: React.FC<{
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-          {/* Left Stage Column */}
-          <div className="md:col-span-5 space-y-3.5">
-            <div className="aspect-[4/5] w-full rounded-2xl border border-[#272730] bg-[#09090d] overflow-hidden relative">
-              <LivingPortraitStage
-                name={soul.name}
-                portraitSrc={stageInfo.portraitSrc}
-                fallbackSrc={stageInfo.starterPreset.imageSrc}
-                accentColor={stageInfo.accentColor}
-                eyeY={stageInfo.eyeY}
-                mouthY={stageInfo.mouthY}
-                interactive
-                className="h-full w-full"
-              />
-              <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
-                <div className="text-xs text-[#F2F2F5]">
-                  <div className="font-semibold leading-tight">
-                    {stageInfo.isCustomPortrait
-                      ? 'Custom Portrait'
-                      : stageInfo.starterPreset.label}
-                  </div>
-                  <div className="text-[11px] text-[#B0B0BE]">
-                    {stageInfo.isCustomPortrait
-                      ? 'Uploaded portrait asset'
-                      : stageInfo.starterPreset.vibe}
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Profile Picture Section */}
+          <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-4 space-y-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9898A6]">
+              Static Profile Picture
+            </h3>
 
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => portraitFileRef.current?.click()}
-                disabled={uploadingPortrait}
-                className="w-full min-h-[42px] px-4 py-2.5 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                {uploadingPortrait ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+            <div className="flex items-center gap-4">
+              <div className="h-20 w-20 rounded-2xl overflow-hidden border border-[#272730] bg-[#1C1C22] shrink-0">
+                {portraitSrc ? (
+                  <img
+                    src={portraitSrc}
+                    alt={soul.name}
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
-                  <ImagePlus className="w-4 h-4" />
+                  <div className="h-full w-full flex items-center justify-center text-xl font-bold text-[#D94A56]">
+                    {soul.name.slice(0, 2).toUpperCase()}
+                  </div>
                 )}
-                <span>
-                  {uploadingPortrait ? 'Processing Portrait…' : 'Upload Custom Portrait'}
-                </span>
-              </button>
-              <input
-                ref={portraitFileRef}
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-                onChange={handlePortraitUpload}
-                className="hidden"
-              />
+              </div>
 
-              {stageInfo.isCustomPortrait && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateSoulPatch(soul.id, {
-                      avatarUrl: '',
-                      avatarConfig: {
-                        ...soul.avatarConfig,
-                        portraitUrl: undefined,
-                        eyeY: stageInfo.starterPreset.eyeY,
-                        mouthY: stageInfo.starterPreset.mouthY,
-                      },
-                    });
-                  }}
-                  className="w-full min-h-[36px] px-3 py-1.5 rounded-xl border border-[#272730] bg-[#0E0E11] text-xs text-[#9898A6] hover:text-[#F2F2F5] hover:border-[#D94A56]/60 transition-colors"
-                >
-                  Revert to {stageInfo.starterPreset.label}
-                </button>
-              )}
+              <div className="flex-1 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => portraitFileRef.current?.click()}
+                    disabled={uploading}
+                    className="px-3.5 py-2 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-60 transition-colors"
+                  >
+                    {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
+                    <span>{uploading ? 'Processing…' : 'Upload Portrait'}</span>
+                  </button>
+                  <input
+                    ref={portraitFileRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                    onChange={handleUpload}
+                    className="hidden"
+                  />
 
-              {portraitError && (
-                <p role="alert" className="text-xs text-red-400">
-                  {portraitError}
+                  {portraitSrc && (
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="px-3 py-2 rounded-xl border border-[#272730] bg-[#16161B] text-xs text-[#9898A6] hover:text-red-400 flex items-center gap-1.5 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-[#8E8E9E]">
+                  Compressed automatically to lightweight WebP (&lt;180 KB) for fast mobile rendering.
                 </p>
-              )}
-            </div>
-          </div>
 
-          {/* Right Column: 8-Card Starter Portrait Vault */}
-          <div className="md:col-span-7 space-y-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <div>
-                <h3 className="font-display text-sm font-semibold text-[#F2F2F5]">
-                  Starter Portrait Vault
-                </h3>
-                <p className="text-xs text-[#9898A6]">
-                  8 curated semi-realistic editorial portraits ready offline and on mobile
-                </p>
+                {errorMsg && (
+                  <p role="alert" className="text-xs text-red-400">
+                    {errorMsg}
+                  </p>
+                )}
               </div>
             </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {STARTER_PORTRAITS.map((preset) => {
-                const isSelected =
-                  !stageInfo.isCustomPortrait &&
-                  stageInfo.starterPreset.id === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectStarterPortrait(preset.id)}
-                    aria-pressed={isSelected}
-                    className={`group text-left rounded-xl overflow-hidden border transition-colors bg-[#0E0E11] ${
-                      isSelected
-                        ? 'border-[#D94A56] ring-1 ring-[#D94A56]/60'
-                        : 'border-[#272730] hover:border-[#525263]'
-                    }`}
-                  >
-                    <div className="aspect-[4/5] w-full overflow-hidden bg-[#09090D] relative">
-                      <img
-                        src={preset.imageSrc}
-                        alt={preset.label}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/80 to-transparent" />
-                    </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <div className="text-xs font-semibold text-[#F2F2F5] truncate">
-                        {preset.label}
-                      </div>
-                      <div className="text-[11px] text-[#9898A6] truncate">
-                        {preset.vibe}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </div>
+
+          {/* Visual Description Section */}
+          <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <label htmlFor="modal-appearance" className="text-xs font-semibold uppercase tracking-wider text-[#9898A6]">
+                Physical Appearance &amp; Aesthetic
+              </label>
+            </div>
+            <textarea
+              id="modal-appearance"
+              rows={3}
+              value={soul.appearance || ''}
+              onChange={(e) => onUpdateSoulPatch(soul.id, { appearance: e.target.value })}
+              placeholder="e.g. Dark wavy hair, amber eyes, charcoal ribbed knit sweater, silver ring..."
+              className="w-full rounded-xl border border-[#272730] bg-[#16161B] p-3 text-sm text-[#F2F2F5] placeholder:text-[#686878] focus:outline-none focus:border-[#D94A56]"
+            />
+          </div>
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-[#272730] bg-[#0E0E11] flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-white text-xs font-semibold"
+          >
+            Done
+          </button>
         </div>
       </div>
     </div>

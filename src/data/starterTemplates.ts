@@ -198,6 +198,7 @@ export function buildSoulFromTemplate(tpl: SoulTemplate): Omit<Soul, 'id' | 'cre
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
+      autoTrackPrune: true,
     },
   };
 }

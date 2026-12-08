@@ -25,6 +25,7 @@ import type {
 } from '../types/soul';
 import {
   estimateContextTokens,
+  filterActiveCalendarEvents,
   getActiveMessageText,
   matchJournalEntries,
 } from '../utils/memoryEngine';
@@ -176,7 +177,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   }, [soulJournals, soulDiaries, kindFilter]);
 
   const soulCalendar = useMemo(
-    () => calendarEvents.filter((c) => c.soulId === soul.id),
+    () => filterActiveCalendarEvents(calendarEvents.filter((c) => c.soulId === soul.id)),
     [calendarEvents, soul.id]
   );
 

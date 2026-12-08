@@ -352,6 +352,10 @@ export function deserializeSoulRow(row: Partial<SupabaseSoulRow>): Soul | null {
           ? raw.proactive.autoDiaryEnabled
           : true,
       googleCalendarSync: Boolean(raw.proactive?.googleCalendarSync),
+      autoTrackPrune:
+        typeof raw.proactive?.autoTrackPrune === 'boolean'
+          ? raw.proactive.autoTrackPrune
+          : true,
     },
     mindMap: normalizeMindMap(raw.mindMap, updatedMs),
     permissions: {

@@ -1895,6 +1895,26 @@ export async function deleteCalendarEventRow(
   });
 }
 
+export async function deleteCalendarEventsBatch(
+  client: SupabaseClient,
+  userId: string,
+  eventIds: string[]
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(eventIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+  for (let i = 0; i < uniqueIds.length; i += 100) {
+    const chunk = uniqueIds.slice(i, i + 100);
+    await withSupabaseRetry(async () => {
+      const res = await client
+        .from('calendar_events')
+        .delete()
+        .eq('user_id', userId)
+        .in('id', chunk);
+      assertNoError(res);
+    });
+  }
+}
+
 export async function replaceGoogleCalendarEventsRemote(
   client: SupabaseClient,
   userId: string,

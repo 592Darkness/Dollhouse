@@ -148,6 +148,7 @@ export function createEmptySoulDraft(): SoulDraft {
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
+      autoTrackPrune: true,
     },
     permissions: { ...DEFAULT_SOUL_PERMISSIONS },
   };
@@ -177,6 +178,10 @@ export function normalizeSoulDraft(soul: SoulDraft): SoulDraft {
       ...(soul.proactive || {}),
       voiceNoteFrequency:
         soul.proactive?.voiceNoteFrequency || empty.proactive.voiceNoteFrequency,
+      autoTrackPrune:
+        typeof soul.proactive?.autoTrackPrune === 'boolean'
+          ? soul.proactive.autoTrackPrune
+          : true,
     },
     mindMap: normalizeMindMap(soul.mindMap),
     permissions: {
@@ -410,6 +415,10 @@ export function normalizeGeneratedSoulPayload(
       autoDiaryEnabled:
         typeof rawProactive.autoDiaryEnabled === 'boolean'
           ? rawProactive.autoDiaryEnabled
+          : true,
+      autoTrackPrune:
+        typeof rawProactive.autoTrackPrune === 'boolean'
+          ? rawProactive.autoTrackPrune
           : true,
     },
     mindMap,

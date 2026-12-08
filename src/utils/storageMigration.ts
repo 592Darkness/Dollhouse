@@ -299,6 +299,8 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
         autoDiaryEnabled:
           typeof rawPro.autoDiaryEnabled === 'boolean' ? rawPro.autoDiaryEnabled : true,
         googleCalendarSync: Boolean(rawPro.googleCalendarSync),
+        autoTrackPrune:
+          typeof rawPro.autoTrackPrune === 'boolean' ? rawPro.autoTrackPrune : true,
       };
     })(),
     permissions: {

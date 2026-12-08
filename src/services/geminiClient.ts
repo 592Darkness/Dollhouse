@@ -274,6 +274,77 @@ export async function consolidateSoulMemories(params: {
   );
 }
 
+export interface PostTurnExtractionResult {
+  newMemories: Array<{
+    summary: string;
+    category: MemoryCategory;
+    tier: MemoryTier;
+    importance: 1 | 2 | 3;
+  }>;
+  newGoals: string[];
+  newThreads: string[];
+  learnedFacts: string[];
+  newCalendarEvents: Array<{
+    title: string;
+    dateTimeISO: string;
+    endDateTimeISO?: string;
+    notes?: string;
+  }>;
+  completedGoals: string[];
+  resolvedThreads: string[];
+  completedEventIds: string[];
+  sharedNotesChanged: boolean;
+  updatedSharedNotes: string;
+  evolutionSummary: string;
+}
+
+export async function extractPostTurnTracking(params: {
+  soulName: string;
+  userName: string;
+  userMessage: string;
+  assistantReply: string;
+  currentDateTimeISO: string;
+  timeZone: string;
+  existingMemories: string[];
+  activeGoals: string[];
+  openThreads: string[];
+  learnedFacts: string[];
+  sharedNotes: string;
+  activeEvents: Array<{
+    id: string;
+    title: string;
+    dateTimeISO: string;
+    notes?: string;
+    source?: string;
+  }>;
+  signal?: AbortSignal;
+}): Promise<PostTurnExtractionResult> {
+  const { signal, ...body } = params;
+  const res = await fetchJsonWithRetry<Partial<PostTurnExtractionResult>>(
+    '/api/memory/post-turn-extract',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    'Post-turn tracking failed.',
+    { signal }
+  );
+  return {
+    newMemories: Array.isArray(res.newMemories) ? res.newMemories : [],
+    newGoals: Array.isArray(res.newGoals) ? res.newGoals : [],
+    newThreads: Array.isArray(res.newThreads) ? res.newThreads : [],
+    learnedFacts: Array.isArray(res.learnedFacts) ? res.learnedFacts : [],
+    newCalendarEvents: Array.isArray(res.newCalendarEvents) ? res.newCalendarEvents : [],
+    completedGoals: Array.isArray(res.completedGoals) ? res.completedGoals : [],
+    resolvedThreads: Array.isArray(res.resolvedThreads) ? res.resolvedThreads : [],
+    completedEventIds: Array.isArray(res.completedEventIds) ? res.completedEventIds : [],
+    sharedNotesChanged: Boolean(res.sharedNotesChanged),
+    updatedSharedNotes: typeof res.updatedSharedNotes === 'string' ? res.updatedSharedNotes : '',
+    evolutionSummary: typeof res.evolutionSummary === 'string' ? res.evolutionSummary : '',
+  };
+}
+
 export async function embedTexts(
   texts: string[],
   signal?: AbortSignal,
@@ -339,6 +410,8 @@ export async function fetchProactiveThoughtOrOutreach(params: {
   mood: string;
   directive?: string;
   timeSummary?: string;
+  upcomingSchedule?: string;
+  sharedNotes?: string;
   mode: 'thought' | 'outreach';
   recentTranscript?: string;
   signal?: AbortSignal;

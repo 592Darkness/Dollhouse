@@ -125,6 +125,16 @@ function fmtShortTime(isoOrDate: string): string {
   });
 }
 
+function isLiveEventExpired(startIso: string, endIso: string | undefined, nowMs: number): boolean {
+  if (endIso) {
+    const endMs = new Date(endIso).getTime();
+    if (!Number.isNaN(endMs)) return endMs <= nowMs;
+  }
+  const startMs = new Date(startIso).getTime();
+  if (Number.isNaN(startMs)) return false;
+  return startMs + 60 * 60000 <= nowMs;
+}
+
 export function compileLiveSoulContext(params: {
   soul: Pick<Soul, 'id' | 'name' | 'permissions'>;
   workspace?: WorkspaceContextSnapshot;
@@ -175,7 +185,10 @@ export function compileLiveSoulContext(params: {
           .join('\n');
       }
     } else if (meta.key === 'calendar' && workspace) {
-      const items = workspace.calendar.items.slice(0, 8);
+      const nowMs = Date.now();
+      const items = workspace.calendar.items
+        .filter((e) => !isLiveEventExpired(e.start, e.end, nowMs))
+        .slice(0, 8);
       itemCount = items.length;
       lastSynced = workspace.calendar.lastSynced;
       if (items.length > 0) {
@@ -232,7 +245,10 @@ export function compileLiveSoulContext(params: {
           .join('\n');
       }
     } else if (meta.key === 'icsCalendar' && personal?.icsCalendar) {
-      const items = (personal.icsCalendar.cachedEvents || []).slice(0, 8);
+      const nowMs = Date.now();
+      const items = (personal.icsCalendar.cachedEvents || [])
+        .filter((ev) => !isLiveEventExpired(ev.start, ev.end, nowMs))
+        .slice(0, 8);
       itemCount = items.length;
       lastSynced = personal.icsCalendar.lastSynced || null;
       if (items.length > 0) {

@@ -22,7 +22,7 @@ import type {
   JournalEntry,
   Soul,
 } from '../types/soul';
-import { buildTimeAwarenessContext } from '../utils/memoryEngine';
+import { buildTimeAwarenessContext, filterActiveCalendarEvents } from '../utils/memoryEngine';
 import { resolveSoulPortraitStage } from '../data/starterPortraits';
 import type { PendingCalendarAction } from './ConfirmCalendarModal';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -104,7 +104,10 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
   );
 
   const soulEvents = useMemo(
-    () => (activeSoul ? calendarEvents.filter((c) => c.soulId === activeSoul.id) : []),
+    () =>
+      activeSoul
+        ? filterActiveCalendarEvents(calendarEvents.filter((c) => c.soulId === activeSoul.id))
+        : [],
     [calendarEvents, activeSoul]
   );
 

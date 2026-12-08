@@ -70,20 +70,27 @@ export async function fetchGoogleCalendarEvents(soulId: string): Promise<Calenda
       summary?: string;
       description?: string;
       start?: { dateTime?: string; date?: string };
+      end?: { dateTime?: string; date?: string };
     }>;
   };
 
   return (data.items || [])
     .filter((item) => item.start?.dateTime || item.start?.date)
-    .map((item) => ({
-      id: `gcal-${item.id}`,
-      soulId,
-      title: item.summary || 'Busy Block',
-      dateTimeISO: item.start?.dateTime || new Date(`${item.start?.date}T09:00:00`).toISOString(),
-      notes: item.description ? item.description.slice(0, 140) : 'Synced from Google Calendar',
-      source: 'google' as const,
-      googleEventId: item.id,
-    }));
+    .map((item) => {
+      const endISO =
+        item.end?.dateTime ||
+        (item.end?.date ? new Date(`${item.end.date}T00:00:00`).toISOString() : undefined);
+      return {
+        id: `gcal-${item.id}`,
+        soulId,
+        title: item.summary || 'Busy Block',
+        dateTimeISO: item.start?.dateTime || new Date(`${item.start?.date}T09:00:00`).toISOString(),
+        ...(endISO ? { endDateTimeISO: endISO } : {}),
+        notes: item.description ? item.description.slice(0, 140) : 'Synced from Google Calendar',
+        source: 'google' as const,
+        googleEventId: item.id,
+      };
+    });
 }
 
 export async function createGoogleCalendarEvent(params: {

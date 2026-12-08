@@ -417,6 +417,10 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
           ? rawProactive.autoDiaryEnabled
           : true,
       googleCalendarSync: Boolean(rawProactive.googleCalendarSync),
+      autoTrackPrune:
+        typeof rawProactive.autoTrackPrune === 'boolean'
+          ? rawProactive.autoTrackPrune
+          : true,
     },
     permissions: normalizePermissions(pick('permissions')),
   };
@@ -509,9 +513,11 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
       if (!title) return null;
       const googleEventId = cleanStr(ev.googleEventId);
       const source: 'local' | 'google' = cleanStr(ev.source) === 'google' ? 'google' : 'local';
+      const endDateTimeISO = cleanStr(ev.endDateTimeISO);
       return {
         title,
         dateTimeISO: cleanStr(ev.dateTimeISO, new Date().toISOString()),
+        ...(endDateTimeISO ? { endDateTimeISO } : {}),
         notes: cleanStr(ev.notes),
         source,
         ...(googleEventId ? { googleEventId } : {}),
@@ -654,6 +660,7 @@ export function buildFullSoulUploadTemplate(): SoulEngineCardExport {
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
+      autoTrackPrune: true,
     },
     permissions: {
       ...DEFAULT_SOUL_PERMISSIONS,

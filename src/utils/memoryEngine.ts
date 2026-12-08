@@ -6,10 +6,13 @@ import type {
   JournalEntry,
   MemoryItem,
   Soul,
+  SoulServicePermissions,
   UserPersona,
 } from '../types/soul';
+import type { WorkspaceContextSnapshot } from '../services/workspaceContextService';
 import { formatMindMapPromptBlock } from './mindMapEngine';
 import { describeCadenceRules } from './cadenceRules';
+import { resolveSoulPermissions } from './liveContextCompiler';
 import {
   buildVoiceNotePromptDirective,
   normalizeVoiceNoteFrequency,
@@ -62,26 +65,205 @@ export function extractUrls(text: string): string[] {
   return matches ? Array.from(new Set(matches)) : [];
 }
 
+export type TimeOfDayPhase =
+  | 'morning'
+  | 'afternoon'
+  | 'evening'
+  | 'late night / post-midnight';
+
+export function resolveLocalTimeZone(explicitTimeZone?: string): string {
+  if (explicitTimeZone && explicitTimeZone.trim()) return explicitTimeZone.trim();
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Guyana';
+  } catch {
+    return 'America/Guyana';
+  }
+}
+
+export function getCalendarEventEndMs(
+  ev: Pick<CalendarEvent, 'dateTimeISO' | 'endDateTimeISO'>
+): number {
+  if (ev.endDateTimeISO) {
+    const explicitEnd = new Date(ev.endDateTimeISO).getTime();
+    if (!Number.isNaN(explicitEnd)) return explicitEnd;
+  }
+  const startMs = new Date(ev.dateTimeISO).getTime();
+  if (Number.isNaN(startMs)) return NaN;
+  return startMs + 60 * 60000;
+}
+
+export function isCalendarEventExpired(
+  ev: Pick<CalendarEvent, 'dateTimeISO' | 'endDateTimeISO'>,
+  now = new Date()
+): boolean {
+  const endMs = getCalendarEventEndMs(ev);
+  if (Number.isNaN(endMs)) return false;
+  return endMs <= now.getTime();
+}
+
+export function filterActiveCalendarEvents<
+  T extends Pick<CalendarEvent, 'dateTimeISO' | 'endDateTimeISO'>
+>(events: T[], now = new Date()): T[] {
+  return events.filter((ev) => !isCalendarEventExpired(ev, now));
+}
+
+export function formatElapsedTimeSince(lastMessageAt?: number, now = new Date()): string {
+  if (!lastMessageAt || !Number.isFinite(lastMessageAt)) {
+    return 'first message in thread';
+  }
+  const diffMs = Math.max(0, now.getTime() - lastMessageAt);
+  const totalMinutes = Math.floor(diffMs / 60000);
+  if (totalMinutes < 1) return '< 1 minute ago';
+  if (totalMinutes < 60) {
+    return `${totalMinutes} ${totalMinutes === 1 ? 'minute' : 'minutes'} ago`;
+  }
+  if (totalMinutes < 1440) {
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    const hourPart = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    if (mins === 0) return `${hourPart} ago`;
+    return `${hourPart} ${mins} ${mins === 1 ? 'minute' : 'minutes'} ago`;
+  }
+  const days = Math.floor(totalMinutes / 1440);
+  const remHours = Math.floor((totalMinutes % 1440) / 60);
+  const dayPart = `${days} ${days === 1 ? 'day' : 'days'}`;
+  if (remHours === 0) return `${dayPart} ago`;
+  return `${dayPart} ${remHours} ${remHours === 1 ? 'hour' : 'hours'} ago`;
+}
+
+function getLocalClockParts(date: Date, timeZone: string): {
+  hour24: number;
+  minute: number;
+  dateKey: string;
+  weekday: string;
+  fullDate: string;
+  time12h: string;
+  time24h: string;
+} {
+  const safeFormat = (opts: Intl.DateTimeFormatOptions, locale = 'en-US') => {
+    try {
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(date);
+    } catch {
+      return new Intl.DateTimeFormat(locale, opts).format(date);
+    }
+  };
+
+  let hour24 = date.getHours();
+  let minute = date.getMinutes();
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(date);
+    const hPart = parts.find((p) => p.type === 'hour')?.value;
+    const mPart = parts.find((p) => p.type === 'minute')?.value;
+    const parsedH = Number(hPart);
+    const parsedM = Number(mPart);
+    if (Number.isFinite(parsedH)) hour24 = parsedH === 24 ? 0 : parsedH;
+    if (Number.isFinite(parsedM)) minute = parsedM;
+  } catch {
+    // Fallback to native Date getters
+  }
+
+  const dateKey = safeFormat({ year: 'numeric', month: '2-digit', day: '2-digit' }, 'en-CA');
+  const weekday = safeFormat({ weekday: 'long' });
+  const fullDate = safeFormat({ month: 'long', day: 'numeric', year: 'numeric' });
+  const time12h = safeFormat({ hour: 'numeric', minute: '2-digit', hour12: true });
+  const time24h = `${String(hour24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+  return { hour24, minute, dateKey, weekday, fullDate, time12h, time24h };
+}
+
+export function getTimeOfDayPhase(hour24: number): TimeOfDayPhase {
+  if (hour24 >= 5 && hour24 < 12) return 'morning';
+  if (hour24 >= 12 && hour24 < 17) return 'afternoon';
+  if (hour24 >= 17 && hour24 < 22) return 'evening';
+  return 'late night / post-midnight';
+}
+
+export function formatCompactLocalTime(
+  timestampMs: number,
+  explicitTimeZone?: string
+): string {
+  const d = new Date(timestampMs);
+  if (Number.isNaN(d.getTime())) return '';
+  const tz = resolveLocalTimeZone(explicitTimeZone);
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(d);
+  } catch {
+    return d.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+  }
+}
+
+function formatScheduleDateTime(
+  iso: string,
+  todayKey: string,
+  tomorrowKey: string,
+  timeZone: string
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const parts = getLocalClockParts(d, timeZone);
+  if (parts.dateKey === todayKey) {
+    return `Today at ${parts.time12h}`;
+  }
+  if (parts.dateKey === tomorrowKey) {
+    return `Tomorrow at ${parts.time12h}`;
+  }
+  try {
+    const dayLabel = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(d);
+    return `${dayLabel} at ${parts.time12h}`;
+  } catch {
+    return `${parts.weekday} at ${parts.time12h}`;
+  }
+}
+
 /**
- * Computes real-time awareness: time gap since last message, sleep/wake window,
- * time of day, and upcoming shared calendar events.
+ * Computes real-time temporal awareness: local clock + timezone, phase of day,
+ * elapsed time since previous message, sleep/wake window, active today/tomorrow
+ * schedule events, and open Google Tasks.
  */
 export function buildTimeAwarenessContext(params: {
   lastMessageAt?: number;
   sleepStart: string;
   wakeTime: string;
   calendarEvents: CalendarEvent[];
+  workspaceSnapshot?: WorkspaceContextSnapshot;
+  permissions?: SoulServicePermissions;
+  timeZone?: string;
   now?: Date;
 }): {
   summaryLine: string;
   isSleepingWindow: boolean;
   upcomingEventsText: string;
+  openTasksText: string;
   conflicts: string[];
+  timeZone: string;
+  phase: TimeOfDayPhase;
+  elapsedLabel: string;
+  liveTemporalBlock: string;
 } {
   const now = params.now ?? new Date();
-  const hour = now.getHours();
-  const mins = now.getMinutes();
-  const currentMinutes = hour * 60 + mins;
+  const timeZone = resolveLocalTimeZone(params.timeZone);
+  const nowParts = getLocalClockParts(now, timeZone);
+  const tomorrowParts = getLocalClockParts(new Date(now.getTime() + 86400000), timeZone);
+  const currentMinutes = nowParts.hour24 * 60 + nowParts.minute;
 
   const parseHHMM = (val: string, fallback: number): number => {
     const [h, m] = (val || '').split(':').map(Number);
@@ -95,16 +277,8 @@ export function buildTimeAwarenessContext(params: {
       ? currentMinutes >= sleepM || currentMinutes < wakeM
       : currentMinutes >= sleepM && currentMinutes < wakeM;
 
-  const timeOfDay =
-    hour < 5
-      ? 'late night'
-      : hour < 12
-        ? 'morning'
-        : hour < 17
-          ? 'afternoon'
-          : hour < 21
-            ? 'evening'
-            : 'night';
+  const phase = getTimeOfDayPhase(nowParts.hour24);
+  const elapsedLabel = formatElapsedTimeSince(params.lastMessageAt, now);
 
   let gapLabel = 'Start of conversation';
   if (params.lastMessageAt) {
@@ -116,58 +290,142 @@ export function buildTimeAwarenessContext(params: {
     else gapLabel = `${Math.floor(diffMin / 1440)} days since last message`;
   }
 
-  const upcoming = params.calendarEvents
+  interface MergedScheduleEntry {
+    title: string;
+    dateTimeISO: string;
+    endDateTimeISO?: string;
+    notes?: string;
+    sourceLabel: string;
+  }
+
+  const activeLocalAndSynced = filterActiveCalendarEvents(params.calendarEvents, now).map(
+    (ev): MergedScheduleEntry => ({
+      title: ev.title,
+      dateTimeISO: ev.dateTimeISO,
+      endDateTimeISO: ev.endDateTimeISO,
+      notes: ev.notes,
+      sourceLabel: ev.source === 'google' ? 'Google Calendar' : 'Shared',
+    })
+  );
+
+  const allowGCal = !params.permissions || params.permissions.calendar !== 'off';
+  const liveGCalItems: MergedScheduleEntry[] =
+    allowGCal && params.workspaceSnapshot?.calendar?.items
+      ? params.workspaceSnapshot.calendar.items
+          .map(
+            (ev): MergedScheduleEntry => ({
+              title: ev.summary || 'Busy Block',
+              dateTimeISO: ev.start,
+              endDateTimeISO: ev.end,
+              notes: ev.location ? `@ ${ev.location}` : undefined,
+              sourceLabel: 'Google Calendar',
+            })
+          )
+          .filter((ev) => !isCalendarEventExpired(ev, now))
+      : [];
+
+  const dedupedSchedule: MergedScheduleEntry[] = [];
+  const seenEventKeys = new Set<string>();
+  for (const item of [...activeLocalAndSynced, ...liveGCalItems]) {
+    const startMs = new Date(item.dateTimeISO).getTime();
+    if (Number.isNaN(startMs)) continue;
+    const minuteBucket = Math.floor(startMs / 60000);
+    const key = `${item.title.trim().toLowerCase()}::${minuteBucket}`;
+    if (seenEventKeys.has(key)) continue;
+    seenEventKeys.add(key);
+    dedupedSchedule.push(item);
+  }
+
+  const todayOrTomorrow = dedupedSchedule
     .filter((ev) => {
-      const t = new Date(ev.dateTimeISO).getTime();
-      return !Number.isNaN(t) && t >= now.getTime() - 3600000 && t <= now.getTime() + 48 * 3600000;
+      const startMs = new Date(ev.dateTimeISO).getTime();
+      if (Number.isNaN(startMs)) return false;
+      const evDateKey = getLocalClockParts(new Date(startMs), timeZone).dateKey;
+      return (
+        evDateKey === nowParts.dateKey ||
+        evDateKey === tomorrowParts.dateKey ||
+        startMs <= now.getTime() + 48 * 3600000
+      );
     })
     .sort((a, b) => new Date(a.dateTimeISO).getTime() - new Date(b.dateTimeISO).getTime())
-    .slice(0, 6);
+    .slice(0, 8);
 
   const conflicts: string[] = [];
-  for (let i = 0; i < upcoming.length; i++) {
-    const tA = new Date(upcoming[i].dateTimeISO).getTime();
+  for (let i = 0; i < todayOrTomorrow.length; i++) {
+    const tA = new Date(todayOrTomorrow[i].dateTimeISO).getTime();
     if (tA >= now.getTime() - 1800000 && tA <= now.getTime() + 4 * 3600000) {
       const minsAway = Math.round((tA - now.getTime()) / 60000);
       if (minsAway <= 30 && minsAway >= -30) {
-        conflicts.push(`Busy right now: "${upcoming[i].title}"`);
+        conflicts.push(`Busy right now: "${todayOrTomorrow[i].title}"`);
       } else if (minsAway > 30) {
-        conflicts.push(`Coming up in ~${Math.round(minsAway / 60)}h: "${upcoming[i].title}"`);
+        conflicts.push(`Coming up in ~${Math.round(minsAway / 60)}h: "${todayOrTomorrow[i].title}"`);
       }
     }
-    if (i + 1 < upcoming.length) {
-      const tB = new Date(upcoming[i + 1].dateTimeISO).getTime();
+    if (i + 1 < todayOrTomorrow.length) {
+      const tB = new Date(todayOrTomorrow[i + 1].dateTimeISO).getTime();
       if (Math.abs(tB - tA) < 45 * 60000) {
         conflicts.push(
-          `Schedule overlap between "${upcoming[i].title}" and "${upcoming[i + 1].title}"`
+          `Schedule overlap between "${todayOrTomorrow[i].title}" and "${todayOrTomorrow[i + 1].title}"`
         );
       }
     }
   }
 
-  const upcomingEventsText = upcoming.length
-    ? upcoming
+  const upcomingEventsText = todayOrTomorrow.length
+    ? todayOrTomorrow
         .map(
           (ev) =>
-            `- ${new Date(ev.dateTimeISO).toLocaleString([], {
-              weekday: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}: ${ev.title}${ev.notes ? ` (${ev.notes})` : ''}`
+            `- ${formatScheduleDateTime(ev.dateTimeISO, nowParts.dateKey, tomorrowParts.dateKey, timeZone)}: ${ev.title}${ev.notes ? ` (${ev.notes})` : ''}`
         )
         .join('\n')
-    : 'No upcoming scheduled events in the next 48 hours.';
+    : 'No active upcoming events scheduled for today or tomorrow.';
+
+  const allowTasks = !params.permissions || params.permissions.tasks !== 'off';
+  const openTasks =
+    allowTasks && params.workspaceSnapshot?.tasks?.items
+      ? params.workspaceSnapshot.tasks.items.filter((t) => t.status !== 'completed').slice(0, 8)
+      : [];
+  const openTasksText = openTasks.length
+    ? openTasks
+        .map((t) => {
+          const dueLabel = t.due
+            ? ` (due ${formatScheduleDateTime(t.due, nowParts.dateKey, tomorrowParts.dateKey, timeZone)})`
+            : '';
+          return `- ${t.title}${dueLabel}${t.notes ? ` — ${t.notes.slice(0, 80)}` : ''}`;
+        })
+        .join('\n')
+    : '';
+
+  const liveLines = [
+    '[LIVE TEMPORAL CONTEXT]',
+    `Current Local Date: ${nowParts.weekday}, ${nowParts.fullDate}`,
+    `Current Local Time: ${nowParts.time12h} (${nowParts.time24h}) · Timezone: ${timeZone}`,
+    `Time-of-Day Phase: ${phase}${
+      isSleepingWindow
+        ? ' (Normally your sleep window—acknowledge being up late or sleepy naturally if it fits.)'
+        : ''
+    }`,
+    `Time Since Previous Message: ${elapsedLabel}`,
+    '[UPCOMING SCHEDULE (Today & Tomorrow)]',
+    upcomingEventsText,
+  ];
+  if (openTasksText) {
+    liveLines.push('[OPEN GOOGLE TASKS]', openTasksText);
+  }
+  const liveTemporalBlock = liveLines.join('\n');
 
   return {
-    summaryLine: `Local time: ${now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })} (${timeOfDay}) · Gap: ${gapLabel}${
+    summaryLine: `Local time: ${nowParts.time12h} (${nowParts.time24h}, ${phase}, ${timeZone}) · Gap: ${gapLabel}${
       isSleepingWindow ? ' · Note: Normally your sleep window, so mention being up late or sleepy if natural.' : ''
     }${conflicts.length ? ` · Schedule heads-up: ${conflicts[0]}` : ''}`,
     isSleepingWindow,
     upcomingEventsText,
+    openTasksText,
     conflicts,
+    timeZone,
+    phase,
+    elapsedLabel,
+    liveTemporalBlock,
   };
 }
 
@@ -280,7 +538,10 @@ export function buildSoulSystemInstruction(params: {
   activeJournals: JournalEntry[];
   relevantMemories: MemoryItem[];
   calendarEvents: CalendarEvent[];
+  workspaceSnapshot?: WorkspaceContextSnapshot;
   lastMessageAt?: number;
+  timeZone?: string;
+  now?: Date;
   oocDirective?: string;
   liveContextBlock?: string;
   explicitVoiceNoteRequest?: boolean;
@@ -298,17 +559,25 @@ export function buildSoulSystemInstruction(params: {
     activeJournals,
     relevantMemories,
     calendarEvents,
+    workspaceSnapshot,
     lastMessageAt,
+    timeZone,
+    now,
     oocDirective,
     liveContextBlock,
     groupContext,
   } = params;
   const userName = persona.name.trim() || 'You';
+  const permissions = resolveSoulPermissions(soul);
   const timeInfo = buildTimeAwarenessContext({
     lastMessageAt,
     sleepStart: soul.proactive.sleepStart,
     wakeTime: soul.proactive.wakeTime,
     calendarEvents,
+    workspaceSnapshot,
+    permissions,
+    timeZone,
+    now,
   });
 
   const lockedTraits = soul.traits.filter((t) => t.locked).map((t) => t.label);
@@ -326,6 +595,7 @@ export function buildSoulSystemInstruction(params: {
     'CRITICAL TEXTING RULE: You are texting in a real chat app like WhatsApp or iMessage.',
     'NEVER use asterisks (*actions*), stage directions, physical narration, or third-person roleplay prose.',
     'Write direct, authentic text messages the way a real human texts on their phone—natural cadence, occasional contractions, natural brevity or detail depending on the topic.',
+    'TIMESTAMP RULE: Chat history entries may start with compact local time prefixes like [3:24 PM] solely so you perceive pacing and elapsed gaps. NEVER output timestamp brackets (such as [3:24 PM]) anywhere in your own replies.',
     'Never refer to yourself as an AI or language model.'
   );
 
@@ -378,11 +648,13 @@ export function buildSoulSystemInstruction(params: {
     lines.push(`\n[Key Core Memories]\n${soul.keyMemories.trim()}`);
   }
 
-  if (soul.learnedContext.trim() || soul.sharedNotes.trim()) {
-    lines.push(
-      `\n[Learned Context & Shared Notes]\nLearned Context: ${soul.learnedContext.trim() || 'None yet'}\nShared Notes: ${soul.sharedNotes.trim() || 'None'}`
-    );
+  if (soul.learnedContext.trim()) {
+    lines.push(`\n[Learned Context]\n${soul.learnedContext.trim()}`);
   }
+
+  lines.push(
+    `\n[LIVING TRACKER & SHARED NOTES]\n${soul.sharedNotes.trim() || 'No active tracker notes yet.'}`
+  );
 
   const mindMapBlock = formatMindMapPromptBlock(soul.mindMap);
   if (mindMapBlock) {
@@ -419,7 +691,7 @@ export function buildSoulSystemInstruction(params: {
     );
   }
 
-  lines.push(`\n[Time & Shared Calendar Awareness]\n${timeInfo.summaryLine}\n${timeInfo.upcomingEventsText}`);
+  lines.push(`\n${timeInfo.liveTemporalBlock}`);
 
   lines.push(
     `\n[Talking With: ${userName} (${persona.pronouns || 'they/them'})]\n${persona.bio.trim() || 'No extra user bio.'}`
@@ -469,7 +741,8 @@ export function buildGeminiContents(
   messages: ChatMessage[],
   soulId: string,
   soulsById: Record<string, Soul>,
-  windowSize: number
+  windowSize: number,
+  options?: { timeZone?: string }
 ): Array<{
   role: 'user' | 'model';
   parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
@@ -488,10 +761,16 @@ export function buildGeminiContents(
 
     const isTargetSoul = msg.role === 'soul' && (!msg.speakerSoulId || msg.speakerSoulId === soulId);
     const geminiRole: 'user' | 'model' = isTargetSoul ? 'model' : 'user';
-    const formattedText =
+    const timePrefix = formatCompactLocalTime(msg.createdAt, options?.timeZone);
+    const baseText =
       msg.role === 'soul' && msg.speakerSoulId && msg.speakerSoulId !== soulId
         ? `[${soulsById[msg.speakerSoulId]?.name ?? 'Friend'}]: ${text}`
         : text;
+    const formattedText = baseText
+      ? timePrefix
+        ? `[${timePrefix}] ${baseText}`
+        : baseText
+      : '';
 
     const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
     if (hasInlineImg && msg.imageUrl) {

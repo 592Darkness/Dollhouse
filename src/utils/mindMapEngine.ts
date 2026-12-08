@@ -107,21 +107,73 @@ export function normalizeMindMap(raw: unknown, now = Date.now()): MindMapState {
   };
 }
 
+function normalizeMatchText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/['"`’“”.,!?;:()\[\]{}\-—–/]+/g, ' ')
+    .replace(/\b(the|a|an|to|for|of|with|on|in|at|my|our|their|user)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenizeMeaningful(text: string): string[] {
+  return normalizeMatchText(text)
+    .split(' ')
+    .filter((token) => token.length >= 2);
+}
+
+export function isSemanticListMatch(existingItem: string, candidateItem: string): boolean {
+  const rawExisting = existingItem.trim().toLowerCase();
+  const rawCandidate = candidateItem.trim().toLowerCase();
+  if (!rawExisting || !rawCandidate) return false;
+  if (rawExisting === rawCandidate) return true;
+
+  const normExisting = normalizeMatchText(existingItem);
+  const normCandidate = normalizeMatchText(candidateItem);
+  if (!normExisting || !normCandidate) return false;
+  if (normExisting === normCandidate) return true;
+
+  if (normCandidate.length >= 4 && normExisting.includes(normCandidate)) return true;
+  if (normExisting.length >= 4 && normCandidate.includes(normExisting)) return true;
+
+  const eTokens = tokenizeMeaningful(existingItem);
+  const cTokens = tokenizeMeaningful(candidateItem);
+  if (eTokens.length >= 2 && cTokens.length >= 2) {
+    const eSet = new Set(eTokens);
+    let hits = 0;
+    for (const tok of cTokens) {
+      if (eSet.has(tok)) hits += 1;
+    }
+    const minLen = Math.min(eTokens.length, cTokens.length);
+    if (hits >= 2 && hits / minLen >= 0.75) return true;
+  }
+
+  return false;
+}
+
 function mergeLists(
   existing: string[],
   additions: string[] | undefined,
   removals: string[] | undefined,
   maxItems: number
-): { merged: string[]; changed: boolean; addedCount: number } {
-  const removeKeys = new Set((removals || []).map((r) => r.trim().toLowerCase()).filter(Boolean));
+): { merged: string[]; changed: boolean; addedCount: number; removedCount: number } {
+  const cleanRemovals = (removals || []).map((r) => String(r || '').trim()).filter(Boolean);
+  const shouldRemove = (item: string) =>
+    cleanRemovals.some((rem) => isSemanticListMatch(item, rem));
+
   const seen = new Set<string>();
   const next: string[] = [];
+  let removedCount = 0;
 
   for (const item of existing) {
     const clean = item.trim();
     if (!clean) continue;
+    if (shouldRemove(clean)) {
+      removedCount += 1;
+      continue;
+    }
     const key = clean.toLowerCase();
-    if (removeKeys.has(key) || seen.has(key)) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
     next.push(clean);
   }
@@ -130,8 +182,10 @@ function mergeLists(
   for (const raw of additions || []) {
     const clean = String(raw || '').trim();
     if (!clean) continue;
+    if (shouldRemove(clean)) continue;
     const key = clean.toLowerCase();
-    if (seen.has(key) || removeKeys.has(key)) continue;
+    if (seen.has(key)) continue;
+    if (next.some((existingItem) => isSemanticListMatch(existingItem, clean))) continue;
     seen.add(key);
     next.push(clean);
     addedCount += 1;
@@ -140,10 +194,11 @@ function mergeLists(
   const trimmed = next.slice(-maxItems);
   const changed =
     addedCount > 0 ||
+    removedCount > 0 ||
     trimmed.length !== existing.length ||
     trimmed.some((v, i) => v !== existing[i]);
 
-  return { merged: trimmed, changed, addedCount };
+  return { merged: trimmed, changed, addedCount, removedCount };
 }
 
 /**
@@ -189,7 +244,9 @@ export function mergeCumulativeMindMap(
     const fallbackParts: string[] = [];
     if (beliefsRes.addedCount > 0) fallbackParts.push(`+${beliefsRes.addedCount} belief`);
     if (goalsRes.addedCount > 0) fallbackParts.push(`+${goalsRes.addedCount} goal`);
+    if (goalsRes.removedCount > 0) fallbackParts.push(`-${goalsRes.removedCount} completed goal`);
     if (threadsRes.addedCount > 0) fallbackParts.push(`+${threadsRes.addedCount} open thread`);
+    if (threadsRes.removedCount > 0) fallbackParts.push(`-${threadsRes.removedCount} resolved thread`);
     if (factsRes.addedCount > 0) fallbackParts.push(`+${factsRes.addedCount} learned fact`);
     if (layersChanged.includes('emotionalTrajectory')) fallbackParts.push('mood shift');
     if (layersChanged.includes('relationshipDynamic')) fallbackParts.push('dynamic evolved');

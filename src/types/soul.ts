@@ -55,6 +55,7 @@ export interface ProactiveConfig {
   allowCalls: boolean;
   autoDiaryEnabled: boolean;
   googleCalendarSync: boolean;
+  autoTrackPrune?: boolean;
 }
 
 export type MindMapLayerKey =
@@ -226,6 +227,7 @@ export interface CalendarEvent {
   soulId: string;
   title: string;
   dateTimeISO: string;
+  endDateTimeISO?: string;
   notes: string;
   source?: 'local' | 'google';
   googleEventId?: string;

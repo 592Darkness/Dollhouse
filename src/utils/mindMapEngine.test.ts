@@ -71,3 +71,28 @@ test('mergeCumulativeMindMap appends and deepens without wiping existing entries
   assert.equal(evolved.evolutionLog[0].timestamp, 3000);
   assert.ok(formatMindMapPromptBlock(evolved).includes('Music helps process stress'));
 });
+
+test('mergeCumulativeMindMap prunes completed goals and resolved threads with resilient phrasing matches', () => {
+  const initial = mergeCumulativeMindMap(
+    createEmptyMindMap(1000),
+    {
+      activeGoals: ['Finish the ceiling repair upstairs', 'Launch client portfolio site'],
+      openThreads: ['Waiting on portrait upload for Maya', 'Send the June invoice'],
+    },
+    2000
+  );
+
+  const pruned = mergeCumulativeMindMap(
+    initial,
+    {
+      resolvedGoals: ['ceiling repair', 'client portfolio site'],
+      resolvedThreads: ['portrait upload', 'June invoice'],
+      evolutionSummary: 'Cleared finished ceiling repair, portrait setup, invoice, and site launch.',
+    },
+    3000
+  );
+
+  assert.deepEqual(pruned.activeGoals, []);
+  assert.deepEqual(pruned.openThreads, []);
+  assert.ok(pruned.evolutionLog[0].summary.includes('Cleared finished ceiling repair'));
+});

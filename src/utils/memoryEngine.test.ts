@@ -6,7 +6,12 @@ import {
   buildTimeAwarenessContext,
   cosineSimilarity,
   extractUrls,
+  filterActiveCalendarEvents,
+  formatCompactLocalTime,
+  formatElapsedTimeSince,
+  getTimeOfDayPhase,
   inferExpressionFromText,
+  isCalendarEventExpired,
   isWithinQuietHours,
   matchJournalEntries,
   retrieveRelevantMemories,
@@ -355,4 +360,178 @@ test('context retrieval and prompt builder preserve ALL pinned items and cap non
   assert.equal(prompt.includes('Triggered Lore 7:'), false);
   assert.equal(prompt.includes('Dynamic espresso studio memory 6'), false);
   assert.equal(prompt.includes('Dynamic espresso studio memory 7'), false);
+});
+
+test('buildSoulSystemInstruction injects [LIVE TEMPORAL CONTEXT], elapsed time, phases, and anti-bracket rule', () => {
+  const guyanaNow = new Date('2026-12-08T19:24:00.000Z'); // 3:24 PM America/Guyana (UTC-4)
+  const fourHours18MinAgo = guyanaNow.getTime() - (4 * 60 + 18) * 60000;
+
+  const prompt = buildSoulSystemInstruction({
+    soul: {
+      ...sampleSoul,
+      sharedNotes: '- Ceiling repair quote due Friday\n- Test warm 2700K LEDs',
+    },
+    persona: samplePersona,
+    settings: sampleSettings,
+    activeJournals: [],
+    relevantMemories: [],
+    calendarEvents: [],
+    lastMessageAt: fourHours18MinAgo,
+    timeZone: 'America/Guyana',
+    now: guyanaNow,
+  });
+
+  assert.ok(prompt.includes('[LIVE TEMPORAL CONTEXT]'));
+  assert.ok(prompt.includes('Tuesday, December 8, 2026'));
+  assert.ok(prompt.includes('3:24 PM (15:24)'));
+  assert.ok(prompt.includes('America/Guyana'));
+  assert.ok(prompt.includes('Time-of-Day Phase: afternoon'));
+  assert.ok(prompt.includes('Time Since Previous Message: 4 hours 18 minutes ago'));
+  assert.ok(prompt.includes('NEVER output timestamp brackets'));
+  assert.ok(prompt.includes('[LIVING TRACKER & SHARED NOTES]'));
+  assert.ok(prompt.includes('Ceiling repair quote due Friday'));
+
+  assert.equal(formatElapsedTimeSince(undefined, guyanaNow), 'first message in thread');
+  assert.equal(formatElapsedTimeSince(guyanaNow.getTime() - 3 * 60000, guyanaNow), '3 minutes ago');
+  assert.equal(getTimeOfDayPhase(2), 'late night / post-midnight');
+  assert.equal(getTimeOfDayPhase(9), 'morning');
+  assert.equal(getTimeOfDayPhase(14), 'afternoon');
+  assert.equal(getTimeOfDayPhase(19), 'evening');
+});
+
+test('buildGeminiContents includes compact local time prefixes on history entries', () => {
+  const msgTime = new Date('2026-12-08T19:24:00.000Z').getTime(); // 3:24 PM America/Guyana
+  const contents = buildGeminiContents(
+    [
+      {
+        id: 'm1',
+        role: 'user',
+        variants: ['Heading out now'],
+        activeVariantIndex: 0,
+        createdAt: msgTime,
+      },
+      {
+        id: 'm2',
+        role: 'soul',
+        speakerSoulId: sampleSoul.id,
+        variants: ['Safe travels!'],
+        activeVariantIndex: 0,
+        createdAt: msgTime + 60000,
+      },
+    ],
+    sampleSoul.id,
+    { [sampleSoul.id]: sampleSoul },
+    10,
+    { timeZone: 'America/Guyana' }
+  );
+  assert.equal(formatCompactLocalTime(msgTime, 'America/Guyana'), '3:24 PM');
+  assert.equal(contents[0].parts[0].text, '[3:24 PM] Heading out now');
+  assert.equal(contents[1].parts[0].text, '[3:25 PM] Safe travels!');
+});
+
+test('time-based expiration filters past events while injecting today/tomorrow schedule and Google Tasks', () => {
+  const now = new Date('2026-12-08T18:00:00.000Z'); // 2:00 PM America/Guyana
+  const expiredNoEnd = {
+    id: 'ev-past-default',
+    soulId: sampleSoul.id,
+    title: 'Morning Standup',
+    dateTimeISO: '2026-12-08T16:30:00.000Z', // ended at 17:30Z (+1h) <= 18:00Z
+    notes: '',
+  };
+  const expiredWithEnd = {
+    id: 'ev-past-end',
+    soulId: sampleSoul.id,
+    title: 'Lunch Errand',
+    dateTimeISO: '2026-12-08T17:15:00.000Z',
+    endDateTimeISO: '2026-12-08T17:45:00.000Z', // explicit end <= 18:00Z
+    notes: '',
+  };
+  const activeUpcoming = {
+    id: 'ev-upcoming',
+    soulId: sampleSoul.id,
+    title: 'Zoe Portfolio Review',
+    dateTimeISO: '2026-12-08T20:00:00.000Z', // 4:00 PM Guyana
+    notes: 'Today',
+  };
+
+  assert.equal(isCalendarEventExpired(expiredNoEnd, now), true);
+  assert.equal(isCalendarEventExpired(expiredWithEnd, now), true);
+  assert.equal(isCalendarEventExpired(activeUpcoming, now), false);
+  assert.deepEqual(
+    filterActiveCalendarEvents([expiredNoEnd, expiredWithEnd, activeUpcoming], now).map((e) => e.id),
+    ['ev-upcoming']
+  );
+
+  const prompt = buildSoulSystemInstruction({
+    soul: {
+      ...sampleSoul,
+      permissions: {
+        gmail: 'off',
+        calendar: 'read',
+        tasks: 'read',
+        drive: 'off',
+        contacts: 'off',
+        icsCalendar: 'off',
+        github: 'off',
+        localNotes: 'off',
+        customWebhook: 'off',
+      },
+    },
+    persona: samplePersona,
+    settings: sampleSettings,
+    activeJournals: [],
+    relevantMemories: [],
+    calendarEvents: [expiredNoEnd, expiredWithEnd, activeUpcoming],
+    workspaceSnapshot: {
+      gmail: { items: [], lastSynced: null },
+      calendar: {
+        lastSynced: now.getTime(),
+        items: [
+          {
+            id: 'g-past',
+            summary: 'Old Sync Call',
+            start: '2026-12-08T15:00:00.000Z',
+            end: '2026-12-08T15:30:00.000Z',
+          },
+          {
+            id: 'g-tomorrow',
+            summary: 'Contractor Walkthrough',
+            start: '2026-12-09T14:00:00.000Z', // Tomorrow 10:00 AM Guyana
+            end: '2026-12-09T15:00:00.000Z',
+          },
+        ],
+      },
+      tasks: {
+        lastSynced: now.getTime(),
+        items: [
+          {
+            id: 't-open',
+            title: 'Send invoice to client',
+            status: 'needsAction',
+            due: '2026-12-08T21:00:00.000Z',
+            updated: '2026-12-08T18:00:00.000Z',
+          },
+          {
+            id: 't-done',
+            title: 'Already completed task',
+            status: 'completed',
+            updated: '2026-12-08T17:00:00.000Z',
+          },
+        ],
+      },
+      drive: { items: [], selectedIds: [], lastSynced: null },
+      contacts: { items: [], lastSynced: null },
+    },
+    timeZone: 'America/Guyana',
+    now,
+  });
+
+  assert.ok(prompt.includes('Zoe Portfolio Review'));
+  assert.ok(prompt.includes('Contractor Walkthrough'));
+  assert.equal(prompt.includes('Morning Standup'), false);
+  assert.equal(prompt.includes('Lunch Errand'), false);
+  assert.equal(prompt.includes('Old Sync Call'), false);
+  assert.ok(prompt.includes('[OPEN GOOGLE TASKS]'));
+  assert.ok(prompt.includes('Send invoice to client'));
+  assert.equal(prompt.includes('Already completed task'), false);
 });

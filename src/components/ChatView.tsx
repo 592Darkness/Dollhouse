@@ -58,10 +58,12 @@ import {
   buildSoulSystemInstruction,
   buildTimeAwarenessContext,
   extractUrls,
+  filterActiveCalendarEvents,
   getActiveMessageText,
   inferExpressionFromText,
   isWithinQuietHours,
   matchJournalEntries,
+  resolveLocalTimeZone,
   retrieveRelevantMemories,
 } from '../utils/memoryEngine';
 import {
@@ -89,6 +91,7 @@ import {
 } from '../utils/groupOrchestrator';
 import {
   embedTexts,
+  extractPostTurnTracking,
   fetchProactiveThoughtOrOutreach,
   fetchSoulReaction,
   fetchUrlPreview,
@@ -96,6 +99,7 @@ import {
   streamSoulReply,
   synthesizeVoiceNote,
   transcribeVoiceNote,
+  type PostTurnExtractionResult,
   type RetryStatusInfo,
 } from '../services/geminiClient';
 import { uid } from '../hooks/useSoulEngineStore';
@@ -157,6 +161,7 @@ interface ChatViewProps {
   onOpenCall: () => void;
   onToggleInspector: () => void;
   onAutoConsolidate: (soul: Soul, recentMessages: ChatMessage[]) => void;
+  onApplyPostTurnExtraction?: (soulId: string, extraction: PostTurnExtractionResult) => void;
   onOutreachDispatched?: (soul: Soul, previewText: string, messageId: string) => void;
 }
 
@@ -199,6 +204,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenCall,
   onToggleInspector,
   onAutoConsolidate,
+  onApplyPostTurnExtraction,
   onOutreachDispatched,
 }) => {
   const [draft, setDraft] = useState('');
@@ -225,6 +231,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const abortRef = useRef<AbortController | null>(null);
   const isProcessingRef = useRef(false);
+  const postTurnRanIdsRef = useRef<Set<string>>(new Set());
   const lastFailedPromptRef = useRef<string | null>(null);
   const latestMessagesRef = useRef<ChatMessage[]>(messages);
   latestMessagesRef.current = messages;
@@ -432,6 +439,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           sleepStart: activeSoul.proactive.sleepStart,
           wakeTime: activeSoul.proactive.wakeTime,
           calendarEvents: calendarEvents.filter((c) => c.soulId === activeSoul.id),
+          workspaceSnapshot: getWorkspaceSnapshot(),
+          permissions: resolveSoulPermissions(activeSoul),
         });
 
         const roll = Math.random();
@@ -441,7 +450,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           userName: persona.name,
           mood: activeSoul.mindMap.emotionalTrajectory || 'Calm',
           directive: activeSoul.proactive.directive,
-          timeSummary: timeCtx.summaryLine,
+          timeSummary: timeCtx.liveTemporalBlock,
+          upcomingSchedule: timeCtx.upcomingEventsText,
+          sharedNotes: activeSoul.sharedNotes,
           mode: 'outreach',
           recentTranscript,
         });
@@ -613,7 +624,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
       );
 
       const speakerEvents = calendarEvents.filter((c) => c.soulId === speaker.id);
-      const lastMsgAt = historyMessages[historyMessages.length - 1]?.createdAt;
+      const lastEntry = historyMessages[historyMessages.length - 1];
+      const isJustSentUserTurn =
+        !options?.regenerateMessageId &&
+        lastEntry?.role === 'user' &&
+        Date.now() - lastEntry.createdAt < 15000;
+      const previousThreadMsg = isJustSentUserTurn
+        ? historyMessages[historyMessages.length - 2]
+        : lastEntry;
+      const lastMsgAt = previousThreadMsg?.createdAt;
       const workspaceSnapshot = getWorkspaceSnapshot();
       const compiledLive = compileLiveSoulContext({
         soul: speaker,
@@ -632,6 +651,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         activeJournals,
         relevantMemories,
         calendarEvents: speakerEvents,
+        workspaceSnapshot,
         lastMessageAt: lastMsgAt,
         oocDirective: options?.oocDirective,
         liveContextBlock: compiledLive.promptBlock,
@@ -772,6 +792,48 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ...(proposals.length > 0 ? { actionProposals: proposals } : {}),
       };
       onAppendMessage(target, replyMsg);
+
+      if (
+        !activeGroup &&
+        !options?.oocDirective &&
+        !options?.regenerateMessageId &&
+        speaker.proactive.autoTrackPrune !== false &&
+        onApplyPostTurnExtraction &&
+        !postTurnRanIdsRef.current.has(replyMsg.id)
+      ) {
+        postTurnRanIdsRef.current.add(replyMsg.id);
+        const currentTimeZone = resolveLocalTimeZone();
+        const activeEventsForExtraction = filterActiveCalendarEvents(speakerEvents).map((ev) => ({
+          id: ev.id,
+          title: ev.title,
+          dateTimeISO: ev.dateTimeISO,
+          notes: ev.notes,
+          source: ev.source || 'local',
+        }));
+        void extractPostTurnTracking({
+          soulName: speaker.name,
+          userName: persona.name.trim() || 'User',
+          userMessage: queryHint,
+          assistantReply: cleanReply,
+          currentDateTimeISO: new Date().toISOString(),
+          timeZone: currentTimeZone,
+          existingMemories: memories
+            .filter((m) => m.soulId === speaker.id)
+            .slice(0, 24)
+            .map((m) => m.summary),
+          activeGoals: speaker.mindMap.activeGoals,
+          openThreads: speaker.mindMap.openThreads,
+          learnedFacts: speaker.mindMap.learnedFacts,
+          sharedNotes: speaker.sharedNotes || '',
+          activeEvents: activeEventsForExtraction,
+        })
+          .then((extraction) => {
+            onApplyPostTurnExtraction(speaker.id, extraction);
+          })
+          .catch(() => {
+            // Silent non-blocking post-turn tracking
+          });
+      }
 
       if (
         !activeGroup &&
@@ -1097,6 +1159,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       sleepStart: activeSoul.proactive.sleepStart,
       wakeTime: activeSoul.proactive.wakeTime,
       calendarEvents: calendarEvents.filter((c) => c.soulId === activeSoul.id),
+      workspaceSnapshot: getWorkspaceSnapshot(),
+      permissions: resolveSoulPermissions(activeSoul),
     });
 
     if (mode === 'thought') {
@@ -1105,7 +1169,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           soulName: activeSoul.name,
           userName: persona.name,
           mood: activeSoul.mindMap.emotionalTrajectory || 'Calm',
-          timeSummary: timeCtx.summaryLine,
+          timeSummary: timeCtx.liveTemporalBlock,
+          upcomingSchedule: timeCtx.upcomingEventsText,
+          sharedNotes: activeSoul.sharedNotes,
           mode: 'thought',
         });
         if (res.thought) setThoughtBubble(res.thought);
@@ -1123,7 +1189,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         userName: persona.name,
         mood: activeSoul.mindMap.emotionalTrajectory || 'Calm',
         directive: activeSoul.proactive.directive,
-        timeSummary: timeCtx.summaryLine,
+        timeSummary: timeCtx.liveTemporalBlock,
+        upcomingSchedule: timeCtx.upcomingEventsText,
+        sharedNotes: activeSoul.sharedNotes,
         mode: 'outreach',
         recentTranscript,
       });
@@ -1153,12 +1221,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setIsGeneratingVoiceNote(true);
     try {
       const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      const timeCtx = buildTimeAwarenessContext({
+        lastMessageAt: messages[messages.length - 1]?.createdAt,
+        sleepStart: activeSoul.proactive.sleepStart,
+        wakeTime: activeSoul.proactive.wakeTime,
+        calendarEvents: calendarEvents.filter((c) => c.soulId === activeSoul.id),
+        workspaceSnapshot: getWorkspaceSnapshot(),
+        permissions: resolveSoulPermissions(activeSoul),
+      });
       const res = await fetchProactiveThoughtOrOutreach({
         soulName: activeSoul.name,
         userName: persona.name,
         mood: activeSoul.mindMap.emotionalTrajectory || 'Warm',
         directive:
           'Send a natural spoken WhatsApp voice note reply with warm conversational cadence.',
+        timeSummary: timeCtx.liveTemporalBlock,
+        upcomingSchedule: timeCtx.upcomingEventsText,
+        sharedNotes: activeSoul.sharedNotes,
         mode: 'outreach',
         recentTranscript: lastUser ? getActiveMessageText(lastUser) : 'Just checking in',
       });

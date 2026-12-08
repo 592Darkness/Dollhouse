@@ -626,6 +626,219 @@ ${recentTranscript}`,
   }
 });
 
+function parseLooseJsonObject(rawText: string): Record<string, unknown> {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return {};
+  try {
+    return JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    const match = trimmed.match(/\{[\s\S]*\}/);
+    if (match) {
+      return JSON.parse(match[0]) as Record<string, unknown>;
+    }
+    throw new Error('Could not parse JSON from model response.');
+  }
+}
+
+// 2b. Autonomous Post-Turn Living Tracker, Mind Map & Event Pruning (High-RPD Lite Model)
+app.post('/api/memory/post-turn-extract', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is missing.' });
+      return;
+    }
+
+    const {
+      soulName,
+      userName,
+      userMessage,
+      assistantReply,
+      currentDateTimeISO,
+      timeZone,
+      existingMemories,
+      activeGoals,
+      openThreads,
+      learnedFacts,
+      sharedNotes,
+      activeEvents,
+    } = req.body as {
+      soulName: string;
+      userName: string;
+      userMessage: string;
+      assistantReply: string;
+      currentDateTimeISO?: string;
+      timeZone?: string;
+      existingMemories?: string[];
+      activeGoals?: string[];
+      openThreads?: string[];
+      learnedFacts?: string[];
+      sharedNotes?: string;
+      activeEvents?: Array<{
+        id: string;
+        title: string;
+        dateTimeISO: string;
+        notes?: string;
+        source?: string;
+      }>;
+    };
+
+    if (!assistantReply?.trim() && !userMessage?.trim()) {
+      res.status(400).json({ error: 'User message or assistant reply is required.' });
+      return;
+    }
+
+    const ac = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
+
+    const eventsList =
+      (activeEvents || [])
+        .slice(0, 15)
+        .map(
+          (ev) =>
+            `- [id=${ev.id}] (${ev.source || 'local'}) "${ev.title}" @ ${ev.dateTimeISO}${ev.notes ? ` — ${ev.notes}` : ''}`
+        )
+        .join('\n') || 'None';
+
+    const promptText = `You are a quiet background memory & task lifecycle extractor for "${soulName}" chatting with "${userName || 'User'}".
+Current local reference time: ${currentDateTimeISO || new Date().toISOString()} (${timeZone || 'America/Guyana'}).
+
+Current Active State:
+- Active Goals: ${(activeGoals || []).join(' | ') || 'None'}
+- Open Threads: ${(openThreads || []).join(' | ') || 'None'}
+- Learned Facts: ${(learnedFacts || []).slice(0, 20).join(' | ') || 'None'}
+- Living Tracker (sharedNotes):
+${sharedNotes?.trim() || '(empty)'}
+- Active Schedule Events:
+${eventsList}
+- Existing Memories (DO NOT duplicate):
+${(existingMemories || []).slice(0, 24).map((m) => `- ${m}`).join('\n') || 'None'}
+
+Latest Exchange to Analyze:
+${userName || 'User'}: ${userMessage || '(no text)'}
+${soulName}: ${assistantReply || '(no text)'}
+
+Instructions:
+1. Extract ONLY genuinely new durable facts, preferences, commitments, reminders, or milestone episodes into newMemories (0-3 items), newGoals (0-2), newThreads (0-2), learnedFacts (0-3). Skip trivial chitchat and avoid duplicates of any existing item above.
+2. Only add newCalendarEvents (0-2) if a concrete future commitment/reminder/appointment has a clear date/time that you can resolve to an ISO 8601 timestamp relative to ${currentDateTimeISO || new Date().toISOString()} (${timeZone || 'America/Guyana'}).
+3. COMPLETION & PRUNING (Critical): Detect BOTH:
+   - Explicit confirmation ("I finished that", "done with the ceiling repair", "sent the invoice", "checked it off")
+   - Implicit contextual completion ("just got back from Zoe's event", "client loved the site we just launched", discussing a newly uploaded portrait that resolves a portrait/setup thread).
+   List finished items in completedGoals (matching Active Goals), resolvedThreads (matching Open Threads), and completedEventIds (exact event "id" from Active Schedule Events, primarily local events).
+4. LIVING TRACKER (sharedNotes): Set sharedNotesChanged=true ONLY if a new ongoing tracker/reminder should be added OR completed/done bullets/lines should be stripped from sharedNotes. When sharedNotesChanged=true, output the clean complete updatedSharedNotes keeping remaining active items intact and removing finished ones cleanly (output "" if all notes are now cleared). If nothing changed in sharedNotes, set sharedNotesChanged=false and updatedSharedNotes="".
+5. Set evolutionSummary to a brief 1-sentence log note if any item was added or pruned, else "".`;
+
+    const runWithLite = async () => {
+      const response = await withAutoRetry(
+        () =>
+          ai.models.generateContent({
+            model: DEFAULT_CHAT_MODEL,
+            contents: promptText,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  newMemories: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        summary: { type: Type.STRING },
+                        category: { type: Type.STRING },
+                        tier: { type: Type.STRING },
+                        importance: { type: Type.INTEGER },
+                      },
+                      required: ['summary', 'category', 'tier', 'importance'],
+                    },
+                  },
+                  newGoals: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  newThreads: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  learnedFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  newCalendarEvents: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        dateTimeISO: { type: Type.STRING },
+                        endDateTimeISO: { type: Type.STRING },
+                        notes: { type: Type.STRING },
+                      },
+                      required: ['title', 'dateTimeISO'],
+                    },
+                  },
+                  completedGoals: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  resolvedThreads: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  completedEventIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  sharedNotesChanged: { type: Type.BOOLEAN },
+                  updatedSharedNotes: { type: Type.STRING },
+                  evolutionSummary: { type: Type.STRING },
+                },
+                required: [
+                  'newMemories',
+                  'newGoals',
+                  'newThreads',
+                  'learnedFacts',
+                  'newCalendarEvents',
+                  'completedGoals',
+                  'resolvedThreads',
+                  'completedEventIds',
+                  'sharedNotesChanged',
+                  'updatedSharedNotes',
+                  'evolutionSummary',
+                ],
+              },
+            },
+          }),
+        { signal: ac.signal, maxRetries: 1 }
+      );
+      return parseLooseJsonObject(response.text || '{}');
+    };
+
+    const runWithGemmaFallback = async () => {
+      const response = await ai.models.generateContent({
+        model: 'gemma-4-31b',
+        contents: `${promptText}
+
+Return ONLY valid JSON with keys:
+{
+  "newMemories": [{"summary": string, "category": "fact"|"episode"|"preference"|"relationship", "tier": "medium"|"long", "importance": 1|2|3}],
+  "newGoals": string[],
+  "newThreads": string[],
+  "learnedFacts": string[],
+  "newCalendarEvents": [{"title": string, "dateTimeISO": string, "endDateTimeISO"?: string, "notes"?: string}],
+  "completedGoals": string[],
+  "resolvedThreads": string[],
+  "completedEventIds": string[],
+  "sharedNotesChanged": boolean,
+  "updatedSharedNotes": string,
+  "evolutionSummary": string
+}`,
+      });
+      return parseLooseJsonObject(response.text || '{}');
+    };
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = await runWithLite();
+    } catch (liteErr) {
+      if (isRateLimitOrQuotaError(liteErr) && !ac.signal.aborted) {
+        parsed = await runWithGemmaFallback();
+      } else {
+        throw liteErr;
+      }
+    }
+
+    res.json(parsed);
+  } catch (err) {
+    const formatted = formatApiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
 // 3. Vector Embeddings for Semantic Recall
 app.post('/api/memory/embed', async (req, res) => {
   try {
@@ -772,12 +985,24 @@ app.post('/api/soul/thought', async (req, res) => {
       res.status(500).json({ error: 'GEMINI_API_KEY is missing.' });
       return;
     }
-    const { soulName, userName, mood, directive, timeSummary, mode, recentTranscript } = req.body as {
+    const {
+      soulName,
+      userName,
+      mood,
+      directive,
+      timeSummary,
+      upcomingSchedule,
+      sharedNotes,
+      mode,
+      recentTranscript,
+    } = req.body as {
       soulName: string;
       userName: string;
       mood: string;
       directive?: string;
       timeSummary?: string;
+      upcomingSchedule?: string;
+      sharedNotes?: string;
       mode: 'thought' | 'outreach';
       recentTranscript?: string;
     };
@@ -792,7 +1017,7 @@ app.post('/api/soul/thought', async (req, res) => {
         () =>
           ai.models.generateContent({
             model: DEFAULT_CHAT_MODEL,
-            contents: `Write a quick 1-sentence unspoken inner thought bubble for ${soulName} right now (mood: ${mood}, ${timeSummary || ''}) about ${userName || 'the user'} or their day. Keep it natural and concise.`,
+            contents: `Write a quick 1-sentence unspoken inner thought bubble for ${soulName} right now (mood: ${mood}, ${timeSummary || ''}) about ${userName || 'the user'} or their day. Keep it natural and concise. Never output timestamp brackets like [3:24 PM].`,
             config: {
               thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
@@ -808,12 +1033,15 @@ app.post('/api/soul/thought', async (req, res) => {
         ai.models.generateContent({
           model: DEFAULT_CHAT_MODEL,
           contents: `Send a natural unprompted WhatsApp text to ${userName || 'your friend'}.
-Time awareness: ${timeSummary || 'Today'}
+Live temporal context:
+${timeSummary || 'Today'}
+${upcomingSchedule ? `\nActive schedule:\n${upcomingSchedule}` : ''}
+${sharedNotes?.trim() ? `\nLiving Tracker & Shared Notes:\n${sharedNotes.trim()}` : ''}
 Proactive directive: ${directive || 'Quick casual check-in'}
 Recent chat context:
 ${recentTranscript || 'No recent messages.'}`,
           config: {
-            systemInstruction: `You are ${soulName} sending a spontaneous WhatsApp text. Keep it 1-2 short, natural sentences with zero asterisks or roleplay.`,
+            systemInstruction: `You are ${soulName} sending a spontaneous WhatsApp text. Keep it 1-2 short, natural sentences with zero asterisks or roleplay, and NEVER output timestamp brackets like [3:24 PM] in your message.`,
             thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           },
         }),

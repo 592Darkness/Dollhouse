@@ -158,6 +158,7 @@ export default function App() {
     addCalendarEvent,
     deleteCalendarEvent,
     upsertGoogleCalendarEvents,
+    applyPostTurnExtraction,
     replaceEntireState,
     createGroupRoom,
     updateGroupRoom,
@@ -771,6 +772,7 @@ export default function App() {
               onOpenCall={handleOpenVoiceCall}
               onToggleInspector={() => setMobileInspectorOpen(true)}
               onAutoConsolidate={handleConsolidateForSoul}
+              onApplyPostTurnExtraction={applyPostTurnExtraction}
               onOutreachDispatched={handleOutreachDispatched}
             />
           )}

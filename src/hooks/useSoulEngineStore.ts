@@ -27,6 +27,7 @@ import {
   clearSoulMemoriesRemote,
   clearSoulMessages,
   deleteCalendarEventRow,
+  deleteCalendarEventsBatch,
   deleteChatBranchRow,
   deleteChatShortcutRow,
   deleteDiaryRow,
@@ -67,7 +68,14 @@ import {
   hydrateBootCloudStateIntoLocal,
   hydrateCloudStateIntoLocal,
 } from '../utils/supabaseSyncUtils';
-import { createEmptyMindMap, mergeCumulativeMindMap, type MindMapPatch } from '../utils/mindMapEngine';
+import {
+  createEmptyMindMap,
+  isSemanticListMatch,
+  mergeCumulativeMindMap,
+  type MindMapPatch,
+} from '../utils/mindMapEngine';
+import { isCalendarEventExpired } from '../utils/memoryEngine';
+import type { PostTurnExtractionResult } from '../services/geminiClient';
 import {
   SOUL_ENGINE_STORAGE_KEY,
   cleanupLegacyIndexedDbStores,
@@ -620,6 +628,7 @@ export function useSoulEngineStore(
         writeCachedSoulBundle(scope, safeBundle);
       }
 
+      purgeExpiredLocalEventsInternal(hydrated);
       scheduleLegacyPortraitScrubSweep(hydrated.souls);
 
       setCloudSync({
@@ -1489,6 +1498,206 @@ export function useSoulEngineStore(
     );
   };
 
+  const purgeExpiredLocalEventsInternal = useCallback(
+    (sourceState?: SoulEngineState) => {
+      const nowDate = new Date();
+      const targetState = sourceState || stateRef.current;
+      const expiredLocalIds = targetState.calendarEvents
+        .filter((ev) => ev.source !== 'google' && isCalendarEventExpired(ev, nowDate))
+        .map((ev) => ev.id);
+
+      if (expiredLocalIds.length === 0) return;
+
+      const expiredSet = new Set(expiredLocalIds);
+      const affectedSoulIds = Array.from(
+        new Set(
+          targetState.calendarEvents
+            .filter((ev) => expiredSet.has(ev.id))
+            .map((ev) => ev.soulId)
+        )
+      );
+
+      const next = commitState((prev) => ({
+        ...prev,
+        calendarEvents: prev.calendarEvents.filter((ev) => !expiredSet.has(ev.id)),
+      }));
+
+      for (const id of expiredLocalIds) {
+        dirtyTrackerRef.current.unmarkCalendarEvent(id);
+      }
+      for (const sid of affectedSoulIds) {
+        syncCacheForSoul(next, sid);
+      }
+      enqueueCloudWrite((client, uidValue) =>
+        deleteCalendarEventsBatch(client, uidValue, expiredLocalIds)
+      );
+    },
+    [commitState, enqueueCloudWrite, syncCacheForSoul]
+  );
+
+  useEffect(() => {
+    purgeExpiredLocalEventsInternal();
+  }, [purgeExpiredLocalEventsInternal]);
+
+  const applyPostTurnExtraction = (soulId: string, extraction: PostTurnExtractionResult) => {
+    const now = Date.now();
+    const nowDate = new Date(now);
+    const currentSoul = stateRef.current.souls.find((s) => s.id === soulId);
+    if (!currentSoul) return;
+
+    const existingSoulMemories = stateRef.current.memories.filter((m) => m.soulId === soulId);
+    const createdMemories: MemoryItem[] = [];
+    for (const rawMem of extraction.newMemories || []) {
+      const summary = String(rawMem?.summary || '').trim();
+      if (!summary) continue;
+      const alreadyExists =
+        existingSoulMemories.some((m) => isSemanticListMatch(m.summary, summary)) ||
+        createdMemories.some((m) => isSemanticListMatch(m.summary, summary));
+      if (alreadyExists) continue;
+      const cat =
+        rawMem.category === 'fact' ||
+        rawMem.category === 'episode' ||
+        rawMem.category === 'preference' ||
+        rawMem.category === 'relationship'
+          ? rawMem.category
+          : 'fact';
+      const tier = rawMem.tier === 'medium' || rawMem.tier === 'long' ? rawMem.tier : 'medium';
+      const imp = rawMem.importance === 1 || rawMem.importance === 2 || rawMem.importance === 3 ? rawMem.importance : 2;
+      createdMemories.push({
+        id: uid('mem'),
+        soulId,
+        summary,
+        category: cat,
+        tier,
+        importance: imp,
+        pinned: false,
+        createdAt: now,
+      });
+    }
+
+    const existingEventKeys = new Set(
+      stateRef.current.calendarEvents
+        .filter((ev) => ev.soulId === soulId)
+        .map((ev) => {
+          const t = new Date(ev.dateTimeISO).getTime();
+          const bucket = Number.isNaN(t) ? ev.dateTimeISO : String(Math.floor(t / 60000));
+          return `${ev.title.trim().toLowerCase()}::${bucket}`;
+        })
+    );
+
+    const createdEvents: CalendarEvent[] = [];
+    for (const rawEv of extraction.newCalendarEvents || []) {
+      const title = String(rawEv?.title || '').trim();
+      const rawStart = String(rawEv?.dateTimeISO || '').trim();
+      if (!title || !rawStart) continue;
+      const parsedStart = new Date(rawStart);
+      if (Number.isNaN(parsedStart.getTime())) continue;
+      const dateTimeISO = parsedStart.toISOString();
+      let endDateTimeISO: string | undefined;
+      if (rawEv.endDateTimeISO) {
+        const parsedEnd = new Date(rawEv.endDateTimeISO);
+        if (!Number.isNaN(parsedEnd.getTime())) {
+          endDateTimeISO = parsedEnd.toISOString();
+        }
+      }
+      const candidate: CalendarEvent = {
+        id: uid('cal'),
+        soulId,
+        title,
+        dateTimeISO,
+        ...(endDateTimeISO ? { endDateTimeISO } : {}),
+        notes: String(rawEv?.notes || '').trim(),
+        source: 'local',
+      };
+      if (isCalendarEventExpired(candidate, nowDate)) continue;
+      const key = `${title.toLowerCase()}::${Math.floor(parsedStart.getTime() / 60000)}`;
+      if (existingEventKeys.has(key)) continue;
+      existingEventKeys.add(key);
+      createdEvents.push(candidate);
+    }
+
+    const completedEventSet = new Set(
+      (extraction.completedEventIds || []).map((id) => String(id || '').trim()).filter(Boolean)
+    );
+    const removedLocalEventIds = stateRef.current.calendarEvents
+      .filter(
+        (ev) =>
+          ev.soulId === soulId &&
+          ev.source !== 'google' &&
+          (completedEventSet.has(ev.id) || isCalendarEventExpired(ev, nowDate))
+      )
+      .map((ev) => ev.id);
+    const removedEventSet = new Set(removedLocalEventIds);
+
+    const nextMindMap = mergeCumulativeMindMap(
+      currentSoul.mindMap,
+      {
+        activeGoals: extraction.newGoals,
+        resolvedGoals: extraction.completedGoals,
+        openThreads: extraction.newThreads,
+        resolvedThreads: extraction.resolvedThreads,
+        learnedFacts: extraction.learnedFacts,
+        evolutionSummary: extraction.evolutionSummary,
+      },
+      now
+    );
+
+    const mindMapChanged =
+      nextMindMap.lastUpdatedAt !== currentSoul.mindMap.lastUpdatedAt ||
+      nextMindMap.evolutionLog.length !== currentSoul.mindMap.evolutionLog.length ||
+      nextMindMap.activeGoals.length !== currentSoul.mindMap.activeGoals.length ||
+      nextMindMap.openThreads.length !== currentSoul.mindMap.openThreads.length ||
+      nextMindMap.learnedFacts.length !== currentSoul.mindMap.learnedFacts.length;
+
+    const cleanNextSharedNotes = (extraction.updatedSharedNotes || '').trim();
+    const sharedNotesChanged =
+      Boolean(extraction.sharedNotesChanged) &&
+      cleanNextSharedNotes !== (currentSoul.sharedNotes || '').trim();
+
+    if (
+      createdMemories.length === 0 &&
+      createdEvents.length === 0 &&
+      removedLocalEventIds.length === 0 &&
+      !mindMapChanged &&
+      !sharedNotesChanged
+    ) {
+      return;
+    }
+
+    const next = commitState((prev) => ({
+      ...prev,
+      memories: createdMemories.length > 0 ? [...createdMemories, ...prev.memories] : prev.memories,
+      calendarEvents: [
+        ...createdEvents,
+        ...prev.calendarEvents.filter((ev) => !removedEventSet.has(ev.id)),
+      ],
+      souls: prev.souls.map((s) =>
+        s.id === soulId
+          ? {
+              ...s,
+              ...(mindMapChanged ? { mindMap: nextMindMap } : {}),
+              ...(sharedNotesChanged ? { sharedNotes: cleanNextSharedNotes } : {}),
+              updatedAt: now,
+            }
+          : s
+      ),
+    }));
+
+    syncCacheForSoul(next, soulId);
+    const tracker = dirtyTrackerRef.current;
+    for (const m of createdMemories) tracker.markMemoryDirty(m.id);
+    for (const ev of createdEvents) tracker.markCalendarEventDirty(ev.id);
+    for (const id of removedLocalEventIds) tracker.unmarkCalendarEvent(id);
+    if (mindMapChanged) tracker.markMindMapDirty(soulId);
+    if (sharedNotesChanged) tracker.markSoulDirty(soulId, { portraitChanged: false });
+    if (removedLocalEventIds.length > 0) {
+      enqueueCloudWrite((client, uidValue) =>
+        deleteCalendarEventsBatch(client, uidValue, removedLocalEventIds)
+      );
+    }
+    scheduleDebouncedCloudSync();
+  };
+
   const replaceEntireState = (nextState: unknown) => {
     const migrated = migrateLegacyState(nextState, INITIAL_SOUL_ENGINE_STATE);
     const scope = getSoulCacheScope(userIdRef.current);
@@ -1819,6 +2028,8 @@ export function useSoulEngineStore(
     addCalendarEvent,
     deleteCalendarEvent,
     upsertGoogleCalendarEvents,
+    purgeExpiredCalendarEvents: purgeExpiredLocalEventsInternal,
+    applyPostTurnExtraction,
     replaceEntireState,
     createGroupRoom,
     updateGroupRoom,

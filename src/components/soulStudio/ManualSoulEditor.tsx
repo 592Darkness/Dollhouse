@@ -2045,6 +2045,36 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   />
                 </div>
 
+                {/* Auto-Track & Prune Goals/Events Toggle */}
+                <div className="pt-3 border-t border-[#27272F] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                      <label htmlFor="ms-auto-track-prune" className="cursor-pointer">
+                        Auto-Track &amp; Prune Goals/Events
+                      </label>
+                      <HelpTip
+                        title="Auto-Track & Prune"
+                        body="Silently extracts new facts, commitments, and reminders after each turn and automatically clears achieved goals, resolved threads, and completed events."
+                      />
+                    </div>
+                    <p className="text-xs text-[#71717A] mt-0.5">
+                      Keeps shared notes, Mind Map goals, and local events self-cleaning in the background.
+                    </p>
+                  </div>
+                  <input
+                    id="ms-auto-track-prune"
+                    type="checkbox"
+                    checked={form.proactive.autoTrackPrune !== false}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        proactive: { ...p.proactive, autoTrackPrune: e.target.checked },
+                      }))
+                    }
+                    className="h-5 w-5 accent-[#D94A56] cursor-pointer"
+                  />
+                </div>
+
                 {/* Voice Notes Toggle & Segmented Frequency Selector */}
                 <div className="pt-3 border-t border-[#27272F] space-y-3">
                   <div className="flex items-center justify-between gap-3">

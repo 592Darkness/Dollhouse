@@ -20,6 +20,7 @@ import {
 } from '../types/soul';
 import { normalizeMindMap } from './mindMapEngine';
 import { getActiveMessageText } from './memoryEngine';
+import { mergeSoulBundleIntoState, type HydratedSoulBundle } from './soulCache';
 
 export interface SupabaseProfileRow {
   id: string;
@@ -231,6 +232,31 @@ export interface CloudStateSnapshot {
   settingsRow: CloudUserSettingsPayload | null;
 }
 
+export interface JoinedSupabaseSoulRow extends SupabaseSoulRow {
+  mind_maps?: SupabaseMindMapRow[] | SupabaseMindMapRow | null;
+  memories?: SupabaseMemoryRow[] | null;
+  diaries?: SupabaseDiaryRow[] | null;
+  calendar_events?: SupabaseCalendarEventRow[] | null;
+  chat_branches?: SupabaseChatBranchRow[] | null;
+}
+
+export interface DeserializedSoulJoinResult {
+  soul: Soul;
+  memories: MemoryItem[];
+  diaries: DiaryEntry[];
+  calendarEvents: CalendarEvent[];
+  branches: ChatBranch[];
+}
+
+export interface BootCloudSnapshot {
+  souls: Soul[];
+  groups: GroupRoom[];
+  personas: UserPersona[];
+  shortcuts: ChatShortcut[];
+  settingsRow: CloudUserSettingsPayload | null;
+  activeSoulId: string;
+}
+
 export interface MigrationPlan {
   soulsToUpsert: SupabaseSoulRow[];
   mindMapsToUpsert: SupabaseMindMapRow[];
@@ -304,6 +330,52 @@ export function deserializeSoulRow(row: Partial<SupabaseSoulRow>): Soul | null {
     },
     createdAt: createdMs,
     updatedAt: updatedMs,
+  };
+}
+
+export function deserializeJoinedSoulRow(
+  row: Partial<JoinedSupabaseSoulRow>
+): DeserializedSoulJoinResult | null {
+  const baseSoul = deserializeSoulRow(row);
+  if (!baseSoul) return null;
+
+  const rawMindMaps = row.mind_maps;
+  const mindMapRow = Array.isArray(rawMindMaps) ? rawMindMaps[0] : rawMindMaps;
+  const parsedMindMap = mindMapRow ? deserializeMindMapRow(mindMapRow) : null;
+
+  const soul: Soul = parsedMindMap
+    ? {
+        ...baseSoul,
+        mindMap: normalizeMindMap(parsedMindMap, parsedMindMap.lastUpdatedAt),
+      }
+    : baseSoul;
+
+  const memories = (Array.isArray(row.memories) ? row.memories : [])
+    .map(deserializeMemoryRow)
+    .filter((m): m is MemoryItem => Boolean(m))
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const diaries = (Array.isArray(row.diaries) ? row.diaries : [])
+    .map(deserializeDiaryRow)
+    .filter((d): d is DiaryEntry => Boolean(d))
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const calendarEvents = (Array.isArray(row.calendar_events) ? row.calendar_events : [])
+    .map(deserializeCalendarEventRow)
+    .filter((c): c is CalendarEvent => Boolean(c))
+    .sort((a, b) => a.dateTimeISO.localeCompare(b.dateTimeISO));
+
+  const branches = (Array.isArray(row.chat_branches) ? row.chat_branches : [])
+    .map(deserializeChatBranchRow)
+    .filter((b): b is ChatBranch => Boolean(b))
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  return {
+    soul,
+    memories,
+    diaries,
+    calendarEvents,
+    branches,
   };
 }
 
@@ -851,6 +923,149 @@ export function hydrateCloudStateIntoLocal(
       : localState.settings,
     personalContext,
   };
+}
+
+/**
+ * Hydrates the lightweight cloud boot snapshot (roster, groups, personas, shortcuts, settings)
+ * plus optional active Soul bundle into local state while preserving other Souls' SWR caches
+ * and local-only secrets.
+ */
+export function hydrateBootCloudStateIntoLocal(
+  boot: BootCloudSnapshot,
+  localState: SoulEngineState,
+  activeBundle?: HydratedSoulBundle | null
+): SoulEngineState {
+  const remoteSettings = boot.settingsRow;
+  const remoteSoulIds = new Set(boot.souls.map((s) => s.id));
+
+  const souls = boot.souls.map((soul) => {
+    const cloudPerms = remoteSettings?.perSoulPermissions?.[soul.id];
+    return {
+      ...soul,
+      permissions: {
+        ...DEFAULT_SOUL_PERMISSIONS,
+        ...(soul.permissions || {}),
+        ...(cloudPerms || {}),
+      },
+    };
+  });
+
+  const localPersonal: PersonalContextHubState = localState.personalContext || {
+    icsCalendar: { url: '', label: '', cachedEvents: [] },
+    github: { username: '', token: '' },
+    localNotes: [],
+    customWebhook: { url: '', bearerToken: '' },
+  };
+
+  const personalContext: PersonalContextHubState = {
+    icsCalendar: {
+      ...localPersonal.icsCalendar,
+      url: remoteSettings?.connectors?.icsCalendar?.url || localPersonal.icsCalendar.url,
+      label: remoteSettings?.connectors?.icsCalendar?.label || localPersonal.icsCalendar.label || '',
+      lastSynced:
+        remoteSettings?.connectors?.icsCalendar?.lastSynced ?? localPersonal.icsCalendar.lastSynced,
+    },
+    github: {
+      ...localPersonal.github,
+      username: remoteSettings?.connectors?.github?.username || localPersonal.github.username,
+      lastSynced:
+        remoteSettings?.connectors?.github?.lastSynced ?? localPersonal.github.lastSynced,
+      token: localPersonal.github.token || '',
+    },
+    localNotes: localPersonal.localNotes || [],
+    customWebhook: {
+      ...localPersonal.customWebhook,
+      url: remoteSettings?.connectors?.customWebhook?.url || localPersonal.customWebhook.url,
+      lastSynced:
+        remoteSettings?.connectors?.customWebhook?.lastSynced ??
+        localPersonal.customWebhook.lastSynced,
+      bearerToken: localPersonal.customWebhook.bearerToken || '',
+    },
+  };
+
+  const activeSoulId =
+    boot.activeSoulId && souls.some((s) => s.id === boot.activeSoulId)
+      ? boot.activeSoulId
+      : remoteSettings?.activeSoulId && souls.some((s) => s.id === remoteSettings.activeSoulId)
+        ? remoteSettings.activeSoulId
+        : souls[0]?.id || '';
+
+  const activeGroupId =
+    remoteSettings?.activeGroupId &&
+    boot.groups.some((g) => g.id === remoteSettings.activeGroupId)
+      ? remoteSettings.activeGroupId
+      : null;
+
+  const personas = boot.personas.length > 0 ? boot.personas : localState.personas;
+  const activePersonaId =
+    remoteSettings?.activePersonaId &&
+    personas.some((p) => p.id === remoteSettings.activePersonaId)
+      ? remoteSettings.activePersonaId
+      : personas[0]?.id || localState.activePersonaId;
+
+  const shortcuts = boot.shortcuts.length > 0 ? boot.shortcuts : localState.shortcuts;
+
+  const prunedThreads: Record<string, ChatMessage[]> = {};
+  for (const [sid, list] of Object.entries(localState.threads)) {
+    if (remoteSoulIds.has(sid)) {
+      prunedThreads[sid] = list;
+    }
+  }
+
+  let nextState: SoulEngineState = {
+    ...localState,
+    souls,
+    activeSoulId,
+    threads: prunedThreads,
+    groups: boot.groups,
+    activeGroupId,
+    personas,
+    activePersonaId,
+    shortcuts,
+    memories: localState.memories.filter((m) => remoteSoulIds.has(m.soulId)),
+    diaries: localState.diaries.filter((d) => remoteSoulIds.has(d.soulId)),
+    journals: localState.journals.filter(
+      (j) => j.soulId === 'global' || remoteSoulIds.has(j.soulId)
+    ),
+    calendarEvents: localState.calendarEvents.filter((c) => remoteSoulIds.has(c.soulId)),
+    branches: localState.branches.filter((b) => remoteSoulIds.has(b.soulId)),
+    settings: remoteSettings?.appSettings
+      ? {
+          ...localState.settings,
+          ...remoteSettings.appSettings,
+          autoSpeak: Boolean(
+            remoteSettings.appSettings.autoSpeak ?? localState.settings.autoSpeak
+          ),
+        }
+      : localState.settings,
+    personalContext,
+  };
+
+  if (activeBundle) {
+    nextState = mergeSoulBundleIntoState(nextState, activeBundle, {
+      preserveAlreadyLoadedOlderMessages: true,
+    });
+    const perms = remoteSettings?.perSoulPermissions?.[activeBundle.soulId];
+    if (perms) {
+      nextState = {
+        ...nextState,
+        souls: nextState.souls.map((s) =>
+          s.id === activeBundle.soulId
+            ? {
+                ...s,
+                permissions: {
+                  ...DEFAULT_SOUL_PERMISSIONS,
+                  ...(s.permissions || {}),
+                  ...perms,
+                },
+              }
+            : s
+        ),
+      };
+    }
+  }
+
+  return nextState;
 }
 
 /**

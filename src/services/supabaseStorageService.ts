@@ -22,6 +22,7 @@ import {
   deserializeDiaryRow,
   deserializeGroupMessageRow,
   deserializeGroupRow,
+  deserializeJoinedSoulRow,
   deserializeJournalRow,
   deserializeMemoryRow,
   deserializeMessageRow,
@@ -42,8 +43,10 @@ import {
   serializeMindMapRow,
   serializePersonaRow,
   serializeSoulRow,
+  type BootCloudSnapshot,
   type CloudStateSnapshot,
   type CloudUserSettingsPayload,
+  type JoinedSupabaseSoulRow,
   type SupabaseCalendarEventRow,
   type SupabaseChatBranchRow,
   type SupabaseChatShortcutRow,
@@ -59,9 +62,36 @@ import {
   type SupabaseSoulRow,
   type SupabaseUserSettingsRow,
 } from '../utils/supabaseSyncUtils';
+import { SOUL_LATEST_MESSAGES_LIMIT, type HydratedSoulBundle } from '../utils/soulCache';
 
 const MIGRATION_FLAG_PREFIX = 'soul_engine_cloud_migrated_v2_';
 export const SOUL_ASSETS_BUCKET = 'soul-assets';
+
+export const SUPABASE_INDEX_OPTIMIZATION_SQL = `-- Soul Engine Idempotent Index Optimization Snippet
+-- Paste and run safely in the Supabase SQL Editor (safe to re-run; zero data loss).
+
+-- Composite indexes for paginated & chronological Soul threads and memories
+create index if not exists messages_soul_created_desc_idx
+  on public.messages (soul_id, created_at desc);
+
+create index if not exists memories_soul_created_desc_idx
+  on public.memories (soul_id, created_at desc);
+
+-- Soul-scoped lookup & PostgREST foreign-key join indexes
+create index if not exists journals_soul_id_idx
+  on public.journals (soul_id);
+
+create index if not exists diaries_soul_id_idx
+  on public.diaries (soul_id);
+
+create index if not exists calendar_events_soul_id_idx
+  on public.calendar_events (soul_id);
+
+create index if not exists mind_maps_soul_id_idx
+  on public.mind_maps (soul_id);
+
+create index if not exists chat_branches_soul_id_idx
+  on public.chat_branches (soul_id);`;
 
 export const SUPABASE_SCHEMA_SQL = `-- Soul Engine Production Supabase Postgres Schema, Triggers, Storage & Row Level Security
 -- Safe & idempotent: can be pasted and re-run cleanly in Supabase SQL Editor without losing data.
@@ -193,6 +223,9 @@ create table if not exists public.messages (
 create index if not exists messages_user_soul_created_idx
   on public.messages (user_id, soul_id, created_at asc);
 
+create index if not exists messages_soul_created_desc_idx
+  on public.messages (soul_id, created_at desc);
+
 alter table public.messages enable row level security;
 
 drop policy if exists "Users can manage own messages" on public.messages;
@@ -272,6 +305,9 @@ create table if not exists public.mind_maps (
     on delete cascade
 );
 
+create index if not exists mind_maps_soul_id_idx
+  on public.mind_maps (soul_id);
+
 alter table public.mind_maps enable row level security;
 
 drop policy if exists "Users can manage own mind maps" on public.mind_maps;
@@ -309,6 +345,9 @@ create table if not exists public.memories (
 create index if not exists memories_user_soul_created_idx
   on public.memories (user_id, soul_id, created_at desc);
 
+create index if not exists memories_soul_created_desc_idx
+  on public.memories (soul_id, created_at desc);
+
 create index if not exists memories_user_soul_pinned_idx
   on public.memories (user_id, soul_id, pinned);
 
@@ -344,6 +383,9 @@ create table if not exists public.journals (
 create index if not exists journals_user_soul_created_idx
   on public.journals (user_id, soul_id, created_at desc);
 
+create index if not exists journals_soul_id_idx
+  on public.journals (soul_id);
+
 alter table public.journals enable row level security;
 
 drop policy if exists "Users can manage own journals" on public.journals;
@@ -378,6 +420,9 @@ create table if not exists public.diaries (
 
 create index if not exists diaries_user_soul_created_idx
   on public.diaries (user_id, soul_id, created_at desc);
+
+create index if not exists diaries_soul_id_idx
+  on public.diaries (soul_id);
 
 alter table public.diaries enable row level security;
 
@@ -415,6 +460,9 @@ create table if not exists public.calendar_events (
 create index if not exists calendar_events_user_soul_time_idx
   on public.calendar_events (user_id, soul_id, date_time_iso asc);
 
+create index if not exists calendar_events_soul_id_idx
+  on public.calendar_events (soul_id);
+
 alter table public.calendar_events enable row level security;
 
 drop policy if exists "Users can manage own calendar events" on public.calendar_events;
@@ -447,6 +495,9 @@ create table if not exists public.chat_branches (
 
 create index if not exists chat_branches_user_soul_created_idx
   on public.chat_branches (user_id, soul_id, created_at desc);
+
+create index if not exists chat_branches_soul_id_idx
+  on public.chat_branches (soul_id);
 
 alter table public.chat_branches enable row level security;
 
@@ -926,6 +977,226 @@ export async function fetchUserCloudState(
       personas,
       shortcuts,
       settingsRow,
+    };
+  });
+}
+
+/**
+ * Fetches a page of 1-on-1 Soul messages ordered newest-first in the DB (using the
+ * `(soul_id, created_at DESC)` index) and returned in ascending chronological order.
+ * Requests `limit + 1` rows so `hasOlderMessages` is known without an extra COUNT(*).
+ */
+export async function fetchPaginatedSoulMessages(
+  client: SupabaseClient,
+  userId: string,
+  soulId: string,
+  options?: { limit?: number; beforeCreatedAtIso?: string }
+): Promise<{ messages: ChatMessage[]; hasOlderMessages: boolean }> {
+  const limit = Math.max(1, options?.limit ?? SOUL_LATEST_MESSAGES_LIMIT);
+  return withSupabaseRetry(async () => {
+    let query = client
+      .from('messages')
+      .select('id, user_id, soul_id, role, content, data, created_at')
+      .eq('user_id', userId)
+      .eq('soul_id', soulId);
+
+    if (options?.beforeCreatedAtIso) {
+      query = query.lt('created_at', options.beforeCreatedAtIso);
+    }
+
+    const res = await query.order('created_at', { ascending: false }).limit(limit + 1);
+    assertNoError(res);
+
+    const rawRows = (res.data || []) as SupabaseMessageRow[];
+    const hasOlderMessages = rawRows.length > limit;
+    const pageRows = hasOlderMessages ? rawRows.slice(0, limit) : rawRows;
+
+    const messages = pageRows
+      .map(deserializeMessageRow)
+      .filter((m): m is ChatMessage => Boolean(m))
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+    return { messages, hasOlderMessages };
+  });
+}
+
+/**
+ * Fetches a single Soul and its related data in parallel:
+ * 1) Single joined PostgREST query on `souls` embedding `mind_maps(*)`, `memories(*)`,
+ *    `diaries(*)`, `calendar_events(*)`, and `chat_branches(*)`.
+ * 2) `journals` scoped to `[soulId, 'global']` (no FK on journals so 'global' works).
+ * 3) Latest `messageLimit` (default 40) rows from `messages` in descending index order.
+ */
+export async function fetchSoulBundle(
+  client: SupabaseClient,
+  userId: string,
+  soulId: string,
+  options?: { messageLimit?: number; mutationEpoch?: number }
+): Promise<HydratedSoulBundle | null> {
+  const messageLimit = Math.max(1, options?.messageLimit ?? SOUL_LATEST_MESSAGES_LIMIT);
+  return withSupabaseRetry(async () => {
+    const [joinedSoulRes, journalsRes, messagePage] = await Promise.all([
+      client
+        .from('souls')
+        .select(
+          'id, user_id, name, category, data, created_at, updated_at, mind_maps(user_id, soul_id, mind_map, updated_at), memories(id, user_id, soul_id, summary, category, tier, importance, pinned, embedding, created_at, updated_at), diaries(id, user_id, soul_id, date_str, title, entry, mood, created_at, updated_at), calendar_events(id, user_id, soul_id, title, date_time_iso, notes, source, google_event_id, created_at, updated_at), chat_branches(id, user_id, soul_id, title, messages, created_at, updated_at)'
+        )
+        .eq('user_id', userId)
+        .eq('id', soulId)
+        .maybeSingle(),
+      client
+        .from('journals')
+        .select(
+          'id, user_id, soul_id, title, keywords, content, photo_url, pinned_always, created_at, updated_at'
+        )
+        .eq('user_id', userId)
+        .in('soul_id', [soulId, 'global'])
+        .order('created_at', { ascending: false }),
+      fetchPaginatedSoulMessages(client, userId, soulId, { limit: messageLimit }),
+    ]);
+
+    assertNoError(joinedSoulRes);
+    assertNoError(journalsRes);
+
+    if (!joinedSoulRes.data) return null;
+
+    const deserialized = deserializeJoinedSoulRow(joinedSoulRes.data as JoinedSupabaseSoulRow);
+    if (!deserialized) return null;
+
+    const allJournals = ((journalsRes.data || []) as SupabaseJournalRow[])
+      .map(deserializeJournalRow)
+      .filter((j): j is JournalEntry => Boolean(j));
+
+    const soulJournals = allJournals.filter((j) => j.soulId === soulId);
+    const globalJournals = allJournals.filter((j) => j.soulId === 'global');
+
+    return {
+      version: 1,
+      soulId: deserialized.soul.id,
+      soul: deserialized.soul,
+      messages: messagePage.messages,
+      hasOlderMessages: messagePage.hasOlderMessages,
+      memories: deserialized.memories,
+      journals: soulJournals,
+      globalJournals,
+      diaries: deserialized.diaries,
+      calendarEvents: deserialized.calendarEvents,
+      branches: deserialized.branches,
+      cachedAt: Date.now(),
+      mutationEpoch: options?.mutationEpoch ?? 0,
+    };
+  });
+}
+
+/**
+ * Lightweight cloud boot query: loads Soul roster (+ mind_maps for studio overview),
+ * groups/group_messages, personas, shortcuts, and user_settings in parallel, then
+ * hydrates only the active Soul's joined bundle + latest 40 messages.
+ */
+export async function fetchUserCloudBootState(
+  client: SupabaseClient,
+  userId: string,
+  preferredSoulId?: string
+): Promise<{ boot: BootCloudSnapshot; activeBundle: HydratedSoulBundle | null }> {
+  return withSupabaseRetry(async () => {
+    const [soulsRes, groupsRes, groupMessagesRes, personasRes, shortcutsRes, settingsRes] =
+      await Promise.all([
+        client
+          .from('souls')
+          .select(
+            'id, user_id, name, category, data, created_at, updated_at, mind_maps(user_id, soul_id, mind_map, updated_at)'
+          )
+          .eq('user_id', userId)
+          .order('updated_at', { ascending: false }),
+        client
+          .from('groups')
+          .select('id, user_id, title, data, created_at, updated_at')
+          .eq('user_id', userId)
+          .order('updated_at', { ascending: false }),
+        client
+          .from('group_messages')
+          .select('id, user_id, group_id, role, speaker_soul_id, content, data, created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: true }),
+        client
+          .from('personas')
+          .select('id, user_id, name, pronouns, bio, avatar_url, created_at, updated_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: true }),
+        client
+          .from('chat_shortcuts')
+          .select('id, user_id, label, command, prompt, created_at, updated_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: true }),
+        client
+          .from('user_settings')
+          .select('user_id, settings, updated_at')
+          .eq('user_id', userId)
+          .maybeSingle(),
+      ]);
+
+    assertNoError(soulsRes);
+    assertNoError(groupsRes);
+    assertNoError(groupMessagesRes);
+    assertNoError(personasRes);
+    assertNoError(shortcutsRes);
+    assertNoError(settingsRes);
+
+    const souls: Soul[] = ((soulsRes.data || []) as JoinedSupabaseSoulRow[])
+      .map((row) => deserializeJoinedSoulRow(row)?.soul || null)
+      .filter((s): s is Soul => Boolean(s));
+
+    const groupMsgsMap: Record<string, ChatMessage[]> = {};
+    for (const row of (groupMessagesRes.data || []) as SupabaseGroupMessageRow[]) {
+      const msg = deserializeGroupMessageRow(row);
+      if (!msg || !row.group_id) continue;
+      if (!groupMsgsMap[row.group_id]) {
+        groupMsgsMap[row.group_id] = [];
+      }
+      groupMsgsMap[row.group_id].push(msg);
+    }
+    for (const groupId of Object.keys(groupMsgsMap)) {
+      groupMsgsMap[groupId].sort((a, b) => a.createdAt - b.createdAt);
+    }
+
+    const groups: GroupRoom[] = ((groupsRes.data || []) as SupabaseGroupRow[])
+      .map((row) => deserializeGroupRow(row, groupMsgsMap[row.id] || []))
+      .filter((g): g is GroupRoom => Boolean(g));
+
+    const personas: UserPersona[] = ((personasRes.data || []) as SupabasePersonaRow[])
+      .map(deserializePersonaRow)
+      .filter((p): p is UserPersona => Boolean(p));
+
+    const shortcuts: ChatShortcut[] = ((shortcutsRes.data || []) as SupabaseChatShortcutRow[])
+      .map(deserializeChatShortcutRow)
+      .filter((s): s is ChatShortcut => Boolean(s));
+
+    const settingsRow = settingsRes.data
+      ? ((settingsRes.data as SupabaseUserSettingsRow).settings ?? null)
+      : null;
+
+    const targetSoulId =
+      (preferredSoulId && souls.some((s) => s.id === preferredSoulId) ? preferredSoulId : null) ||
+      (settingsRow?.activeSoulId && souls.some((s) => s.id === settingsRow.activeSoulId)
+        ? settingsRow.activeSoulId
+        : null) ||
+      souls[0]?.id ||
+      '';
+
+    const activeBundle = targetSoulId
+      ? await fetchSoulBundle(client, userId, targetSoulId)
+      : null;
+
+    return {
+      boot: {
+        souls,
+        groups,
+        personas,
+        shortcuts,
+        settingsRow,
+        activeSoulId: targetSoulId,
+      },
+      activeBundle,
     };
   });
 }

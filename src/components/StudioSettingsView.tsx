@@ -35,7 +35,10 @@ import type {
 } from '../types/soul';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { CloudSyncState } from '../hooks/useSoulEngineStore';
-import { SUPABASE_SCHEMA_SQL } from '../services/supabaseStorageService';
+import {
+  SUPABASE_INDEX_OPTIMIZATION_SQL,
+  SUPABASE_SCHEMA_SQL,
+} from '../services/supabaseStorageService';
 import { useAuth } from '../context/AuthContext';
 import {
   buildSoulNotificationPayload,
@@ -92,6 +95,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [copiedSchema, setCopiedSchema] = useState(false);
+  const [copiedIndexes, setCopiedIndexes] = useState(false);
 
   const [scLabel, setScLabel] = useState('');
   const [scCommand, setScCommand] = useState('');
@@ -105,6 +109,12 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
     void navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
     setCopiedSchema(true);
     window.setTimeout(() => setCopiedSchema(false), 2000);
+  };
+
+  const handleCopyIndexSql = () => {
+    void navigator.clipboard.writeText(SUPABASE_INDEX_OPTIMIZATION_SQL);
+    setCopiedIndexes(true);
+    window.setTimeout(() => setCopiedIndexes(false), 2000);
   };
 
   const handleAddShortcutSubmit = (e: React.FormEvent) => {
@@ -340,7 +350,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
             <button
               type="button"
               onClick={onOpenConnectedAccounts}
@@ -406,6 +416,35 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 </div>
               </div>
               {copiedSchema ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyIndexSql}
+              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center shrink-0">
+                  {copiedIndexes ? (
+                    <Check className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                    {copiedIndexes ? 'Index SQL Copied' : 'Copy Index SQL'}
+                  </div>
+                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                    Fast Soul &amp; chat indexes
+                  </div>
+                </div>
+              </div>
+              {copiedIndexes ? (
                 <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
                 <Copy className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />

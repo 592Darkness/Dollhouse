@@ -37,6 +37,9 @@ import {
   deleteMessageRow,
   deletePersonaRow,
   deleteSoulCascade,
+  fetchPaginatedSoulMessages,
+  fetchSoulBundle,
+  fetchUserCloudBootState,
   fetchUserCloudState,
   hasCompletedCloudMigration,
   insertGroupMessage,
@@ -60,6 +63,7 @@ import {
   upsertUserSettings,
 } from '../services/supabaseStorageService';
 import {
+  hydrateBootCloudStateIntoLocal,
   hydrateCloudStateIntoLocal,
   sanitizeUserSettingsForCloud,
 } from '../utils/supabaseSyncUtils';
@@ -70,6 +74,19 @@ import {
   loadAndMigrateSoulEngineState,
   migrateLegacyState,
 } from '../utils/storageMigration';
+import {
+  SOUL_LATEST_MESSAGES_LIMIT,
+  bumpAllSoulMutationEpochs,
+  bumpSoulMutationEpoch,
+  getSoulCacheScope,
+  getSoulMutationEpoch,
+  invalidateAllCachedSoulBundles,
+  invalidateCachedSoulBundle,
+  mergeSoulBundleIntoState,
+  readCachedSoulBundle,
+  writeCachedSoulBundle,
+  writeThroughSoulCacheFromState,
+} from '../utils/soulCache';
 
 export interface CloudSyncState {
   status: 'idle' | 'syncing' | 'synced' | 'error';
@@ -91,9 +108,22 @@ export function useSoulEngineStore(
   options?: { profile?: UserProfileData | null; isSupabaseConfigured?: boolean }
 ) {
   const currentKey = getScopedStorageKey(userId);
-  const [state, setState] = useState<SoulEngineState>(() =>
-    loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey)
-  );
+  const [state, setState] = useState<SoulEngineState>(() => {
+    const loaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey);
+    const targetId = loaded.activeSoulId || loaded.souls[0]?.id || '';
+    if (!targetId) return loaded;
+    const cached = readCachedSoulBundle(getSoulCacheScope(userId), targetId);
+    return cached
+      ? mergeSoulBundleIntoState(loaded, cached, { preserveAlreadyLoadedOlderMessages: true })
+      : loaded;
+  });
+  const [hasOlderMessagesBySoul, setHasOlderMessagesBySoul] = useState<Record<string, boolean>>(() => {
+    const targetId = state.activeSoulId || state.souls[0]?.id || '';
+    if (!targetId) return {};
+    const cached = readCachedSoulBundle(getSoulCacheScope(userId), targetId);
+    return cached ? { [targetId]: cached.hasOlderMessages } : {};
+  });
+  const [loadingOlderSoulId, setLoadingOlderSoulId] = useState<string | null>(null);
   const [cloudSync, setCloudSync] = useState<CloudSyncState>({
     status: 'idle',
     lastSyncedAt: null,
@@ -107,9 +137,16 @@ export function useSoulEngineStore(
   const userIdRef = useRef<string | null | undefined>(userId);
   userIdRef.current = userId;
 
+  const hasOlderMessagesBySoulRef = useRef<Record<string, boolean>>(hasOlderMessagesBySoul);
+  hasOlderMessagesBySoulRef.current = hasOlderMessagesBySoul;
+
+  const loadingOlderSoulIdRef = useRef<string | null>(loadingOlderSoulId);
+  loadingOlderSoulIdRef.current = loadingOlderSoulId;
+
   const pendingWritesRef = useRef<number>(0);
   const settingsSyncTimerRef = useRef<number | null>(null);
   const syncRunIdRef = useRef<number>(0);
+  const soulSwitchSeqRef = useRef<number>(0);
 
   const commitState = (updater: (prev: SoulEngineState) => SoulEngineState): SoulEngineState => {
     const next = updater(stateRef.current);
@@ -117,6 +154,50 @@ export function useSoulEngineStore(
     setState(next);
     return next;
   };
+
+  const setSoulHasOlder = useCallback((soulId: string, hasOlder: boolean) => {
+    if (!soulId) return;
+    setHasOlderMessagesBySoul((prev) => {
+      if (prev[soulId] === hasOlder) return prev;
+      const next = { ...prev, [soulId]: hasOlder };
+      hasOlderMessagesBySoulRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const syncCacheForSoul = useCallback(
+    (
+      nextState: SoulEngineState,
+      soulId: string,
+      opts?: { bumpEpoch?: boolean; hasOlderMessages?: boolean }
+    ) => {
+      if (!soulId) return;
+      const scope = getSoulCacheScope(userIdRef.current);
+      const hasOlder =
+        opts?.hasOlderMessages ?? hasOlderMessagesBySoulRef.current[soulId] ?? false;
+      writeThroughSoulCacheFromState(scope, nextState, soulId, {
+        bumpEpoch: opts?.bumpEpoch ?? true,
+        hasOlderMessages: hasOlder,
+      });
+    },
+    []
+  );
+
+  const invalidateCacheForJournalTarget = useCallback(
+    (nextState: SoulEngineState, journalSoulId: string) => {
+      if (journalSoulId === 'global') {
+        const scope = getSoulCacheScope(userIdRef.current);
+        const evictedIds = invalidateAllCachedSoulBundles(scope);
+        const allSoulIds = Array.from(
+          new Set([...nextState.souls.map((s) => s.id), ...evictedIds])
+        );
+        bumpAllSoulMutationEpochs(scope, allSoulIds);
+      } else if (journalSoulId) {
+        syncCacheForSoul(nextState, journalSoulId);
+      }
+    },
+    [syncCacheForSoul]
+  );
 
   const enqueueCloudWrite = useCallback(
     (task: (client: NonNullable<ReturnType<typeof getSupabaseClient>>, uid: string) => Promise<void>) => {
@@ -177,16 +258,26 @@ export function useSoulEngineStore(
     void cleanupLegacyIndexedDbStores();
   }, []);
 
-  // When active userId changes, load user-scoped local cache immediately
+  // When active userId changes, load user-scoped local + SWR cache immediately
   useEffect(() => {
     if (settingsSyncTimerRef.current !== null) {
       window.clearTimeout(settingsSyncTimerRef.current);
       settingsSyncTimerRef.current = null;
     }
     const localLoaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey);
-    stateRef.current = localLoaded;
-    setState(localLoaded);
-  }, [currentKey]);
+    const targetId = localLoaded.activeSoulId || localLoaded.souls[0]?.id || '';
+    const cached = targetId ? readCachedSoulBundle(getSoulCacheScope(userId), targetId) : null;
+    const merged = cached
+      ? mergeSoulBundleIntoState(localLoaded, cached, { preserveAlreadyLoadedOlderMessages: true })
+      : localLoaded;
+    stateRef.current = merged;
+    setState(merged);
+    const initialHasOlder = cached && targetId ? { [targetId]: cached.hasOlderMessages } : {};
+    hasOlderMessagesBySoulRef.current = initialHasOlder;
+    setHasOlderMessagesBySoul(initialHasOlder);
+    loadingOlderSoulIdRef.current = null;
+    setLoadingOlderSoulId(null);
+  }, [currentKey, userId]);
 
   // Persist locally on every state transition
   useEffect(() => {
@@ -211,6 +302,7 @@ export function useSoulEngineStore(
     }
 
     const runId = ++syncRunIdRef.current;
+    const scope = getSoulCacheScope(uidValue);
     setCloudSync((prev) => ({
       ...prev,
       status: 'syncing',
@@ -222,18 +314,15 @@ export function useSoulEngineStore(
         await upsertUserProfile(client, options.profile);
       }
 
-      const localSnapshot = loadAndMigrateSoulEngineState(
-        INITIAL_SOUL_ENGINE_STATE,
-        getScopedStorageKey(uidValue)
-      );
-      const remoteSnapshot = await fetchUserCloudState(client, uidValue);
-
-      if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
-
-      let finalSnapshot = remoteSnapshot;
-      let migratedCount = 0;
-
       if (!hasCompletedCloudMigration(uidValue)) {
+        const localSnapshot = loadAndMigrateSoulEngineState(
+          INITIAL_SOUL_ENGINE_STATE,
+          getScopedStorageKey(uidValue)
+        );
+        const remoteSnapshot = await fetchUserCloudState(client, uidValue);
+
+        if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
+
         const migrationRes = await runFirstTimeLocalMigration(
           client,
           uidValue,
@@ -241,19 +330,66 @@ export function useSoulEngineStore(
           remoteSnapshot
         );
         if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
-        finalSnapshot = migrationRes.snapshot;
-        migratedCount = migrationRes.migratedItems;
+
+        const hydrated = hydrateCloudStateIntoLocal(migrationRes.snapshot, stateRef.current);
+        stateRef.current = hydrated;
+        setState(hydrated);
+
+        if (hydrated.activeSoulId) {
+          setSoulHasOlder(hydrated.activeSoulId, false);
+          writeThroughSoulCacheFromState(scope, hydrated, hydrated.activeSoulId, {
+            bumpEpoch: false,
+            hasOlderMessages: false,
+          });
+        }
+
+        setCloudSync({
+          status: 'synced',
+          lastSyncedAt: Date.now(),
+          error: null,
+          migratedCount: migrationRes.migratedItems,
+        });
+        return;
       }
 
-      const hydrated = hydrateCloudStateIntoLocal(finalSnapshot, stateRef.current);
+      const preferredSoulId = stateRef.current.activeSoulId || undefined;
+      const preEpoch = preferredSoulId ? getSoulMutationEpoch(scope, preferredSoulId) : 0;
+      const { boot, activeBundle } = await fetchUserCloudBootState(client, uidValue, preferredSoulId);
+
+      if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
+
+      const userSwitchedDuringBoot =
+        Boolean(stateRef.current.activeSoulId) &&
+        Boolean(preferredSoulId) &&
+        stateRef.current.activeSoulId !== preferredSoulId;
+
+      const targetBundleEpoch = activeBundle
+        ? getSoulMutationEpoch(scope, activeBundle.soulId)
+        : 0;
+      const expectedEpoch = activeBundle?.soulId === preferredSoulId ? preEpoch : 0;
+      const safeBundle =
+        activeBundle && !userSwitchedDuringBoot && targetBundleEpoch === expectedEpoch
+          ? { ...activeBundle, mutationEpoch: targetBundleEpoch }
+          : null;
+
+      const bootAdjusted = userSwitchedDuringBoot
+        ? { ...boot, activeSoulId: stateRef.current.activeSoulId }
+        : boot;
+
+      const hydrated = hydrateBootCloudStateIntoLocal(bootAdjusted, stateRef.current, safeBundle);
       stateRef.current = hydrated;
       setState(hydrated);
+
+      if (safeBundle) {
+        setSoulHasOlder(safeBundle.soulId, safeBundle.hasOlderMessages);
+        writeCachedSoulBundle(scope, safeBundle);
+      }
 
       setCloudSync({
         status: 'synced',
         lastSyncedAt: Date.now(),
         error: null,
-        migratedCount,
+        migratedCount: 0,
       });
     } catch (err) {
       if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
@@ -263,7 +399,7 @@ export function useSoulEngineStore(
         error: (err as Error).message || 'Failed to sync with Supabase.',
       }));
     }
-  }, [options?.profile]);
+  }, [options?.profile, setSoulHasOlder]);
 
   // Trigger cloud load + one-time non-destructive migration when signed in
   useEffect(() => {
@@ -305,13 +441,119 @@ export function useSoulEngineStore(
     INITIAL_SOUL_ENGINE_STATE.personas[0];
 
   const selectSoul = (soulId: string) => {
-    const next = commitState((prev) => ({
-      ...prev,
-      activeSoulId: soulId,
-      activeGroupId: null,
-    }));
+    const scope = getSoulCacheScope(userIdRef.current);
+    const cached = readCachedSoulBundle(scope, soulId);
+    const next = commitState((prev) => {
+      const switched: SoulEngineState = {
+        ...prev,
+        activeSoulId: soulId,
+        activeGroupId: null,
+      };
+      return cached
+        ? mergeSoulBundleIntoState(switched, cached, { preserveAlreadyLoadedOlderMessages: true })
+        : switched;
+    });
+    if (cached) {
+      setSoulHasOlder(soulId, cached.hasOlderMessages);
+    }
     scheduleSettingsSync(next);
+
+    const uidValue = userIdRef.current;
+    const client = getSupabaseClient();
+    if (uidValue && client && options?.isSupabaseConfigured !== false) {
+      const switchSeq = ++soulSwitchSeqRef.current;
+      const startEpoch = getSoulMutationEpoch(scope, soulId);
+      void (async () => {
+        try {
+          const fresh = await fetchSoulBundle(client, uidValue, soulId, {
+            mutationEpoch: startEpoch,
+          });
+          if (!fresh || userIdRef.current !== uidValue) return;
+          if (getSoulMutationEpoch(scope, soulId) !== startEpoch) return;
+
+          writeCachedSoulBundle(scope, {
+            ...fresh,
+            mutationEpoch: startEpoch,
+          });
+          setSoulHasOlder(soulId, fresh.hasOlderMessages);
+
+          if (
+            soulSwitchSeqRef.current === switchSeq ||
+            stateRef.current.activeSoulId === soulId
+          ) {
+            commitState((prev) =>
+              mergeSoulBundleIntoState(prev, fresh, {
+                preserveAlreadyLoadedOlderMessages: true,
+              })
+            );
+          }
+        } catch {
+          // Preserve cached / local state if background SWR refresh fails
+        }
+      })();
+    }
   };
+
+  const loadOlderMessages = useCallback(
+    async (soulId: string) => {
+      const client = getSupabaseClient();
+      const uidValue = userIdRef.current;
+      if (!client || !uidValue || !soulId) return;
+      if (loadingOlderSoulIdRef.current === soulId) return;
+
+      const currentThread = stateRef.current.threads[soulId] || [];
+      const oldest = currentThread[0];
+      if (!oldest) {
+        setSoulHasOlder(soulId, false);
+        return;
+      }
+
+      loadingOlderSoulIdRef.current = soulId;
+      setLoadingOlderSoulId(soulId);
+      const scope = getSoulCacheScope(uidValue);
+      const startEpoch = getSoulMutationEpoch(scope, soulId);
+
+      try {
+        const beforeIso = new Date(oldest.createdAt).toISOString();
+        const page = await fetchPaginatedSoulMessages(client, uidValue, soulId, {
+          limit: SOUL_LATEST_MESSAGES_LIMIT,
+          beforeCreatedAtIso: beforeIso,
+        });
+        if (userIdRef.current !== uidValue) return;
+        setSoulHasOlder(soulId, page.hasOlderMessages);
+
+        let updatedState = stateRef.current;
+        if (page.messages.length > 0) {
+          updatedState = commitState((prev) => {
+            const existing = prev.threads[soulId] || [];
+            const seen = new Set(existing.map((m) => m.id));
+            const older = page.messages.filter((m) => !seen.has(m.id));
+            if (older.length === 0) return prev;
+            return {
+              ...prev,
+              threads: {
+                ...prev.threads,
+                [soulId]: [...older, ...existing].sort((a, b) => a.createdAt - b.createdAt),
+              },
+            };
+          });
+        }
+
+        if (getSoulMutationEpoch(scope, soulId) === startEpoch) {
+          writeThroughSoulCacheFromState(scope, updatedState, soulId, {
+            bumpEpoch: false,
+            hasOlderMessages: page.hasOlderMessages,
+          });
+        }
+      } finally {
+        if (loadingOlderSoulIdRef.current === soulId) {
+          loadingOlderSoulIdRef.current = null;
+          setLoadingOlderSoulId(null);
+        }
+      }
+    },
+    [setSoulHasOlder]
+  );
 
   const selectGroup = (groupId: string) => {
     const next = commitState((prev) => ({
@@ -335,6 +577,7 @@ export function useSoulEngineStore(
         ...prev,
         souls: prev.souls.map((s) => (s.id === existing.id ? savedSoul : s)),
       }));
+      syncCacheForSoul(next, existing.id);
       enqueueCloudWrite(async (client, uidValue) => {
         await upsertSoul(client, uidValue, savedSoul);
         await upsertMindMap(client, uidValue, existing.id, savedSoul.mindMap);
@@ -373,6 +616,8 @@ export function useSoulEngineStore(
         [newId]: greetingMsg,
       },
     }));
+    setSoulHasOlder(newId, false);
+    syncCacheForSoul(next, newId, { hasOlderMessages: false });
 
     enqueueCloudWrite(async (client, uidValue) => {
       await upsertSoul(client, uidValue, savedSoul);
@@ -394,6 +639,7 @@ export function useSoulEngineStore(
         s.id === soulId ? { ...s, ...patch, updatedAt: now } : s
       ),
     }));
+    syncCacheForSoul(next, soulId);
     const target = next.souls.find((s) => s.id === soulId);
     if (target) {
       enqueueCloudWrite((client, uidValue) => upsertSoul(client, uidValue, target));
@@ -418,6 +664,7 @@ export function useSoulEngineStore(
           : s
       ),
     }));
+    syncCacheForSoul(next, soulId);
     const target = next.souls.find((s) => s.id === soulId);
     if (target) {
       enqueueCloudWrite((client, uidValue) => upsertSoul(client, uidValue, target));
@@ -459,6 +706,11 @@ export function useSoulEngineStore(
       };
     });
 
+    const scope = getSoulCacheScope(userIdRef.current);
+    bumpSoulMutationEpoch(scope, soulId);
+    invalidateCachedSoulBundle(scope, soulId);
+    setSoulHasOlder(soulId, false);
+
     enqueueCloudWrite(async (client, uidValue) => {
       await deleteSoulCascade(client, uidValue, soulId);
       for (const grp of affectedGroups) {
@@ -494,6 +746,7 @@ export function useSoulEngineStore(
     });
 
     if (target.type === 'soul') {
+      syncCacheForSoul(next, target.soulId);
       enqueueCloudWrite((client, uidValue) =>
         insertMessage(client, uidValue, target.soulId, message)
       );
@@ -538,6 +791,7 @@ export function useSoulEngineStore(
     });
 
     if (target.type === 'soul') {
+      syncCacheForSoul(next, target.soulId);
       const finalMsg = (next.threads[target.soulId] || []).find((m) => m.id === messageId);
       if (finalMsg) {
         enqueueCloudWrite((client, uidValue) =>
@@ -560,7 +814,7 @@ export function useSoulEngineStore(
     target: { type: 'soul'; soulId: string } | { type: 'group'; groupId: string },
     messageId: string
   ) => {
-    commitState((prev) => {
+    const next = commitState((prev) => {
       if (target.type === 'soul') {
         const list = prev.threads[target.soulId] || [];
         return {
@@ -582,6 +836,7 @@ export function useSoulEngineStore(
     });
 
     if (target.type === 'soul') {
+      syncCacheForSoul(next, target.soulId);
       enqueueCloudWrite((client, uidValue) => deleteMessageRow(client, uidValue, messageId));
     } else {
       enqueueCloudWrite((client, uidValue) => deleteGroupMessageRow(client, uidValue, messageId));
@@ -601,7 +856,7 @@ export function useSoulEngineStore(
       createdAt: Date.now(),
     };
     const truncated = list.slice(0, idx + 1);
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       branches: [snapshot, ...prev.branches],
       threads: {
@@ -609,6 +864,7 @@ export function useSoulEngineStore(
         [soulId]: truncated,
       },
     }));
+    syncCacheForSoul(next, soulId);
 
     enqueueCloudWrite(async (client, uidValue) => {
       await clearSoulMessages(client, uidValue, soulId, truncated);
@@ -628,7 +884,7 @@ export function useSoulEngineStore(
       messages: currentList,
       createdAt: Date.now(),
     };
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       activeSoulId: branch.soulId,
       activeGroupId: null,
@@ -638,6 +894,8 @@ export function useSoulEngineStore(
       },
       branches: [swapBranch, ...prev.branches.filter((b) => b.id !== branchId)],
     }));
+    setSoulHasOlder(branch.soulId, false);
+    syncCacheForSoul(next, branch.soulId, { hasOlderMessages: false });
 
     enqueueCloudWrite(async (client, uidValue) => {
       await clearSoulMessages(client, uidValue, branch.soulId, branch.messages);
@@ -647,10 +905,14 @@ export function useSoulEngineStore(
   };
 
   const deleteBranch = (branchId: string) => {
-    commitState((prev) => ({
+    const targetBranch = stateRef.current.branches.find((b) => b.id === branchId);
+    const next = commitState((prev) => ({
       ...prev,
       branches: prev.branches.filter((b) => b.id !== branchId),
     }));
+    if (targetBranch) {
+      syncCacheForSoul(next, targetBranch.soulId);
+    }
     enqueueCloudWrite((client, uidValue) => deleteChatBranchRow(client, uidValue, branchId));
   };
 
@@ -699,13 +961,15 @@ export function useSoulEngineStore(
         ]
       : [];
 
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       threads: {
         ...prev.threads,
         [soulId]: greetingMsg,
       },
     }));
+    setSoulHasOlder(soulId, false);
+    syncCacheForSoul(next, soulId, { hasOlderMessages: false });
 
     enqueueCloudWrite((client, uidValue) =>
       clearSoulMessages(client, uidValue, soulId, greetingMsg)
@@ -737,10 +1001,13 @@ export function useSoulEngineStore(
       id: uid('mem'),
       createdAt: now,
     }));
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       memories: [...created, ...prev.memories],
     }));
+    for (const sid of new Set(created.map((m) => m.soulId))) {
+      syncCacheForSoul(next, sid);
+    }
     enqueueCloudWrite((client, uidValue) => upsertMemories(client, uidValue, created));
   };
 
@@ -753,23 +1020,29 @@ export function useSoulEngineStore(
     }));
     const updated = next.memories.find((m) => m.id === memoryId);
     if (updated) {
+      syncCacheForSoul(next, updated.soulId);
       enqueueCloudWrite((client, uidValue) => upsertMemories(client, uidValue, [updated]));
     }
   };
 
   const deleteMemory = (memoryId: string) => {
-    commitState((prev) => ({
+    const existingMem = stateRef.current.memories.find((m) => m.id === memoryId);
+    const next = commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.id !== memoryId),
     }));
+    if (existingMem) {
+      syncCacheForSoul(next, existingMem.soulId);
+    }
     enqueueCloudWrite((client, uidValue) => deleteMemoryRow(client, uidValue, memoryId));
   };
 
   const clearSoulMemories = (soulId: string) => {
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.soulId !== soulId),
     }));
+    syncCacheForSoul(next, soulId);
     enqueueCloudWrite((client, uidValue) => clearSoulMemoriesRemote(client, uidValue, soulId));
   };
 
@@ -788,6 +1061,7 @@ export function useSoulEngineStore(
       ),
     }));
 
+    syncCacheForSoul(next, soulId);
     const target = next.souls.find((s) => s.id === soulId);
     if (target) {
       enqueueCloudWrite(async (client, uidValue) => {
@@ -812,6 +1086,7 @@ export function useSoulEngineStore(
       ),
     }));
 
+    syncCacheForSoul(next, soulId);
     const target = next.souls.find((s) => s.id === soulId);
     if (target) {
       enqueueCloudWrite(async (client, uidValue) => {
@@ -823,27 +1098,33 @@ export function useSoulEngineStore(
 
   const addDiaryEntry = (entry: Omit<DiaryEntry, 'id' | 'createdAt'>) => {
     const created: DiaryEntry = { ...entry, id: uid('diary'), createdAt: Date.now() };
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       diaries: [created, ...prev.diaries],
     }));
+    syncCacheForSoul(next, created.soulId);
     enqueueCloudWrite((client, uidValue) => upsertDiaryEntry(client, uidValue, created));
   };
 
   const deleteDiaryEntry = (id: string) => {
-    commitState((prev) => ({
+    const existingDiary = stateRef.current.diaries.find((d) => d.id === id);
+    const next = commitState((prev) => ({
       ...prev,
       diaries: prev.diaries.filter((d) => d.id !== id),
     }));
+    if (existingDiary) {
+      syncCacheForSoul(next, existingDiary.soulId);
+    }
     enqueueCloudWrite((client, uidValue) => deleteDiaryRow(client, uidValue, id));
   };
 
   const addJournal = (entry: Omit<JournalEntry, 'id' | 'createdAt'>) => {
     const created: JournalEntry = { ...entry, id: uid('jour'), createdAt: Date.now() };
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       journals: [created, ...prev.journals],
     }));
+    invalidateCacheForJournalTarget(next, created.soulId);
     enqueueCloudWrite((client, uidValue) => upsertJournals(client, uidValue, [created]));
   };
 
@@ -856,37 +1137,47 @@ export function useSoulEngineStore(
     }));
     const updated = next.journals.find((j) => j.id === journalId);
     if (updated) {
+      invalidateCacheForJournalTarget(next, updated.soulId);
       enqueueCloudWrite((client, uidValue) => upsertJournals(client, uidValue, [updated]));
     }
   };
 
   const deleteJournal = (journalId: string) => {
-    commitState((prev) => ({
+    const existingJournal = stateRef.current.journals.find((j) => j.id === journalId);
+    const next = commitState((prev) => ({
       ...prev,
       journals: prev.journals.filter((j) => j.id !== journalId),
     }));
+    if (existingJournal) {
+      invalidateCacheForJournalTarget(next, existingJournal.soulId);
+    }
     enqueueCloudWrite((client, uidValue) => deleteJournalRow(client, uidValue, journalId));
   };
 
   const addCalendarEvent = (ev: Omit<CalendarEvent, 'id'>) => {
     const created: CalendarEvent = { ...ev, id: uid('cal') };
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       calendarEvents: [created, ...prev.calendarEvents],
     }));
+    syncCacheForSoul(next, created.soulId);
     enqueueCloudWrite((client, uidValue) => upsertCalendarEvent(client, uidValue, created));
   };
 
   const deleteCalendarEvent = (id: string) => {
-    commitState((prev) => ({
+    const existingEv = stateRef.current.calendarEvents.find((c) => c.id === id);
+    const next = commitState((prev) => ({
       ...prev,
       calendarEvents: prev.calendarEvents.filter((c) => c.id !== id),
     }));
+    if (existingEv) {
+      syncCacheForSoul(next, existingEv.soulId);
+    }
     enqueueCloudWrite((client, uidValue) => deleteCalendarEventRow(client, uidValue, id));
   };
 
   const upsertGoogleCalendarEvents = (soulId: string, googleEvents: CalendarEvent[]) => {
-    commitState((prev) => {
+    const next = commitState((prev) => {
       const preserved = prev.calendarEvents.filter(
         (ev) => !(ev.soulId === soulId && ev.source === 'google')
       );
@@ -895,6 +1186,7 @@ export function useSoulEngineStore(
         calendarEvents: [...googleEvents, ...preserved],
       };
     });
+    syncCacheForSoul(next, soulId);
     enqueueCloudWrite((client, uidValue) =>
       replaceGoogleCalendarEventsRemote(client, uidValue, soulId, googleEvents)
     );
@@ -902,8 +1194,22 @@ export function useSoulEngineStore(
 
   const replaceEntireState = (nextState: unknown) => {
     const migrated = migrateLegacyState(nextState, INITIAL_SOUL_ENGINE_STATE);
+    const scope = getSoulCacheScope(userIdRef.current);
+    const evictedIds = invalidateAllCachedSoulBundles(scope);
+    bumpAllSoulMutationEpochs(
+      scope,
+      Array.from(new Set([...migrated.souls.map((s) => s.id), ...evictedIds]))
+    );
+    hasOlderMessagesBySoulRef.current = {};
+    setHasOlderMessagesBySoul({});
     stateRef.current = migrated;
     setState(migrated);
+    if (migrated.activeSoulId) {
+      syncCacheForSoul(migrated, migrated.activeSoulId, {
+        bumpEpoch: false,
+        hasOlderMessages: false,
+      });
+    }
     enqueueCloudWrite((client, uidValue) =>
       syncFullBackupSnapshotToCloud(client, uidValue, migrated)
     );
@@ -1138,13 +1444,14 @@ export function useSoulEngineStore(
       soulId: created.id,
     }));
 
-    commitState((prev) => ({
+    const next = commitState((prev) => ({
       ...prev,
       journals: [...createdJournals, ...prev.journals],
       memories: [...createdMemories, ...prev.memories],
       diaries: [...createdDiaries, ...prev.diaries],
       calendarEvents: [...createdCalendarEvents, ...prev.calendarEvents],
     }));
+    syncCacheForSoul(next, created.id, { hasOlderMessages: false });
 
     if (
       createdJournals.length > 0 ||
@@ -1176,6 +1483,9 @@ export function useSoulEngineStore(
     activeGroup,
     activePersona,
     cloudSync,
+    hasOlderMessages: Boolean(activeSoul && hasOlderMessagesBySoul[activeSoul.id]),
+    isLoadingOlderMessages: Boolean(activeSoul && loadingOlderSoulId === activeSoul.id),
+    loadOlderMessages,
     retryCloudSync: syncWithCloud,
     selectSoul,
     selectGroup,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Compass,
@@ -15,10 +15,18 @@ import {
   normalizeSoulDraft,
   type SoulDraft,
 } from '../../utils/soulCreationEngine';
+import { DarkSuspenseFallback } from '../DarkSuspenseFallback';
 import { HelpTip } from '../HelpTip';
-import { GuidedSoulTour } from './GuidedSoulTour';
-import { ManualSoulEditor } from './ManualSoulEditor';
-import { PromptSoulForge } from './PromptSoulForge';
+
+const GuidedSoulTour = lazy(() =>
+  import('./GuidedSoulTour').then((m) => ({ default: m.GuidedSoulTour }))
+);
+const ManualSoulEditor = lazy(() =>
+  import('./ManualSoulEditor').then((m) => ({ default: m.ManualSoulEditor }))
+);
+const PromptSoulForge = lazy(() =>
+  import('./PromptSoulForge').then((m) => ({ default: m.PromptSoulForge }))
+);
 
 type StudioMode = 'selector' | 'manual' | 'forge' | 'tour';
 
@@ -238,35 +246,41 @@ export const SoulCreationStudioModal: React.FC<SoulCreationStudioModalProps> = (
         )}
 
         {mode === 'manual' && (
-          <ManualSoulEditor
-            draft={manualDraft}
-            isEditingExisting={isEditingExisting}
-            existingSoul={initialSoul}
-            sourceBanner={handoffBanner}
-            journals={journals}
-            memories={memories}
-            onSave={handleFinalSave}
-            onDelete={onDelete}
-            onInspectRawContext={onInspectRawContext}
-            onBackToModes={!isEditingExisting ? () => setMode('selector') : undefined}
-            onCancel={onClose}
-          />
+          <Suspense fallback={<DarkSuspenseFallback variant="panel" label="Loading Soul Editor…" />}>
+            <ManualSoulEditor
+              draft={manualDraft}
+              isEditingExisting={isEditingExisting}
+              existingSoul={initialSoul}
+              sourceBanner={handoffBanner}
+              journals={journals}
+              memories={memories}
+              onSave={handleFinalSave}
+              onDelete={onDelete}
+              onInspectRawContext={onInspectRawContext}
+              onBackToModes={!isEditingExisting ? () => setMode('selector') : undefined}
+              onCancel={onClose}
+            />
+          </Suspense>
         )}
 
         {mode === 'forge' && (
-          <PromptSoulForge
-            onForged={(draft, banner) => handleHandoffToManual(draft, banner, false)}
-            onBackToModes={() => setMode('selector')}
-            onCancel={onClose}
-          />
+          <Suspense fallback={<DarkSuspenseFallback variant="panel" label="Loading Prompt Forge…" />}>
+            <PromptSoulForge
+              onForged={(draft, banner) => handleHandoffToManual(draft, banner, false)}
+              onBackToModes={() => setMode('selector')}
+              onCancel={onClose}
+            />
+          </Suspense>
         )}
 
         {mode === 'tour' && (
-          <GuidedSoulTour
-            onSynthesized={(draft, banner) => handleHandoffToManual(draft, banner, true)}
-            onBackToModes={() => setMode('selector')}
-            onCancel={onClose}
-          />
+          <Suspense fallback={<DarkSuspenseFallback variant="panel" label="Loading 41-Question Tour…" />}>
+            <GuidedSoulTour
+              onSynthesized={(draft, banner) => handleHandoffToManual(draft, banner, true)}
+              onBackToModes={() => setMode('selector')}
+              onCancel={onClose}
+            />
+          </Suspense>
         )}
       </div>
     </div>

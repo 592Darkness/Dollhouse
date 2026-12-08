@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   AudioLines,
   Brain,
@@ -20,8 +20,7 @@ import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { useAuth } from './context/AuthContext';
 import { AuthModal } from './components/AuthModal';
 import { ApiConfigModal } from './components/ApiConfigModal';
-import { ConnectedAccountsModal } from './components/ConnectedAccountsModal';
-import { InspectRawContextModal } from './components/InspectRawContextModal';
+import { DarkSuspenseFallback } from './components/DarkSuspenseFallback';
 import { UserProfileMenu } from './components/UserProfileMenu';
 import {
   consolidateSoulMemories,
@@ -43,28 +42,69 @@ import {
   getNotificationPermissionState,
   shouldDispatchOutreachNotification,
 } from './utils/notifications';
+import { streamingAudioQueue } from './utils/streamingAudioQueue';
 import type { ChatMessage, Soul } from './types/soul';
 import { ControlCenterSidebar } from './components/ControlCenterSidebar';
-import { MemoryHubSidebar } from './components/MemoryHubSidebar';
 import { ChatView } from './components/ChatView';
-import { SoulsRosterView } from './components/SoulsRosterView';
-import { MemoryDrawer } from './components/MemoryDrawer';
-import { StudioSettingsView } from './components/StudioSettingsView';
-import { SoulEditorModal } from './components/SoulEditorModal';
-import { GroupCreateModal } from './components/GroupCreateModal';
-import { CallModal } from './components/CallModal';
-import { CommunityHubModal } from './components/CommunityHubModal';
-import { InviteRoomView } from './components/InviteRoomView';
-import { VoiceLabModal } from './components/VoiceLabModal';
-import {
-  AvatarStudioModal,
-  ShortcutsCheatSheetModal,
-  SystemSettingsModal,
-} from './components/StudioUtilityModals';
 import {
   ConfirmCalendarModal,
   type PendingCalendarAction,
 } from './components/ConfirmCalendarModal';
+
+// Code-split heavy studio, guided creator, inspector drawer, voice call, and import/export views
+const PortraitStudio = lazy(() =>
+  import('./components/PortraitStudioModal').then((m) => ({ default: m.AvatarStudioModal }))
+);
+const GuidedSoulCreator = lazy(() =>
+  import('./components/SoulEditorModal').then((m) => ({ default: m.SoulEditorModal }))
+);
+const SoulInspectorDrawer = lazy(() =>
+  import('./components/MemoryDrawer').then((m) => ({ default: m.MemoryDrawer }))
+);
+const MemoryHubSidebar = lazy(() =>
+  import('./components/MemoryHubSidebar').then((m) => ({ default: m.MemoryHubSidebar }))
+);
+const VoiceCallModal = lazy(() =>
+  import('./components/CallModal').then((m) => ({ default: m.CallModal }))
+);
+const SoulsRosterView = lazy(() =>
+  import('./components/SoulsRosterView').then((m) => ({ default: m.SoulsRosterView }))
+);
+const StudioSettingsView = lazy(() =>
+  import('./components/StudioSettingsView').then((m) => ({ default: m.StudioSettingsView }))
+);
+const GroupCreateModal = lazy(() =>
+  import('./components/GroupCreateModal').then((m) => ({ default: m.GroupCreateModal }))
+);
+const CommunityHubModal = lazy(() =>
+  import('./components/CommunityHubModal').then((m) => ({ default: m.CommunityHubModal }))
+);
+const InviteRoomView = lazy(() =>
+  import('./components/InviteRoomView').then((m) => ({ default: m.InviteRoomView }))
+);
+const VoiceLabModal = lazy(() =>
+  import('./components/VoiceLabModal').then((m) => ({ default: m.VoiceLabModal }))
+);
+const ConnectedAccountsModal = lazy(() =>
+  import('./components/ConnectedAccountsModal').then((m) => ({
+    default: m.ConnectedAccountsModal,
+  }))
+);
+const InspectRawContextModal = lazy(() =>
+  import('./components/InspectRawContextModal').then((m) => ({
+    default: m.InspectRawContextModal,
+  }))
+);
+const ShortcutsCheatSheetModal = lazy(() =>
+  import('./components/StudioUtilityModals').then((m) => ({
+    default: m.ShortcutsCheatSheetModal,
+  }))
+);
+const SystemSettingsModal = lazy(() =>
+  import('./components/StudioUtilityModals').then((m) => ({
+    default: m.SystemSettingsModal,
+  }))
+);
 
 type WorkspaceTab = 'chat' | 'souls' | 'memory' | 'studio';
 
@@ -86,6 +126,9 @@ export default function App() {
     activeGroup,
     activePersona,
     cloudSync,
+    hasOlderMessages,
+    isLoadingOlderMessages,
+    loadOlderMessages,
     retryCloudSync,
     selectSoul,
     selectGroup,
@@ -237,6 +280,12 @@ export default function App() {
   // Show sidebars ONLY in Balanced mode inside desktop Chat workspace
   const showSidePanels =
     workspaceTab === 'chat' && state.settings.displayPreset === 'balanced';
+
+  const handleOpenVoiceCall = useCallback(() => {
+    streamingAudioQueue.stop();
+    setMobileInspectorOpen(false);
+    setCallOpen(true);
+  }, []);
 
   const handleConsolidateForSoul = async (soul: Soul, recentMessages: ChatMessage[]) => {
     if (isConsolidating || recentMessages.length < 2) return;
@@ -691,6 +740,13 @@ export default function App() {
               activeGroup={activeGroup}
               souls={state.souls}
               messages={activeMessages}
+              hasOlderMessages={!activeGroup && hasOlderMessages}
+              isLoadingOlderMessages={!activeGroup && isLoadingOlderMessages}
+              onLoadOlderMessages={
+                !activeGroup && activeSoul
+                  ? () => void loadOlderMessages(activeSoul.id)
+                  : undefined
+              }
               branches={state.branches}
               memories={state.memories}
               journals={state.journals}
@@ -714,7 +770,7 @@ export default function App() {
               onOpenInspectContext={(soul) => setInspectContextSoul(soul)}
               onCreateNewSoul={() => setEditorState({ open: true, soul: null })}
               onOpenCommunity={() => setCommunityOpen(true)}
-              onOpenCall={() => setCallOpen(true)}
+              onOpenCall={handleOpenVoiceCall}
               onToggleInspector={() => setMobileInspectorOpen(true)}
               onAutoConsolidate={handleConsolidateForSoul}
               onOutreachDispatched={handleOutreachDispatched}
@@ -722,72 +778,80 @@ export default function App() {
           )}
 
           {workspaceTab === 'souls' && (
-            <SoulsRosterView
-              souls={state.souls}
-              groups={state.groups}
-              journals={state.journals}
-              memories={state.memories}
-              diaries={state.diaries}
-              calendarEvents={state.calendarEvents}
-              onSelectSoul={(id) => {
-                selectSoul(id);
-                setWorkspaceTab('chat');
-              }}
-              onSelectGroup={(id) => {
-                selectGroup(id);
-                setWorkspaceTab('chat');
-              }}
-              onCreateSoul={() => setEditorState({ open: true, soul: null })}
-              onEditSoul={(soul) => setEditorState({ open: true, soul })}
-              onDeleteSoul={(soulId) => {
-                deleteSoul(soulId);
-                showToast('Soul deleted.');
-              }}
-              onImportSoul={(payload) => {
-                importSoulWithExtras(payload);
-                setWorkspaceTab('chat');
-              }}
-              onCreateGroup={() => setGroupModalOpen(true)}
-              onDeleteGroup={deleteGroupRoom}
-              onOpenCommunity={() => setCommunityOpen(true)}
-              onOpenInviteRoom={() => setInviteRoomState({ open: true, code: '' })}
-            />
+            <Suspense fallback={<DarkSuspenseFallback variant="panel" label="Loading Souls Roster…" />}>
+              <SoulsRosterView
+                souls={state.souls}
+                groups={state.groups}
+                journals={state.journals}
+                memories={state.memories}
+                diaries={state.diaries}
+                calendarEvents={state.calendarEvents}
+                onSelectSoul={(id) => {
+                  selectSoul(id);
+                  setWorkspaceTab('chat');
+                }}
+                onSelectGroup={(id) => {
+                  selectGroup(id);
+                  setWorkspaceTab('chat');
+                }}
+                onCreateSoul={() => setEditorState({ open: true, soul: null })}
+                onEditSoul={(soul) => setEditorState({ open: true, soul })}
+                onDeleteSoul={(soulId) => {
+                  deleteSoul(soulId);
+                  showToast('Soul deleted.');
+                }}
+                onImportSoul={(payload) => {
+                  importSoulWithExtras(payload);
+                  setWorkspaceTab('chat');
+                }}
+                onCreateGroup={() => setGroupModalOpen(true)}
+                onDeleteGroup={deleteGroupRoom}
+                onOpenCommunity={() => setCommunityOpen(true)}
+                onOpenInviteRoom={() => setInviteRoomState({ open: true, code: '' })}
+              />
+            </Suspense>
           )}
 
           {workspaceTab === 'memory' && (
             activeSoul ? (
-              <MemoryDrawer
-                soul={activeSoul}
-                messages={state.threads[activeSoul.id] || []}
-                memories={state.memories}
-                diaries={state.diaries}
-                journals={state.journals}
-                calendarEvents={state.calendarEvents}
-                isConsolidating={isConsolidating}
-                isGeneratingDiary={isGeneratingDiary}
-                onConsolidateNow={() =>
-                  void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || [])
+              <Suspense
+                fallback={
+                  <DarkSuspenseFallback variant="panel" label="Loading Soul Inspector…" />
                 }
-                onResetMindMap={() => {
-                  resetMindMap(activeSoul.id);
-                  showToast(`Reset Mind Map for ${activeSoul.name}.`);
-                }}
-                onClearMemories={() => {
-                  clearSoulMemories(activeSoul.id);
-                  showToast(`Cleared memories for ${activeSoul.name}.`);
-                }}
-                onGenerateDiaryNow={() => void handleGenerateDiaryForSoul(activeSoul)}
-                onDeleteDiary={deleteDiaryEntry}
-                onAddMemory={(item) => addMemories([item])}
-                onToggleMemoryPin={toggleMemoryPin}
-                onDeleteMemory={deleteMemory}
-                onAddJournal={addJournal}
-                onToggleJournalPin={toggleJournalPinned}
-                onDeleteJournal={deleteJournal}
-                onAddCalendarEvent={addCalendarEvent}
-                onDeleteCalendarEvent={deleteCalendarEvent}
-                onUpdateSoulPatch={updateSoulPatch}
-              />
+              >
+                <SoulInspectorDrawer
+                  soul={activeSoul}
+                  messages={state.threads[activeSoul.id] || []}
+                  memories={state.memories}
+                  diaries={state.diaries}
+                  journals={state.journals}
+                  calendarEvents={state.calendarEvents}
+                  isConsolidating={isConsolidating}
+                  isGeneratingDiary={isGeneratingDiary}
+                  onConsolidateNow={() =>
+                    void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || [])
+                  }
+                  onResetMindMap={() => {
+                    resetMindMap(activeSoul.id);
+                    showToast(`Reset Mind Map for ${activeSoul.name}.`);
+                  }}
+                  onClearMemories={() => {
+                    clearSoulMemories(activeSoul.id);
+                    showToast(`Cleared memories for ${activeSoul.name}.`);
+                  }}
+                  onGenerateDiaryNow={() => void handleGenerateDiaryForSoul(activeSoul)}
+                  onDeleteDiary={deleteDiaryEntry}
+                  onAddMemory={(item) => addMemories([item])}
+                  onToggleMemoryPin={toggleMemoryPin}
+                  onDeleteMemory={deleteMemory}
+                  onAddJournal={addJournal}
+                  onToggleJournalPin={toggleJournalPinned}
+                  onDeleteJournal={deleteJournal}
+                  onAddCalendarEvent={addCalendarEvent}
+                  onDeleteCalendarEvent={deleteCalendarEvent}
+                  onUpdateSoulPatch={updateSoulPatch}
+                />
+              </Suspense>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
                 <Brain className="w-10 h-10 text-[#D94A56]/70" />
@@ -807,58 +871,66 @@ export default function App() {
           )}
 
           {workspaceTab === 'studio' && (
-            <StudioSettingsView
-              personas={state.personas}
-              activePersona={activePersona}
-              shortcuts={state.shortcuts}
-              settings={state.settings}
-              activeSoul={activeSoul}
-              cloudSync={cloudSync}
-              onRetryCloudSync={() => void retryCloudSync()}
-              onSelectPersona={selectPersona}
-              onAddPersona={addPersona}
-              onUpdatePersona={updatePersona}
-              onDeletePersona={deletePersona}
-              onAddShortcut={addShortcut}
-              onDeleteShortcut={deleteShortcut}
-              onUpdateSettings={updateSettings}
-              onOpenSoulFromNotification={openSoulFromNotification}
-              onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
-            />
+            <Suspense
+              fallback={<DarkSuspenseFallback variant="panel" label="Loading Studio Settings…" />}
+            >
+              <StudioSettingsView
+                personas={state.personas}
+                activePersona={activePersona}
+                shortcuts={state.shortcuts}
+                settings={state.settings}
+                activeSoul={activeSoul}
+                cloudSync={cloudSync}
+                onRetryCloudSync={() => void retryCloudSync()}
+                onSelectPersona={selectPersona}
+                onAddPersona={addPersona}
+                onUpdatePersona={updatePersona}
+                onDeletePersona={deletePersona}
+                onAddShortcut={addShortcut}
+                onDeleteShortcut={deleteShortcut}
+                onUpdateSettings={updateSettings}
+                onOpenSoulFromNotification={openSoulFromNotification}
+                onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
+              />
+            </Suspense>
           )}
         </main>
 
         {/* 4. Right Sidebar — Soul Inspector & Mind Map Hub */}
         {showSidePanels && (
           <aside className="hidden lg:block w-84 shrink-0 border-l border-[#E6E1DA] dark:border-[#272730]">
-            <MemoryHubSidebar
-              soul={activeSoul}
-              messages={activeMessages}
-              memories={state.memories}
-              journals={state.journals}
-              personas={state.personas}
-              activePersona={activePersona}
-              isConsolidating={isConsolidating}
-              onConsolidateNow={() => {
-                if (activeSoul) {
-                  void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || []);
-                }
-              }}
-              onResetMindMap={(soulId) => {
-                resetMindMap(soulId);
-                showToast('Mind Map reset.');
-              }}
-              onAddMemory={(item) => addMemories([item])}
-              onToggleMemoryPin={toggleMemoryPin}
-              onDeleteMemory={deleteMemory}
-              onUpdateSoulPatch={updateSoulPatch}
-              onUpdateSoulPermissions={updateSoulPermissions}
-              onInspectRawContext={(soul) => setInspectContextSoul(soul)}
-              onSelectPersona={selectPersona}
-              onOpenAvatarStudio={() => setAvatarStudioOpen(true)}
-              onOpenCall={() => setCallOpen(true)}
-              onOpenSoulEditor={(soul) => setEditorState({ open: true, soul })}
-            />
+            <Suspense
+              fallback={<DarkSuspenseFallback variant="sidebar" label="Loading Soul Inspector…" />}
+            >
+              <MemoryHubSidebar
+                soul={activeSoul}
+                messages={activeMessages}
+                memories={state.memories}
+                journals={state.journals}
+                personas={state.personas}
+                activePersona={activePersona}
+                isConsolidating={isConsolidating}
+                onConsolidateNow={() => {
+                  if (activeSoul) {
+                    void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || []);
+                  }
+                }}
+                onResetMindMap={(soulId) => {
+                  resetMindMap(soulId);
+                  showToast('Mind Map reset.');
+                }}
+                onAddMemory={(item) => addMemories([item])}
+                onToggleMemoryPin={toggleMemoryPin}
+                onDeleteMemory={deleteMemory}
+                onUpdateSoulPatch={updateSoulPatch}
+                onUpdateSoulPermissions={updateSoulPermissions}
+                onInspectRawContext={(soul) => setInspectContextSoul(soul)}
+                onSelectPersona={selectPersona}
+                onOpenAvatarStudio={() => setAvatarStudioOpen(true)}
+                onOpenCall={handleOpenVoiceCall}
+                onOpenSoulEditor={(soul) => setEditorState({ open: true, soul })}
+              />
+            </Suspense>
           </aside>
         )}
       </div>
@@ -902,145 +974,180 @@ export default function App() {
           className="lg:hidden fixed inset-0 z-50 bg-black/70 flex items-end"
         >
           <div className="w-full h-[85dvh] rounded-t-3xl overflow-hidden bg-[#FAF8F5] dark:bg-[#16161B] border-t border-[#E6E1DA] dark:border-[#272730]">
-            <MemoryHubSidebar
-              soul={activeSoul}
-              messages={activeMessages}
-              memories={state.memories}
-              journals={state.journals}
-              personas={state.personas}
-              activePersona={activePersona}
-              isConsolidating={isConsolidating}
-              onConsolidateNow={() => {
-                if (activeSoul) {
-                  void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || []);
-                }
-              }}
-              onResetMindMap={(soulId) => {
-                resetMindMap(soulId);
-                showToast('Mind Map reset.');
-              }}
-              onAddMemory={(item) => addMemories([item])}
-              onToggleMemoryPin={toggleMemoryPin}
-              onDeleteMemory={deleteMemory}
-              onUpdateSoulPatch={updateSoulPatch}
-              onUpdateSoulPermissions={updateSoulPermissions}
-              onInspectRawContext={(soul) => setInspectContextSoul(soul)}
-              onSelectPersona={selectPersona}
-              onOpenAvatarStudio={() => {
-                setMobileInspectorOpen(false);
-                setAvatarStudioOpen(true);
-              }}
-              onOpenCall={() => {
-                setMobileInspectorOpen(false);
-                setCallOpen(true);
-              }}
-              onOpenSoulEditor={(soul) => {
-                setMobileInspectorOpen(false);
-                setEditorState({ open: true, soul });
-              }}
-              onCloseMobile={() => setMobileInspectorOpen(false)}
-            />
+            <Suspense
+              fallback={<DarkSuspenseFallback variant="sidebar" label="Loading Soul Inspector…" />}
+            >
+              <MemoryHubSidebar
+                soul={activeSoul}
+                messages={activeMessages}
+                memories={state.memories}
+                journals={state.journals}
+                personas={state.personas}
+                activePersona={activePersona}
+                isConsolidating={isConsolidating}
+                onConsolidateNow={() => {
+                  if (activeSoul) {
+                    void handleConsolidateForSoul(activeSoul, state.threads[activeSoul.id] || []);
+                  }
+                }}
+                onResetMindMap={(soulId) => {
+                  resetMindMap(soulId);
+                  showToast('Mind Map reset.');
+                }}
+                onAddMemory={(item) => addMemories([item])}
+                onToggleMemoryPin={toggleMemoryPin}
+                onDeleteMemory={deleteMemory}
+                onUpdateSoulPatch={updateSoulPatch}
+                onUpdateSoulPermissions={updateSoulPermissions}
+                onInspectRawContext={(soul) => setInspectContextSoul(soul)}
+                onSelectPersona={selectPersona}
+                onOpenAvatarStudio={() => {
+                  setMobileInspectorOpen(false);
+                  setAvatarStudioOpen(true);
+                }}
+                onOpenCall={handleOpenVoiceCall}
+                onOpenSoulEditor={(soul) => {
+                  setMobileInspectorOpen(false);
+                  setEditorState({ open: true, soul });
+                }}
+                onCloseMobile={() => setMobileInspectorOpen(false)}
+              />
+            </Suspense>
           </div>
         </div>
       )}
 
-      {/* Core Studio Drawers & Live Experiences */}
+      {/* Core Studio Drawers & Live Experiences (Lazy-loaded on demand) */}
       {editorState.open && (
-        <SoulEditorModal
-          initialSoul={editorState.soul}
-          journals={state.journals}
-          memories={state.memories}
-          onSave={(soulInput) => {
-            saveSoul(soulInput);
-            setWorkspaceTab('chat');
-          }}
-          onDelete={(soulId) => {
-            deleteSoul(soulId);
-            showToast('Soul deleted.');
-          }}
-          onInspectRawContext={(draftSoul) => setInspectContextSoul(draftSoul)}
-          onClose={() => setEditorState({ open: false, soul: null })}
-        />
+        <Suspense
+          fallback={<DarkSuspenseFallback variant="modal" label="Opening Guided Soul Creator…" />}
+        >
+          <GuidedSoulCreator
+            initialSoul={editorState.soul}
+            journals={state.journals}
+            memories={state.memories}
+            onSave={(soulInput) => {
+              saveSoul(soulInput);
+              setWorkspaceTab('chat');
+            }}
+            onDelete={(soulId) => {
+              deleteSoul(soulId);
+              showToast('Soul deleted.');
+            }}
+            onInspectRawContext={(draftSoul) => setInspectContextSoul(draftSoul)}
+            onClose={() => setEditorState({ open: false, soul: null })}
+          />
+        </Suspense>
       )}
 
       {groupModalOpen && (
-        <GroupCreateModal
-          souls={state.souls}
-          onCreate={(room) => {
-            createGroupRoom(room);
-            setWorkspaceTab('chat');
-          }}
-          onClose={() => setGroupModalOpen(false)}
-        />
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Loading Group Room…" />}>
+          <GroupCreateModal
+            souls={state.souls}
+            onCreate={(room) => {
+              createGroupRoom(room);
+              setWorkspaceTab('chat');
+            }}
+            onClose={() => setGroupModalOpen(false)}
+          />
+        </Suspense>
       )}
 
-      {activeSoul && (
-        <CallModal
-          open={callOpen}
-          soul={activeSoul}
-          userName={activePersona.name}
-          onClose={() => setCallOpen(false)}
-        />
+      {callOpen && activeSoul && (
+        <Suspense
+          fallback={<DarkSuspenseFallback variant="modal" label="Connecting Voice Call…" />}
+        >
+          <VoiceCallModal
+            open={callOpen}
+            soul={activeSoul}
+            userName={activePersona.name}
+            onClose={() => setCallOpen(false)}
+          />
+        </Suspense>
       )}
 
-      <CommunityHubModal
-        open={communityOpen}
-        userSouls={state.souls}
-        authorName={activePersona.name}
-        onImportSoul={(soul) => {
-          importSoulWithExtras({ soul });
-          setWorkspaceTab('chat');
-        }}
-        onImportFullCard={(payload) => {
-          importSoulWithExtras(payload);
-          setWorkspaceTab('chat');
-        }}
-        onClose={() => setCommunityOpen(false)}
-      />
+      {communityOpen && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Loading Community Hub…" />}>
+          <CommunityHubModal
+            open={communityOpen}
+            userSouls={state.souls}
+            authorName={activePersona.name}
+            onImportSoul={(soul) => {
+              importSoulWithExtras({ soul });
+              setWorkspaceTab('chat');
+            }}
+            onImportFullCard={(payload) => {
+              importSoulWithExtras(payload);
+              setWorkspaceTab('chat');
+            }}
+            onClose={() => setCommunityOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <InviteRoomView
-        open={inviteRoomState.open}
-        initialRoomCode={inviteRoomState.code}
-        userName={activePersona.name}
-        souls={state.souls}
-        onClose={() => setInviteRoomState({ open: false, code: '' })}
-      />
+      {inviteRoomState.open && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Loading Invite Room…" />}>
+          <InviteRoomView
+            open={inviteRoomState.open}
+            initialRoomCode={inviteRoomState.code}
+            userName={activePersona.name}
+            souls={state.souls}
+            onClose={() => setInviteRoomState({ open: false, code: '' })}
+          />
+        </Suspense>
+      )}
 
-      <VoiceLabModal
-        open={voiceLabOpen}
-        souls={state.souls}
-        activeSoul={activeSoul}
-        onUpdateSoulPatch={updateSoulPatch}
-        onClose={() => setVoiceLabOpen(false)}
-      />
+      {voiceLabOpen && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Opening Voice Lab…" />}>
+          <VoiceLabModal
+            open={voiceLabOpen}
+            souls={state.souls}
+            activeSoul={activeSoul}
+            onUpdateSoulPatch={updateSoulPatch}
+            onClose={() => setVoiceLabOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <AvatarStudioModal
-        open={avatarStudioOpen}
-        soul={activeSoul}
-        onUpdateSoulPatch={updateSoulPatch}
-        onClose={() => setAvatarStudioOpen(false)}
-      />
+      {avatarStudioOpen && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Opening Portrait Studio…" />}>
+          <PortraitStudio
+            open={avatarStudioOpen}
+            soul={activeSoul}
+            onUpdateSoulPatch={updateSoulPatch}
+            onClose={() => setAvatarStudioOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <ShortcutsCheatSheetModal
-        open={shortcutsOpen}
-        shortcuts={state.shortcuts}
-        onAddShortcut={addShortcut}
-        onDeleteShortcut={deleteShortcut}
-        onClose={() => setShortcutsOpen(false)}
-      />
+      {shortcutsOpen && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Loading Shortcuts…" />}>
+          <ShortcutsCheatSheetModal
+            open={shortcutsOpen}
+            shortcuts={state.shortcuts}
+            onAddShortcut={addShortcut}
+            onDeleteShortcut={deleteShortcut}
+            onClose={() => setShortcutsOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <SystemSettingsModal
-        open={systemSettingsOpen}
-        state={state}
-        activeSoul={activeSoul}
-        onUpdateSettings={updateSettings}
-        onRestoreBackup={(next) => {
-          replaceEntireState(next);
-          showToast('Restored full Soul Engine database.');
-        }}
-        onOpenSoulFromNotification={openSoulFromNotification}
-        onClose={() => setSystemSettingsOpen(false)}
-      />
+      {systemSettingsOpen && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Loading Engine Settings…" />}>
+          <SystemSettingsModal
+            open={systemSettingsOpen}
+            state={state}
+            activeSoul={activeSoul}
+            onUpdateSettings={updateSettings}
+            onRestoreBackup={(next) => {
+              replaceEntireState(next);
+              showToast('Restored full Soul Engine database.');
+            }}
+            onOpenSoulFromNotification={openSoulFromNotification}
+            onClose={() => setSystemSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
 
       <ConfirmCalendarModal
         action={pendingCalendarAction}
@@ -1057,24 +1164,34 @@ export default function App() {
         onClose={() => setConfigModalOpen(false)}
       />
 
-      <ConnectedAccountsModal
-        open={connectedAccountsOpen}
-        onClose={() => setConnectedAccountsOpen(false)}
-        personalContext={state.personalContext}
-        onUpdateIcsConfig={updateIcsConfig}
-        onUpdateGitHubConfig={updateGitHubConfig}
-        onAddLocalNote={addLocalNote}
-        onDeleteLocalNote={deleteLocalNote}
-        onUpdateWebhookConfig={updateWebhookConfig}
-      />
+      {connectedAccountsOpen && (
+        <Suspense
+          fallback={<DarkSuspenseFallback variant="modal" label="Loading Connected Accounts…" />}
+        >
+          <ConnectedAccountsModal
+            open={connectedAccountsOpen}
+            onClose={() => setConnectedAccountsOpen(false)}
+            personalContext={state.personalContext}
+            onUpdateIcsConfig={updateIcsConfig}
+            onUpdateGitHubConfig={updateGitHubConfig}
+            onAddLocalNote={addLocalNote}
+            onDeleteLocalNote={deleteLocalNote}
+            onUpdateWebhookConfig={updateWebhookConfig}
+          />
+        </Suspense>
+      )}
 
-      <InspectRawContextModal
-        open={Boolean(inspectContextSoul)}
-        soul={inspectContextSoul}
-        personalContext={state.personalContext}
-        onClose={() => setInspectContextSoul(null)}
-        onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
-      />
+      {inspectContextSoul && (
+        <Suspense fallback={<DarkSuspenseFallback variant="modal" label="Inspecting Raw Context…" />}>
+          <InspectRawContextModal
+            open={Boolean(inspectContextSoul)}
+            soul={inspectContextSoul}
+            personalContext={state.personalContext}
+            onClose={() => setInspectContextSoul(null)}
+            onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {!isOnline && (
         <div className="fixed bottom-16 lg:bottom-4 left-4 z-40 rounded-xl bg-amber-600 text-white px-3.5 py-2 text-xs font-medium flex items-center gap-2 shadow-lg">

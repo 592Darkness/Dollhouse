@@ -9,7 +9,7 @@ import type {
   UserPersona,
 } from '../types/soul';
 import { formatMindMapPromptBlock } from './mindMapEngine';
-import { describeCadenceRules } from './soulCreationEngine';
+import { describeCadenceRules } from './cadenceRules';
 
 export function getActiveMessageText(message: ChatMessage): string {
   if (!message.variants.length) return '';

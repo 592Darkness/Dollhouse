@@ -23,12 +23,14 @@ import {
   deserializeDiaryRow,
   deserializeGroupMessageRow,
   deserializeGroupRow,
+  deserializeJoinedSoulRow,
   deserializeJournalRow,
   deserializeMemoryRow,
   deserializeMessageRow,
   deserializeMindMapRow,
   deserializePersonaRow,
   deserializeSoulRow,
+  hydrateBootCloudStateIntoLocal,
   hydrateCloudStateIntoLocal,
   planLocalToCloudMigration,
   sanitizeUserSettingsForCloud,
@@ -44,7 +46,9 @@ import {
   serializeMindMapRow,
   serializePersonaRow,
   serializeSoulRow,
+  type BootCloudSnapshot,
   type CloudStateSnapshot,
+  type JoinedSupabaseSoulRow,
 } from './supabaseSyncUtils';
 
 function makeTestSoul(overrides: Partial<Soul> = {}): Soul {
@@ -541,4 +545,213 @@ test('classifySupabaseSyncError treats network/5xx as retryable and RLS/schema e
   assert.equal(classifySupabaseSyncError({ code: '42501', message: 'new row violates row-level security' }).retryable, false);
   assert.equal(classifySupabaseSyncError({ code: '42P01', message: 'relation "public.souls" does not exist' }).retryable, false);
   assert.equal(classifySupabaseSyncError({ status: 401, message: 'JWT expired' }).retryable, false);
+});
+
+test('deserializeJoinedSoulRow handles mind_maps as single object or array and preserves V2 & alignment fields', () => {
+  const userId = 'user-join';
+  const baseSoul = makeTestSoul({
+    avatarConfig: {
+      hairColor: '#111111',
+      skinTone: '#DFB699',
+      eyeColor: '#4A3728',
+      outfit: 'knit',
+      accessory: 'none',
+      room: 'studio',
+      expression: 'neutral',
+      portraitUrl: 'https://cdn.example.com/aria-portrait.webp',
+      eyeY: 0.41,
+      mouthY: 0.69,
+    },
+  });
+  const baseRow = serializeSoulRow(userId, baseSoul);
+  const updatedMindMap = {
+    ...createEmptyMindMap(1700000050000),
+    relationshipDynamic: 'Deep creative collaborators',
+  };
+
+  const mem: MemoryItem = {
+    id: 'mem-j1',
+    soulId: baseSoul.id,
+    summary: 'Joined memory',
+    category: 'fact',
+    tier: 'long',
+    importance: 3,
+    pinned: true,
+    createdAt: 1700000010000,
+  };
+  const diary: DiaryEntry = {
+    id: 'diary-j1',
+    soulId: baseSoul.id,
+    dateStr: '2026-12-08',
+    title: 'Join entry',
+    entry: 'Joined seamlessly.',
+    mood: 'focused',
+    createdAt: 1700000020000,
+  };
+  const cal: CalendarEvent = {
+    id: 'cal-j1',
+    soulId: baseSoul.id,
+    title: 'Review sync',
+    dateTimeISO: '2026-12-09T10:00:00Z',
+    notes: 'Check speed',
+    source: 'local',
+  };
+  const branch: ChatBranch = {
+    id: 'branch-j1',
+    soulId: baseSoul.id,
+    title: 'Saved branch',
+    messages: [],
+    createdAt: 1700000030000,
+  };
+
+  // Single mind_map object (PostgREST 1:1 embedding shape)
+  const joinedSingle: JoinedSupabaseSoulRow = {
+    ...baseRow,
+    mind_maps: serializeMindMapRow(userId, baseSoul.id, updatedMindMap),
+    memories: [serializeMemoryRow(userId, mem)],
+    diaries: [serializeDiaryRow(userId, diary)],
+    calendar_events: [serializeCalendarEventRow(userId, cal)],
+    chat_branches: [serializeChatBranchRow(userId, branch)],
+  };
+
+  const resSingle = deserializeJoinedSoulRow(joinedSingle);
+  assert.ok(resSingle);
+  assert.equal(resSingle.soul.mindMap.relationshipDynamic, 'Deep creative collaborators');
+  assert.equal(resSingle.soul.avatarConfig.eyeY, 0.41);
+  assert.equal(resSingle.soul.avatarConfig.mouthY, 0.69);
+  assert.equal(resSingle.soul.psychology?.hardBoundaries, 'Zero fabrication');
+  assert.equal(resSingle.memories.length, 1);
+  assert.equal(resSingle.memories[0].id, 'mem-j1');
+  assert.equal(resSingle.diaries[0].id, 'diary-j1');
+  assert.equal(resSingle.calendarEvents[0].id, 'cal-j1');
+  assert.equal(resSingle.branches[0].id, 'branch-j1');
+
+  // Array mind_maps shape (PostgREST array embedding shape)
+  const joinedArray: JoinedSupabaseSoulRow = {
+    ...baseRow,
+    mind_maps: [serializeMindMapRow(userId, baseSoul.id, updatedMindMap)],
+  };
+  const resArray = deserializeJoinedSoulRow(joinedArray);
+  assert.ok(resArray);
+  assert.equal(resArray.soul.mindMap.relationshipDynamic, 'Deep creative collaborators');
+});
+
+test('hydrateBootCloudStateIntoLocal prunes deleted Souls, preserves local secrets, and merges active bundle', () => {
+  const soulActive = makeTestSoul({ id: 'soul-active', name: 'Aria Cloud' });
+  const soulDeleted = makeTestSoul({ id: 'soul-deleted', name: 'Removed Soul' });
+
+  const localState: SoulEngineState = {
+    ...INITIAL_SOUL_ENGINE_STATE,
+    souls: [soulActive, soulDeleted],
+    activeSoulId: soulActive.id,
+    threads: {
+      [soulDeleted.id]: [
+        {
+          id: 'old-msg',
+          role: 'user',
+          variants: ['should be pruned'],
+          activeVariantIndex: 0,
+          createdAt: 1,
+        },
+      ],
+    },
+    memories: [
+      {
+        id: 'mem-del',
+        soulId: soulDeleted.id,
+        summary: 'deleted soul memory',
+        category: 'fact',
+        tier: 'medium',
+        importance: 1,
+        pinned: false,
+        createdAt: 1,
+      },
+    ],
+    personalContext: {
+      icsCalendar: { url: '', label: '', cachedEvents: [] },
+      github: { username: '', token: 'keep-local-gh-token' },
+      localNotes: [{ id: 'n1', name: 'local.md', content: 'secret', sizeBytes: 6, lastModified: 1 }],
+      customWebhook: { url: '', bearerToken: 'keep-local-webhook-bearer' },
+    },
+  };
+
+  const boot: BootCloudSnapshot = {
+    souls: [soulActive],
+    groups: [],
+    personas: [],
+    shortcuts: [],
+    settingsRow: {
+      appSettings: { ...INITIAL_SOUL_ENGINE_STATE.settings, theme: 'light' },
+      connectors: {
+        icsCalendar: { url: 'https://cal.test/ics', label: 'School' },
+        github: { username: 'cloud-user' },
+        customWebhook: { url: 'https://hook.test' },
+      },
+      perSoulPermissions: {
+        [soulActive.id]: { ...DEFAULT_SOUL_PERMISSIONS, calendar: 'propose_actions' },
+      },
+      activeSoulId: soulActive.id,
+      activeGroupId: null,
+      activePersonaId: 'persona-default',
+    },
+    activeSoulId: soulActive.id,
+  };
+
+  const hydrated = hydrateBootCloudStateIntoLocal(boot, localState, {
+    version: 1,
+    soulId: soulActive.id,
+    soul: soulActive,
+    messages: [
+      {
+        id: 'msg-fresh',
+        role: 'soul',
+        speakerSoulId: soulActive.id,
+        variants: ['Latest message'],
+        activeVariantIndex: 0,
+        createdAt: 1700000001000,
+      },
+    ],
+    hasOlderMessages: true,
+    memories: [
+      {
+        id: 'mem-fresh',
+        soulId: soulActive.id,
+        summary: 'Active memory',
+        category: 'fact',
+        tier: 'long',
+        importance: 3,
+        pinned: true,
+        createdAt: 1700000000000,
+      },
+    ],
+    journals: [],
+    globalJournals: [
+      {
+        id: 'jour-global',
+        soulId: 'global',
+        title: 'Shared lore',
+        keywords: ['city'],
+        content: 'Shared across Souls',
+        pinnedAlways: true,
+        createdAt: 1700000000000,
+      },
+    ],
+    diaries: [],
+    calendarEvents: [],
+    branches: [],
+    cachedAt: 1700000002000,
+    mutationEpoch: 0,
+  });
+
+  assert.equal(hydrated.souls.length, 1);
+  assert.equal(hydrated.threads[soulDeleted.id], undefined);
+  assert.equal(hydrated.threads[soulActive.id]?.[0]?.id, 'msg-fresh');
+  assert.equal(hydrated.memories.length, 1);
+  assert.equal(hydrated.memories[0].id, 'mem-fresh');
+  assert.equal(hydrated.journals[0].id, 'jour-global');
+  assert.equal(hydrated.souls[0].permissions?.calendar, 'propose_actions');
+  assert.equal(hydrated.personalContext?.github.token, 'keep-local-gh-token');
+  assert.equal(hydrated.personalContext?.customWebhook.bearerToken, 'keep-local-webhook-bearer');
+  assert.equal(hydrated.personalContext?.localNotes.length, 1);
+  assert.equal(hydrated.settings.theme, 'light');
 });

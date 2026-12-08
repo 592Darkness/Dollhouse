@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCheck,
@@ -108,6 +108,9 @@ interface ChatViewProps {
   activeGroup: GroupRoom | null;
   souls: Soul[];
   messages: ChatMessage[];
+  hasOlderMessages?: boolean;
+  isLoadingOlderMessages?: boolean;
+  onLoadOlderMessages?: () => void;
   branches: ChatBranch[];
   memories: MemoryItem[];
   journals: JournalEntry[];
@@ -162,6 +165,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   activeGroup,
   souls,
   messages,
+  hasOlderMessages,
+  isLoadingOlderMessages,
+  onLoadOlderMessages,
   branches,
   memories,
   journals,
@@ -239,6 +245,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const prevScrollMetaRef = useRef<{
+    targetKey: string | null;
+    firstId: string | null;
+    lastId: string | null;
+    scrollHeight: number;
+    scrollTop: number;
+  }>({
+    targetKey: null,
+    firstId: null,
+    lastId: null,
+    scrollHeight: 0,
+    scrollTop: 0,
+  });
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const stagePortraitInputRef = useRef<HTMLInputElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
@@ -322,20 +342,55 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return groupSouls.filter((s) => s.name.toLowerCase().includes(q));
   }, [draft, activeGroup, groupSouls]);
 
-  useEffect(() => {
-    scrollAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, streamingText]);
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current;
+    const currentTargetKey = activeTargetKeyRef.current;
+    const firstId = messages[0]?.id ?? null;
+    const lastId = messages[messages.length - 1]?.id ?? null;
+    const prev = prevScrollMetaRef.current;
+
+    const targetChanged = prev.targetKey !== currentTargetKey;
+    const prependedOlder =
+      !targetChanged &&
+      prev.firstId !== null &&
+      firstId !== null &&
+      firstId !== prev.firstId &&
+      lastId === prev.lastId;
+
+    if (el && prependedOlder) {
+      const delta = el.scrollHeight - prev.scrollHeight;
+      if (delta > 0) {
+        el.scrollTop = prev.scrollTop + delta;
+      }
+    } else if (targetChanged || lastId !== prev.lastId || streamingText) {
+      scrollAnchorRef.current?.scrollIntoView({
+        behavior: targetChanged ? 'auto' : 'smooth',
+        block: 'end',
+      });
+    }
+
+    prevScrollMetaRef.current = {
+      targetKey: currentTargetKey,
+      firstId,
+      lastId,
+      scrollHeight: el ? el.scrollHeight : 0,
+      scrollTop: el ? el.scrollTop : 0,
+    };
+  }, [messages, streamingText, activeSoul?.id, activeGroup?.id]);
 
   useEffect(() => {
     abortRef.current?.abort();
     pendingTurnQueueRef.current = [];
     playbackSeqRef.current += 1;
+    streamingAudioQueue.stop();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
+    activeStreamingMsgIdRef.current = null;
     setPlayingMsgId(null);
     setLoadingTtsId(null);
+    setMsgAudioStates({});
     setQueuedCount(0);
     setRetryStatus(null);
     setErrorMsg(null);
@@ -666,9 +721,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       );
 
       // Low-latency streaming TTS session setup for Auto-Speak
-      const shouldAutoSpeak = Boolean(settings.autoSpeak && !activeGroup);
+      const shouldAutoSpeak = Boolean(settingsRef.current.autoSpeak && !activeGroup);
       const streamingReplyMsgId = options?.regenerateMessageId || uid('msg');
       if (shouldAutoSpeak && !signal.aborted) {
+        streamingAudioQueue.unlockAudio();
         activeStreamingMsgIdRef.current = streamingReplyMsgId;
         streamingAudioQueue.startSession({
           voiceName: speaker.voiceName,
@@ -696,7 +752,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           const idx = partial.indexOf('[[PROPOSED_ACTION');
           const visible = idx >= 0 ? partial.slice(0, idx).trimEnd() : partial;
           setStreamingText(visible);
-          if (shouldAutoSpeak && !signal.aborted) {
+          if (shouldAutoSpeak && settingsRef.current.autoSpeak && !signal.aborted) {
             streamingAudioQueue.onStreamChunk(visible);
           }
         },
@@ -713,7 +769,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         throw new Error('The model returned an empty reply. Please try again.');
       }
 
-      if (shouldAutoSpeak && !signal.aborted) {
+      if (shouldAutoSpeak && settingsRef.current.autoSpeak && !signal.aborted) {
         streamingAudioQueue.onStreamEnd(cleanReply);
       }
 
@@ -1291,7 +1347,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleToggleAutoSpeak = () => {
     const next = !settings.autoSpeak;
-    if (!next) {
+    if (next) {
+      streamingAudioQueue.unlockAudio();
+    } else {
       playbackSeqRef.current += 1;
       streamingAudioQueue.stop();
       if (audioRef.current) {
@@ -1308,9 +1366,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSpeak = async (msg: ChatMessage) => {
     if (!fallbackSoul) return;
+    const activeQueueState = streamingAudioQueue.currentState;
     if (
       playingMsgId === msg.id ||
-      (activeStreamingMsgIdRef.current === msg.id && streamingAudioQueue.isPlaying)
+      loadingTtsId === msg.id ||
+      (activeStreamingMsgIdRef.current === msg.id &&
+        activeQueueState !== 'idle' &&
+        activeQueueState !== 'error')
     ) {
       playbackSeqRef.current += 1;
       streamingAudioQueue.stop();
@@ -1635,7 +1697,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenCall()}
+                onClick={() => {
+                  playbackSeqRef.current += 1;
+                  streamingAudioQueue.stop();
+                  if (audioRef.current) {
+                    audioRef.current.pause();
+                    audioRef.current = null;
+                  }
+                  activeStreamingMsgIdRef.current = null;
+                  setPlayingMsgId(null);
+                  setLoadingTtsId(null);
+                  onOpenCall();
+                }}
                 aria-label={`Voice call ${activeSoul.name}`}
                 title="Gemini Live Voice Call"
                 className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
@@ -1880,7 +1953,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* Scrollable WhatsApp Stream */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-3.5">
+      <div
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          prevScrollMetaRef.current.scrollTop = e.currentTarget.scrollTop;
+          prevScrollMetaRef.current.scrollHeight = e.currentTarget.scrollHeight;
+        }}
+        className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-3.5"
+      >
+        {!activeGroup && hasOlderMessages && onLoadOlderMessages && (
+          <div className="flex justify-center pb-1">
+            <button
+              type="button"
+              onClick={onLoadOlderMessages}
+              disabled={Boolean(isLoadingOlderMessages)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] hover:border-[#D94A56] px-3 py-1.5 text-[11px] font-medium text-[#6B635B] dark:text-[#9898A6] hover:text-[#1A1715] dark:hover:text-[#F2F2F5] disabled:opacity-60 transition-colors"
+            >
+              {isLoadingOlderMessages && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>{isLoadingOlderMessages ? 'Loading older messages…' : 'Load older messages'}</span>
+            </button>
+          </div>
+        )}
+
         {activeGroup && (
           <div className="mx-auto max-w-2xl rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] p-3 text-xs space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2274,9 +2368,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSpeak(msg)}
-                            disabled={msgAudioStates[msg.id]?.state === 'synthesizing'}
                             aria-label={
-                              playingMsgId === msg.id
+                              playingMsgId === msg.id ||
+                              msgAudioStates[msg.id]?.state === 'synthesizing' ||
+                              msgAudioStates[msg.id]?.state === 'buffering'
                                 ? `Stop voice for ${speaker.name}`
                                 : msgAudioStates[msg.id]?.state === 'error'
                                 ? `Retry voice for ${speaker.name}`
@@ -2286,9 +2381,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               msgAudioStates[msg.id]?.state === 'error'
                                 ? `Error: ${msgAudioStates[msg.id]?.error || 'Failed'}. Click to retry.`
                                 : msgAudioStates[msg.id]?.state === 'synthesizing'
-                                ? 'Synthesizing voice...'
+                                ? 'Synthesizing voice (click to stop)'
                                 : msgAudioStates[msg.id]?.state === 'buffering'
-                                ? 'Buffering audio...'
+                                ? 'Buffering audio (click to stop)'
                                 : playingMsgId === msg.id
                                 ? 'Stop voice readout'
                                 : `Play voice for ${speaker.name}`

@@ -128,6 +128,9 @@ create table if not exists public.messages (
 create index if not exists messages_user_soul_created_idx
   on public.messages (user_id, soul_id, created_at asc);
 
+create index if not exists messages_soul_created_desc_idx
+  on public.messages (soul_id, created_at desc);
+
 alter table public.messages enable row level security;
 
 drop policy if exists "Users can manage own messages" on public.messages;
@@ -207,6 +210,9 @@ create table if not exists public.mind_maps (
     on delete cascade
 );
 
+create index if not exists mind_maps_soul_id_idx
+  on public.mind_maps (soul_id);
+
 alter table public.mind_maps enable row level security;
 
 drop policy if exists "Users can manage own mind maps" on public.mind_maps;
@@ -244,6 +250,9 @@ create table if not exists public.memories (
 create index if not exists memories_user_soul_created_idx
   on public.memories (user_id, soul_id, created_at desc);
 
+create index if not exists memories_soul_created_desc_idx
+  on public.memories (soul_id, created_at desc);
+
 create index if not exists memories_user_soul_pinned_idx
   on public.memories (user_id, soul_id, pinned);
 
@@ -279,6 +288,9 @@ create table if not exists public.journals (
 create index if not exists journals_user_soul_created_idx
   on public.journals (user_id, soul_id, created_at desc);
 
+create index if not exists journals_soul_id_idx
+  on public.journals (soul_id);
+
 alter table public.journals enable row level security;
 
 drop policy if exists "Users can manage own journals" on public.journals;
@@ -313,6 +325,9 @@ create table if not exists public.diaries (
 
 create index if not exists diaries_user_soul_created_idx
   on public.diaries (user_id, soul_id, created_at desc);
+
+create index if not exists diaries_soul_id_idx
+  on public.diaries (soul_id);
 
 alter table public.diaries enable row level security;
 
@@ -350,6 +365,9 @@ create table if not exists public.calendar_events (
 create index if not exists calendar_events_user_soul_time_idx
   on public.calendar_events (user_id, soul_id, date_time_iso asc);
 
+create index if not exists calendar_events_soul_id_idx
+  on public.calendar_events (soul_id);
+
 alter table public.calendar_events enable row level security;
 
 drop policy if exists "Users can manage own calendar events" on public.calendar_events;
@@ -382,6 +400,9 @@ create table if not exists public.chat_branches (
 
 create index if not exists chat_branches_user_soul_created_idx
   on public.chat_branches (user_id, soul_id, created_at desc);
+
+create index if not exists chat_branches_soul_id_idx
+  on public.chat_branches (soul_id);
 
 alter table public.chat_branches enable row level security;
 

@@ -18,6 +18,7 @@ import {
 } from '../utils/liveAudio';
 import { formatMindMapPromptBlock } from '../utils/mindMapEngine';
 import { classifyGeminiError, computeRetryDelayMs } from '../utils/retryEngine';
+import { streamingAudioQueue } from '../utils/streamingAudioQueue';
 import { resolveSoulPortraitStage } from '../data/starterPortraits';
 import { LivingPortraitStage } from './LivingPortraitStage';
 
@@ -67,6 +68,9 @@ export function CallModal({ open, soul, userName, onClose }: CallModalProps) {
 
   useEffect(() => {
     if (!open) return;
+
+    // Immediately flush/abort any chat TTS streams before opening live voice audio
+    streamingAudioQueue.stop();
 
     let cancelled = false;
     let micStream: MediaStream | null = null;

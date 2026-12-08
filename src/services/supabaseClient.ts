@@ -1,4 +1,11 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import {
+  createSafeSupabaseStorage,
+  getSafeLocalStorage,
+  readSafeStorageItem,
+  removeSafeStorageItem,
+  writeSafeStorageItem,
+} from '../utils/safeStorage';
 
 export interface SupabaseAuthConfig {
   supabaseUrl: string;
@@ -95,12 +102,11 @@ export function loadAuthConfig(): SupabaseAuthConfig {
   const envCfg = readBuildEnv();
 
   let localConfig: Partial<SupabaseAuthConfig> = {};
-  if (typeof window !== 'undefined' && window.localStorage) {
+  const storage = getSafeLocalStorage();
+  const stored = readSafeStorageItem(storage, CONFIG_STORAGE_KEY);
+  if (stored) {
     try {
-      const stored = window.localStorage.getItem(CONFIG_STORAGE_KEY);
-      if (stored) {
-        localConfig = JSON.parse(stored) as Partial<SupabaseAuthConfig>;
-      }
+      localConfig = JSON.parse(stored) as Partial<SupabaseAuthConfig>;
     } catch {
       // ignore malformed JSON
     }
@@ -129,13 +135,7 @@ export function saveAuthConfig(config: Partial<SupabaseAuthConfig>): SupabaseAut
       config.geminiApiKey !== undefined ? config.geminiApiKey.trim() : current.geminiApiKey,
   };
 
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore quota error
-    }
-  }
+  writeSafeStorageItem(getSafeLocalStorage(), CONFIG_STORAGE_KEY, JSON.stringify(next));
 
   cachedClient = null;
   notifyConfigSubscribers(next);
@@ -143,13 +143,7 @@ export function saveAuthConfig(config: Partial<SupabaseAuthConfig>): SupabaseAut
 }
 
 export function resetAuthConfigToEnv(): SupabaseAuthConfig {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.removeItem(CONFIG_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }
+  removeSafeStorageItem(getSafeLocalStorage(), CONFIG_STORAGE_KEY);
   cachedClient = null;
   const envCfg = readBuildEnv();
   notifyConfigSubscribers(envCfg);
@@ -232,6 +226,7 @@ export function getSupabaseClient(): SupabaseClient | null {
         autoRefreshToken: true,
         detectSessionInUrl: true,
         storageKey: 'soul_engine_supabase_auth_token',
+        storage: createSafeSupabaseStorage(),
       },
     });
     return cachedClient;

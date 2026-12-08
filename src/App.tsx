@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AudioLines,
   Brain,
@@ -43,6 +43,7 @@ import {
   shouldDispatchOutreachNotification,
 } from './utils/notifications';
 import { streamingAudioQueue } from './utils/streamingAudioQueue';
+import { subscribeOAuthState } from './utils/googleOAuthManager';
 import type { ChatMessage, Soul } from './types/soul';
 import { ControlCenterSidebar } from './components/ControlCenterSidebar';
 import { ChatView } from './components/ChatView';
@@ -215,6 +216,27 @@ export default function App() {
   );
   const [calendarBusy, setCalendarBusy] = useState(false);
 
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setStatusNotice(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setStatusNotice(null);
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const openSoulFromNotification = useCallback(
     (soulId: string) => {
       if (!soulId) return;
@@ -230,6 +252,19 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    let wasNeedingReconnect = false;
+    const unsub = subscribeOAuthState((oauth) => {
+      if (oauth.needsReconnect && !wasNeedingReconnect) {
+        wasNeedingReconnect = true;
+        showToast('Google Workspace session expired or was revoked. Open Connected Accounts to reconnect.');
+      } else if (!oauth.needsReconnect) {
+        wasNeedingReconnect = false;
+      }
+    });
+    return unsub;
+  }, [showToast]);
 
   // Support joining invite rooms (?room=CODE) and deep-linking from PWA notifications (?soulId=ID)
   useEffect(() => {
@@ -259,17 +294,12 @@ export default function App() {
     };
   }, [openSoulFromNotification]);
 
-  const showToast = (msg: string) => {
-    setStatusNotice(msg);
-    window.setTimeout(() => setStatusNotice(null), 4500);
-  };
-
   useEffect(() => {
     if (authNotice) {
       showToast(authNotice);
       clearAuthNotice();
     }
-  }, [authNotice, clearAuthNotice]);
+  }, [authNotice, clearAuthNotice, showToast]);
 
   const activeMessages = activeGroup
     ? activeGroup.messages

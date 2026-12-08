@@ -17,6 +17,7 @@ import {
 } from '../types/soul';
 import { normalizeMindMap } from './mindMapEngine';
 import { normalizeCoreVoice } from '../constants/geminiVoices';
+import { getSafeLocalStorage } from './safeStorage';
 
 export const SOUL_ENGINE_STORAGE_KEY = 'soul_engine_state_v1';
 export const LEGACY_DOLLHOUSE_STORAGE_KEYS = ['dollhouse_studio_v2', 'dollhouse_state_v1'];
@@ -453,28 +454,29 @@ export function loadAndMigrateSoulEngineState(
   fallback: SoulEngineState,
   storageKey: string = SOUL_ENGINE_STORAGE_KEY
 ): SoulEngineState {
-  if (typeof window === 'undefined') return fallback;
+  const storage = getSafeLocalStorage();
+  if (!storage) return fallback;
   try {
-    const currentRaw = window.localStorage.getItem(storageKey);
+    const currentRaw = storage.getItem(storageKey);
     if (currentRaw) {
       return migrateLegacyState(JSON.parse(currentRaw), fallback);
     }
 
     // If reading scoped user state for the first time, check if default storage key has state to inherit
     if (storageKey !== SOUL_ENGINE_STORAGE_KEY) {
-      const defaultRaw = window.localStorage.getItem(SOUL_ENGINE_STORAGE_KEY);
+      const defaultRaw = storage.getItem(SOUL_ENGINE_STORAGE_KEY);
       if (defaultRaw) {
         const inherited = migrateLegacyState(JSON.parse(defaultRaw), fallback);
-        window.localStorage.setItem(storageKey, JSON.stringify(inherited));
+        storage.setItem(storageKey, JSON.stringify(inherited));
         return inherited;
       }
     }
 
     for (const legacyKey of LEGACY_DOLLHOUSE_STORAGE_KEYS) {
-      const legacyRaw = window.localStorage.getItem(legacyKey);
+      const legacyRaw = storage.getItem(legacyKey);
       if (!legacyRaw) continue;
       const migrated = migrateLegacyState(JSON.parse(legacyRaw), fallback);
-      window.localStorage.setItem(storageKey, JSON.stringify(migrated));
+      storage.setItem(storageKey, JSON.stringify(migrated));
       return migrated;
     }
 

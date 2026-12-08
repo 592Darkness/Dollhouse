@@ -3,6 +3,7 @@ import {
   getValidGoogleAccessToken,
   addDiagnosticLog,
 } from '../utils/googleOAuthManager';
+import { getSafeLocalStorage, readSafeStorageItem, writeSafeStorageItem } from '../utils/safeStorage';
 
 // ============================================================================
 // Types for Live Google Workspace Context & Actions
@@ -75,19 +76,17 @@ function loadCachedSnapshot(): WorkspaceContextSnapshot {
     drive: { items: [], selectedIds: [], lastSynced: null },
     contacts: { items: [], lastSynced: null },
   };
-  if (typeof window !== 'undefined' && window.localStorage) {
+  const stored = readSafeStorageItem(getSafeLocalStorage(), CACHE_STORAGE_KEY);
+  if (stored) {
     try {
-      const stored = window.localStorage.getItem(CACHE_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as Partial<WorkspaceContextSnapshot>;
-        return {
-          gmail: { items: [], lastSynced: null, ...(parsed.gmail || {}) },
-          calendar: { items: [], lastSynced: null, ...(parsed.calendar || {}) },
-          tasks: { items: [], lastSynced: null, ...(parsed.tasks || {}) },
-          drive: { items: [], selectedIds: [], lastSynced: null, ...(parsed.drive || {}) },
-          contacts: { items: [], lastSynced: null, ...(parsed.contacts || {}) },
-        };
-      }
+      const parsed = JSON.parse(stored) as Partial<WorkspaceContextSnapshot>;
+      return {
+        gmail: { items: [], lastSynced: null, ...(parsed.gmail || {}) },
+        calendar: { items: [], lastSynced: null, ...(parsed.calendar || {}) },
+        tasks: { items: [], lastSynced: null, ...(parsed.tasks || {}) },
+        drive: { items: [], selectedIds: [], lastSynced: null, ...(parsed.drive || {}) },
+        contacts: { items: [], lastSynced: null, ...(parsed.contacts || {}) },
+      };
     } catch {
       // ignore
     }
@@ -99,13 +98,7 @@ let activeSnapshot: WorkspaceContextSnapshot = loadCachedSnapshot();
 const snapshotListeners = new Set<(snapshot: WorkspaceContextSnapshot) => void>();
 
 function persistSnapshot() {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(activeSnapshot));
-    } catch {
-      // ignore
-    }
-  }
+  writeSafeStorageItem(getSafeLocalStorage(), CACHE_STORAGE_KEY, JSON.stringify(activeSnapshot));
   snapshotListeners.forEach((cb) => {
     try {
       cb({ ...activeSnapshot });

@@ -19,6 +19,12 @@ import {
 import { isValidVoiceId, normalizeCoreVoice } from '../constants/geminiVoices';
 import { describeCadenceRules } from './cadenceRules';
 import { createEmptyMindMap, normalizeMindMap } from './mindMapEngine';
+import {
+  getSafeLocalStorage,
+  readSafeStorageItem,
+  removeSafeStorageItem,
+  writeSafeStorageItem,
+} from './safeStorage';
 
 export { describeCadenceRules };
 
@@ -755,10 +761,9 @@ export function loadTourDraft(): GuidedTourDraft {
     activeCategoryId: GUIDED_TOUR_CATEGORIES[0].id,
     updatedAt: 0,
   };
-  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  const raw = readSafeStorageItem(getSafeLocalStorage(), TOUR_DRAFT_STORAGE_KEY);
+  if (!raw) return fallback;
   try {
-    const raw = window.localStorage.getItem(TOUR_DRAFT_STORAGE_KEY);
-    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<GuidedTourDraft>;
     const validCatIds = new Set(GUIDED_TOUR_CATEGORIES.map((c) => c.id));
     const normalizedSelections: Record<string, string[]> = {};
@@ -794,19 +799,9 @@ export function loadTourDraft(): GuidedTourDraft {
 }
 
 export function saveTourDraft(draft: GuidedTourDraft): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(TOUR_DRAFT_STORAGE_KEY, JSON.stringify(draft));
-  } catch {
-    // ignore storage quota errors
-  }
+  writeSafeStorageItem(getSafeLocalStorage(), TOUR_DRAFT_STORAGE_KEY, JSON.stringify(draft));
 }
 
 export function clearTourDraft(): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.removeItem(TOUR_DRAFT_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
-  }
+  removeSafeStorageItem(getSafeLocalStorage(), TOUR_DRAFT_STORAGE_KEY);
 }

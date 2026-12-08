@@ -631,3 +631,39 @@ create policy "Authenticated users can delete own soul assets"
     bucket_id = 'soul-assets'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- 17. Persistent Google Workspace OAuth Tokens (managed server-side; status readable/deletable by owner)
+create table if not exists public.google_workspace_tokens (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  refresh_token text not null,
+  access_token text,
+  expires_at timestamptz not null,
+  scopes text[] not null default '{}',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.google_workspace_tokens enable row level security;
+
+drop policy if exists "Users can read own workspace token status" on public.google_workspace_tokens;
+create policy "Users can read own workspace token status"
+  on public.google_workspace_tokens
+  for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can delete own workspace connection" on public.google_workspace_tokens;
+create policy "Users can delete own workspace connection"
+  on public.google_workspace_tokens
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+revoke all on public.google_workspace_tokens from anon;
+revoke all on public.google_workspace_tokens from authenticated;
+grant select (user_id, expires_at, scopes, updated_at), delete on public.google_workspace_tokens to authenticated;
+grant all on public.google_workspace_tokens to service_role;
+
+drop trigger if exists set_google_workspace_tokens_updated_at on public.google_workspace_tokens;
+create trigger set_google_workspace_tokens_updated_at
+  before update on public.google_workspace_tokens
+  for each row execute function public.set_updated_at();

@@ -12,7 +12,9 @@ import type { MindMapPatch } from '../utils/mindMapEngine';
 import {
   FatalApiError,
   RetryableError,
+  classifyGeminiError,
   parseRetryAfterMs,
+  unwrapApiErrorMessage,
   withAutoRetry,
 } from '../utils/retryEngine';
 import { getSupabaseClient } from './supabaseClient';
@@ -67,10 +69,12 @@ async function fetchJsonWithRetry<T>(
       }
 
       if (!res.ok) {
+        const cleanPayloadError =
+          typeof data.error === 'string' ? unwrapApiErrorMessage(data.error) : undefined;
         throwClassifiedHttpError(
           res,
           `${fallbackError} (${res.status})`,
-          typeof data.error === 'string' ? data.error : undefined
+          cleanPayloadError
         );
       }
 
@@ -131,7 +135,7 @@ export async function streamSoulReply(params: {
         let errText = `Server error (${response.status})`;
         try {
           const json = (await response.json()) as { error?: string };
-          if (json.error) errText = json.error;
+          if (json.error) errText = unwrapApiErrorMessage(json.error);
         } catch {
           // ignore parse failure
         }
@@ -171,7 +175,12 @@ export async function streamSoulReply(params: {
         }
 
         if (payload.error) {
-          throw new FatalApiError(payload.error);
+          const cleanError = unwrapApiErrorMessage(payload.error) || payload.error;
+          const classified = classifyGeminiError(new Error(cleanError));
+          if (!receivedAnyText && classified.retryable) {
+            throw new RetryableError(cleanError, { statusCode: classified.statusCode });
+          }
+          throw new FatalApiError(cleanError, classified.statusCode);
         }
 
         if (payload.chunk) {

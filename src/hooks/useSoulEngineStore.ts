@@ -22,6 +22,7 @@ import {
   type UserPersona,
 } from '../types/soul';
 import { getSupabaseClient, type UserProfileData } from '../services/supabaseClient';
+import { getSafeLocalStorage, writeSafeStorageItem } from '../utils/safeStorage';
 import {
   clearGroupMessagesRemote,
   clearSoulMemoriesRemote,
@@ -281,11 +282,7 @@ export function useSoulEngineStore(
 
   // Persist locally on every state transition
   useEffect(() => {
-    try {
-      window.localStorage.setItem(currentKey, JSON.stringify(state));
-    } catch {
-      // ignore storage quota overflow
-    }
+    writeSafeStorageItem(getSafeLocalStorage(), currentKey, JSON.stringify(state));
   }, [state, currentKey]);
 
   const syncWithCloud = useCallback(async () => {

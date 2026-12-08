@@ -5,7 +5,9 @@ import {
   RetryableError,
   classifyGeminiError,
   computeRetryDelayMs,
+  formatGeminiErrorPayload,
   parseRetryAfterMs,
+  unwrapApiErrorMessage,
   withAutoRetry,
 } from './retryEngine';
 
@@ -142,4 +144,47 @@ test('withAutoRetry stops after maxRetries and throws the real upstream error', 
   assert.equal(calls, 2);
   assert.deepEqual(reported, [1]);
 });
+
+test('unwrapApiErrorMessage recursively unwraps nested Google SDK JSON error strings', () => {
+  const inner = JSON.stringify({
+    error: {
+      code: 503,
+      message: 'This model is currently experiencing high demand. Spikes in demand are usually temporary.',
+      status: 'UNAVAILABLE',
+    },
+  });
+  const outer = JSON.stringify({ error: { message: inner, code: 503, status: 'UNAVAILABLE' } });
+  const msg = unwrapApiErrorMessage(new Error(outer));
+  assert.equal(
+    msg,
+    'This model is currently experiencing high demand. Spikes in demand are usually temporary.'
+  );
+});
+
+test('formatGeminiErrorPayload preserves HTTP status codes and clean plain-English messages', () => {
+  const highDemandErr = new Error(
+    JSON.stringify({
+      error: {
+        code: 503,
+        message: 'This model is currently experiencing high demand.',
+        status: 'UNAVAILABLE',
+      },
+    })
+  );
+  const formatted503 = formatGeminiErrorPayload(highDemandErr, true);
+  assert.equal(formatted503.status, 503);
+  assert.equal(formatted503.message, 'This model is currently experiencing high demand.');
+
+  const missingKey = formatGeminiErrorPayload(new Error('anything'), false);
+  assert.equal(missingKey.status, 500);
+  assert.match(missingKey.message, /GEMINI_API_KEY is not configured/);
+
+  const badArg = formatGeminiErrorPayload(
+    { status: 400, message: '{"error":{"code":400,"message":"Invalid schema.","status":"INVALID_ARGUMENT"}}' },
+    true
+  );
+  assert.equal(badArg.status, 400);
+  assert.equal(badArg.message, 'Invalid schema.');
+});
+
 

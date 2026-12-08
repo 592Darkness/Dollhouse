@@ -411,7 +411,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                     {copiedSchema ? 'Schema SQL Copied' : 'Copy Schema SQL'}
                   </div>
                   <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
-                    Tables, RLS &amp; Storage
+                    Tables, Workspace OAuth &amp; RLS
                   </div>
                 </div>
               </div>

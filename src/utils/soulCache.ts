@@ -8,6 +8,7 @@ import type {
   Soul,
   SoulEngineState,
 } from '../types/soul';
+import { getSafeLocalStorage } from './safeStorage';
 
 export const SOUL_SWR_CACHE_PREFIX = 'soul_engine_swr_v1_';
 export const SOUL_SWR_INDEX_PREFIX = 'soul_engine_swr_idx_v1_';
@@ -47,8 +48,7 @@ interface CacheIndexEntry {
 const mutationEpochs = new Map<string, number>();
 
 function getDefaultStorage(): StorageLike | null {
-  if (typeof window === 'undefined' || !window.localStorage) return null;
-  return window.localStorage;
+  return getSafeLocalStorage();
 }
 
 export function getSoulCacheScope(userId?: string | null): string {

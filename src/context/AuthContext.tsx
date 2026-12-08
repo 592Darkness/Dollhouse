@@ -11,7 +11,10 @@ import {
   type SupabaseAuthConfig,
   type UserProfileData,
 } from '../services/supabaseClient';
-import { clearGoogleTokens } from '../utils/googleOAuthManager';
+import {
+  clearGoogleTokens,
+  hydrateGoogleWorkspaceConnection,
+} from '../utils/googleOAuthManager';
 
 export interface AuthContextType {
   user: User | null;
@@ -107,6 +110,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setSession(initialSession);
         setUser(initialSession?.user ?? null);
+        if (initialSession?.user?.id && initialSession?.access_token) {
+          void hydrateGoogleWorkspaceConnection(
+            initialSession.user.id,
+            initialSession.access_token
+          );
+        } else {
+          clearGoogleTokens();
+        }
       })
       .catch((err) => {
         console.error('Supabase session fetch error:', err);
@@ -121,6 +132,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession(newSession);
       setUser(newSession?.user ?? null);
       setIsLoading(false);
+
+      if (newSession?.user?.id && newSession?.access_token) {
+        void hydrateGoogleWorkspaceConnection(newSession.user.id, newSession.access_token);
+      } else if (event === 'SIGNED_OUT' || !newSession) {
+        clearGoogleTokens();
+      }
 
       if (event === 'SIGNED_IN') {
         setAuthNotice('Welcome back to Soul Engine!');

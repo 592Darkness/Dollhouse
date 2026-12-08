@@ -15,6 +15,7 @@ import {
 import * as cheerio from 'cheerio';
 import {
   FatalApiError,
+  formatGeminiErrorPayload,
   isAbortError,
   withAutoRetry,
 } from './src/utils/retryEngine';
@@ -31,6 +32,13 @@ import {
   isValidVoiceId,
   normalizeCoreVoice,
 } from './src/constants/geminiVoices';
+import {
+  createWorkspaceServerDeps,
+  exchangeWorkspaceCodeForUser,
+  extractBearerJwt,
+  getOrRefreshWorkspaceTokenForUser,
+  verifySupabaseUserJwt,
+} from './src/utils/googleWorkspaceServer';
 
 dotenv.config();
 
@@ -141,29 +149,7 @@ const liveAi = new GoogleGenAI({
 });
 
 function formatApiError(err: unknown): { status: number; message: string } {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (!process.env.GEMINI_API_KEY) {
-    return {
-      status: 500,
-      message:
-        'GEMINI_API_KEY is not configured. Please add your Gemini API key in Settings > Secrets.',
-    };
-  }
-  if (msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID') || msg.includes('403')) {
-    return {
-      status: 403,
-      message:
-        'Gemini API key was rejected or lacks permission. Please verify your key in Settings > Secrets.',
-    };
-  }
-  if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
-    return {
-      status: 429,
-      message:
-        'Gemini API rate limit reached. Wait a moment and try again.',
-    };
-  }
-  return { status: 500, message: msg || 'Upstream Gemini request failed.' };
+  return formatGeminiErrorPayload(err, Boolean(process.env.GEMINI_API_KEY));
 }
 
 function resolveThinkingLevel(
@@ -2249,6 +2235,117 @@ app.post('/api/webhook-proxy', async (req, res) => {
   }
 });
 
+// 18. Persistent Google Workspace OAuth Exchange & Token Refresh Pipeline
+app.post('/api/google/workspace/exchange', async (req, res) => {
+  try {
+    const jwt = extractBearerJwt(req.headers.authorization);
+    if (!jwt) {
+      res.status(401).json({ error: 'Missing Supabase Authorization Bearer token.' });
+      return;
+    }
+
+    const { deps, configError } = createWorkspaceServerDeps();
+    if (!deps) {
+      res.status(500).json({ error: configError || 'Server Workspace OAuth configuration incomplete.' });
+      return;
+    }
+
+    const verifiedUser = await verifySupabaseUserJwt(deps.supabaseAdmin, jwt);
+    if (!verifiedUser) {
+      res.status(401).json({ error: 'Invalid or expired Supabase user session.' });
+      return;
+    }
+
+    const { code, scopes, redirectUri } = (req.body || {}) as {
+      code?: string;
+      scopes?: string[];
+      redirectUri?: string;
+    };
+
+    const result = await exchangeWorkspaceCodeForUser(deps, {
+      userId: verifiedUser.userId,
+      code: typeof code === 'string' ? code : '',
+      requestedScopes: Array.isArray(scopes) ? scopes.filter((s): s is string => typeof s === 'string') : undefined,
+      redirectUri: typeof redirectUri === 'string' && redirectUri.trim() ? redirectUri.trim() : 'postmessage',
+    });
+
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: `Workspace OAuth exchange error: ${msg}` });
+  }
+});
+
+app.post('/api/google/workspace/token', async (req, res) => {
+  try {
+    const jwt = extractBearerJwt(req.headers.authorization);
+    if (!jwt) {
+      res.status(401).json({ error: 'Missing Supabase Authorization Bearer token.' });
+      return;
+    }
+
+    const { deps, configError } = createWorkspaceServerDeps();
+    if (!deps) {
+      res.status(500).json({ error: configError || 'Server Workspace OAuth configuration incomplete.' });
+      return;
+    }
+
+    const verifiedUser = await verifySupabaseUserJwt(deps.supabaseAdmin, jwt);
+    if (!verifiedUser) {
+      res.status(401).json({ error: 'Invalid or expired Supabase user session.' });
+      return;
+    }
+
+    const { forceRefresh } = (req.body || {}) as { forceRefresh?: boolean };
+    const result = await getOrRefreshWorkspaceTokenForUser(deps, {
+      userId: verifiedUser.userId,
+      forceRefresh: Boolean(forceRefresh),
+    });
+
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: `Workspace token refresh error: ${msg}` });
+  }
+});
+
+app.delete('/api/google/workspace/token', async (req, res) => {
+  try {
+    const jwt = extractBearerJwt(req.headers.authorization);
+    if (!jwt) {
+      res.status(401).json({ error: 'Missing Supabase Authorization Bearer token.' });
+      return;
+    }
+
+    const { deps, configError } = createWorkspaceServerDeps();
+    if (!deps) {
+      res.status(500).json({ error: configError || 'Server Workspace OAuth configuration incomplete.' });
+      return;
+    }
+
+    const verifiedUser = await verifySupabaseUserJwt(deps.supabaseAdmin, jwt);
+    if (!verifiedUser) {
+      res.status(401).json({ error: 'Invalid or expired Supabase user session.' });
+      return;
+    }
+
+    const { error } = await deps.supabaseAdmin
+      .from('google_workspace_tokens')
+      .delete()
+      .eq('user_id', verifiedUser.userId);
+
+    if (error) {
+      res.status(500).json({ error: `Failed to disconnect Workspace tokens: ${error.message}` });
+      return;
+    }
+
+    res.json({ disconnected: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: `Workspace disconnect error: ${msg}` });
+  }
+});
+
 // ============================================================================
 // HTTP + WebSockets (/ws/live-call & /ws/rooms) on Port 3000
 // ============================================================================
@@ -2637,6 +2734,10 @@ roomWss.on('connection', (clientWs) => {
 });
 
 async function startServer() {
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
   const server = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {

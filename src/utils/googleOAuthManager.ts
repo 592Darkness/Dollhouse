@@ -1,4 +1,5 @@
-import { loadAuthConfig } from '../services/supabaseClient';
+import { getSupabaseClient, loadAuthConfig } from '../services/supabaseClient';
+import { getSafeSessionStorage, removeSafeStorageItem } from './safeStorage';
 
 export type GoogleWorkspaceServiceId = 'gmail' | 'calendar' | 'tasks' | 'drive' | 'contacts';
 
@@ -58,6 +59,20 @@ export const ALL_GOOGLE_WORKSPACE_SCOPES: string[] = Object.values(GOOGLE_WORKSP
   (s) => s.scopes
 );
 
+export const TOKEN_REFRESH_BUFFER_MS = 60_000;
+
+export class WorkspaceReconnectRequiredError extends Error {
+  readonly code = 'invalid_grant';
+  readonly needsReconnect = true;
+
+  constructor(
+    message = 'Google Workspace access was revoked or expired. Reconnect your Google account with one click.'
+  ) {
+    super(message);
+    this.name = 'WorkspaceReconnectRequiredError';
+  }
+}
+
 // Diagnostic log entry
 export interface OAuthDiagnosticEntry {
   id: string;
@@ -75,65 +90,72 @@ export interface GoogleOAuthState {
   expiresAt: number | null; // epoch ms
   grantedScopes: string[];
   isRequesting: boolean;
+  isHydrating: boolean;
+  hasStoredConnection: boolean;
+  needsReconnect: boolean;
   lastError: string | null;
 }
 
-// Global in-memory token state
-const GIS_STORAGE_KEY = 'soul_engine_gis_session';
+export interface GoogleTokenResponse {
+  access_token: string;
+  expires_in: number | string;
+  scope: string;
+  token_type: string;
+  error?: string;
+  error_description?: string;
+  error_uri?: string;
+}
 
-function loadPersistedGisState(): GoogleOAuthState {
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    try {
-      const raw = window.sessionStorage.getItem(GIS_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<GoogleOAuthState>;
-        if (parsed.expiresAt && parsed.expiresAt > Date.now()) {
-          return {
-            accessToken: parsed.accessToken || null,
-            expiresAt: parsed.expiresAt || null,
-            grantedScopes: Array.isArray(parsed.grantedScopes) ? parsed.grantedScopes : [],
-            isRequesting: false,
-            lastError: null,
-          };
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
+export interface GoogleCodeResponse {
+  code?: string;
+  scope?: string;
+  state?: string;
+  error?: string;
+  error_description?: string;
+  error_uri?: string;
+}
+
+interface ServerWorkspaceExchangeResponse {
+  connected?: boolean;
+  refreshed?: boolean;
+  disconnected?: boolean;
+  needsReconnect?: boolean;
+  code?: string;
+  error?: string;
+  access_token?: string;
+  expires_at?: string;
+  expires_in?: number;
+  scopes?: string[];
+}
+
+// Clean up any legacy sessionStorage token cache on load
+const LEGACY_GIS_STORAGE_KEY = 'soul_engine_gis_session';
+removeSafeStorageItem(getSafeSessionStorage(), LEGACY_GIS_STORAGE_KEY);
+
+function createInitialOAuthState(): GoogleOAuthState {
   return {
     accessToken: null,
     expiresAt: null,
     grantedScopes: [],
     isRequesting: false,
+    isHydrating: false,
+    hasStoredConnection: false,
+    needsReconnect: false,
     lastError: null,
   };
 }
 
-let oauthState: GoogleOAuthState = loadPersistedGisState();
+let oauthState: GoogleOAuthState = createInitialOAuthState();
 const diagnosticLogs: OAuthDiagnosticEntry[] = [];
 const stateListeners = new Set<(state: GoogleOAuthState) => void>();
 const logListeners = new Set<(logs: OAuthDiagnosticEntry[]) => void>();
 
-function persistGisState() {
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    try {
-      window.sessionStorage.setItem(
-        GIS_STORAGE_KEY,
-        JSON.stringify({
-          accessToken: oauthState.accessToken,
-          expiresAt: oauthState.expiresAt,
-          grantedScopes: oauthState.grantedScopes,
-        })
-      );
-    } catch {
-      // ignore
-    }
-  }
-}
+let inFlightTokenPromise: Promise<GoogleTokenResponse> | null = null;
+let inFlightForceRefresh = false;
+let inFlightHydrationPromise: Promise<boolean> | null = null;
+let inFlightHydrationUserId: string | null = null;
 
 function notifyState() {
-  persistGisState();
   stateListeners.forEach((cb) => {
     try {
       cb({ ...oauthState });
@@ -201,7 +223,6 @@ let gisScriptPromise: Promise<void> | null = null;
 export function loadGoogleIdentityServicesScript(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
 
-  // If already loaded
   if (window.google?.accounts?.oauth2) {
     return Promise.resolve();
   }
@@ -256,19 +277,19 @@ export function loadGoogleIdentityServicesScript(): Promise<void> {
   return gisScriptPromise;
 }
 
-// Verification helper using google.accounts.oauth2.hasGrantedAllScopes
+// Verification helper
 export function checkHasGrantedScopes(
   tokenResponse: GoogleTokenResponse | null,
   scopesToCheck: string[]
 ): boolean {
   if (!tokenResponse) {
-    // Check against current state
     return scopesToCheck.every((s) => oauthState.grantedScopes.includes(s));
   }
 
   if (typeof window !== 'undefined' && window.google?.accounts?.oauth2?.hasGrantedAllScopes) {
     try {
       const [first, ...rest] = scopesToCheck;
+      if (!first) return true;
       return window.google.accounts.oauth2.hasGrantedAllScopes(tokenResponse, first, ...rest);
     } catch {
       // fallback to manual string check
@@ -285,7 +306,12 @@ export function getServiceConnectionStatus(
   const service = GOOGLE_WORKSPACE_SERVICES[serviceId];
   if (!service) return 'disconnected';
 
-  if (!oauthState.accessToken || (oauthState.expiresAt && oauthState.expiresAt <= Date.now())) {
+  const hasValidInMemoryToken = Boolean(
+    oauthState.accessToken && (!oauthState.expiresAt || oauthState.expiresAt > Date.now())
+  );
+  const hasActiveStoredSession = oauthState.hasStoredConnection && !oauthState.needsReconnect;
+
+  if (!hasValidInMemoryToken && !hasActiveStoredSession) {
     return 'disconnected';
   }
 
@@ -314,22 +340,350 @@ export function getAllServicesConnectionStatus(): Record<
   };
 }
 
-export interface GoogleTokenResponse {
-  access_token: string;
-  expires_in: number | string;
-  scope: string;
-  token_type: string;
-  error?: string;
-  error_description?: string;
-  error_uri?: string;
+async function getActiveSupabaseSession(
+  overrideUserId?: string,
+  overrideJwt?: string
+): Promise<{ userId: string; jwt: string } | null> {
+  if (overrideUserId && overrideJwt) {
+    return { userId: overrideUserId, jwt: overrideJwt };
+  }
+
+  const client = getSupabaseClient();
+  if (!client) {
+    return null;
+  }
+
+  try {
+    const { data, error } = await client.auth.getSession();
+    if (error || !data?.session?.access_token || !data.session.user?.id) {
+      return null;
+    }
+    return {
+      userId: data.session.user.id,
+      jwt: data.session.access_token,
+    };
+  } catch {
+    return null;
+  }
 }
 
-// Request Token Client wrapping google.accounts.oauth2.initTokenClient with include_granted_scopes: true
+async function checkStoredWorkspaceRow(userId: string): Promise<{
+  exists: boolean;
+  scopes: string[];
+  expiresAt: string | null;
+  tableMissing?: boolean;
+} | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  try {
+    const { data, error } = await client
+      .from('google_workspace_tokens')
+      .select('user_id, expires_at, scopes, updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) {
+      const code = String((error as { code?: string }).code || '');
+      const msg = String(error.message || '').toLowerCase();
+      if (
+        code === '42P01' ||
+        code === 'PGRST205' ||
+        msg.includes('could not find the table') ||
+        msg.includes('does not exist')
+      ) {
+        return { exists: false, scopes: [], expiresAt: null, tableMissing: true };
+      }
+      return null;
+    }
+
+    if (!data) {
+      return { exists: false, scopes: [], expiresAt: null };
+    }
+
+    const row = data as {
+      user_id?: string;
+      expires_at?: string;
+      scopes?: string[];
+    };
+
+    return {
+      exists: Boolean(row.user_id),
+      scopes: Array.isArray(row.scopes) ? row.scopes : [],
+      expiresAt: typeof row.expires_at === 'string' ? row.expires_at : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Fetch or refresh cached server-side Workspace access token
+export async function fetchWorkspaceTokenFromServer(options?: {
+  forceRefresh?: boolean;
+  jwt?: string;
+}): Promise<GoogleTokenResponse> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+
+  if (inFlightTokenPromise && (!forceRefresh || inFlightForceRefresh)) {
+    return inFlightTokenPromise;
+  }
+
+  const run = (async (): Promise<GoogleTokenResponse> => {
+    const jwt =
+      options?.jwt || (await getActiveSupabaseSession())?.jwt || '';
+
+    if (!jwt) {
+      throw new Error(
+        'Sign in to your Soul Engine account to retrieve your persisted Google Workspace token.'
+      );
+    }
+
+    const resp = await fetch('/api/google/workspace/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${jwt}`,
+      },
+      body: JSON.stringify({ forceRefresh }),
+    });
+
+    let data: ServerWorkspaceExchangeResponse = {};
+    try {
+      data = (await resp.json()) as ServerWorkspaceExchangeResponse;
+    } catch {
+      data = {};
+    }
+
+    if (
+      resp.status === 401 &&
+      (data.code === 'invalid_grant' || data.needsReconnect || data.disconnected)
+    ) {
+      const reconnectMsg =
+        data.error ||
+        'Google Workspace access was revoked or expired. Reconnect your Google account with one click.';
+      oauthState = {
+        ...oauthState,
+        accessToken: null,
+        expiresAt: null,
+        grantedScopes: [],
+        hasStoredConnection: false,
+        needsReconnect: true,
+        lastError: reconnectMsg,
+      };
+      notifyState();
+
+      addDiagnosticLog({
+        type: 'oauth_error',
+        service: 'batch',
+        statusCode: 401,
+        message: reconnectMsg,
+        payload: data,
+      });
+
+      throw new WorkspaceReconnectRequiredError(reconnectMsg);
+    }
+
+    if (resp.status === 404 || data.code === 'not_connected') {
+      const notConnectedMsg =
+        data.error || 'No stored Google Workspace connection found for this account.';
+      oauthState = {
+        ...oauthState,
+        accessToken: null,
+        expiresAt: null,
+        grantedScopes: [],
+        hasStoredConnection: false,
+        needsReconnect: false,
+        lastError: null,
+      };
+      notifyState();
+      throw new Error(notConnectedMsg);
+    }
+
+    if (!resp.ok || !data.access_token) {
+      const errMsg =
+        data.error || `Failed to refresh Google Workspace token (HTTP ${resp.status}).`;
+      oauthState = {
+        ...oauthState,
+        lastError: errMsg,
+      };
+      notifyState();
+
+      addDiagnosticLog({
+        type: 'oauth_error',
+        service: 'batch',
+        statusCode: resp.status,
+        message: errMsg,
+        payload: data,
+      });
+
+      throw new Error(errMsg);
+    }
+
+    const expiresAtMs = data.expires_at
+      ? new Date(data.expires_at).getTime()
+      : Date.now() + (Number(data.expires_in) || 3600) * 1000;
+    const validExpiresAt = Number.isFinite(expiresAtMs) ? expiresAtMs : Date.now() + 3600 * 1000;
+    const expiresInSec = Math.max(1, Math.floor((validExpiresAt - Date.now()) / 1000));
+    const scopes =
+      Array.isArray(data.scopes) && data.scopes.length > 0
+        ? Array.from(new Set(data.scopes))
+        : oauthState.grantedScopes;
+
+    oauthState = {
+      ...oauthState,
+      accessToken: data.access_token,
+      expiresAt: validExpiresAt,
+      grantedScopes: scopes,
+      hasStoredConnection: true,
+      needsReconnect: false,
+      lastError: null,
+    };
+    notifyState();
+
+    addDiagnosticLog({
+      type: 'oauth_success',
+      service: 'batch',
+      statusCode: 200,
+      message: data.refreshed
+        ? `Silently refreshed Google Workspace token via backend. Expires in ${expiresInSec}s.`
+        : `Restored active Google Workspace token from backend cache. Expires in ${expiresInSec}s.`,
+      scopes,
+      payload: {
+        refreshed: Boolean(data.refreshed),
+        expiresAt: new Date(validExpiresAt).toISOString(),
+      },
+    });
+
+    return {
+      access_token: data.access_token,
+      expires_in: expiresInSec,
+      scope: scopes.join(' '),
+      token_type: 'Bearer',
+    };
+  })();
+
+  inFlightTokenPromise = run;
+  inFlightForceRefresh = forceRefresh;
+  try {
+    return await run;
+  } finally {
+    if (inFlightTokenPromise === run) {
+      inFlightTokenPromise = null;
+      inFlightForceRefresh = false;
+    }
+  }
+}
+
+// Silent boot / session restore check: calls /api/google/workspace/token when a stored row exists
+export async function hydrateGoogleWorkspaceConnection(
+  userId?: string,
+  supabaseJwt?: string
+): Promise<boolean> {
+  const session = await getActiveSupabaseSession(userId, supabaseJwt);
+  if (!session) {
+    return false;
+  }
+
+  if (inFlightHydrationPromise && inFlightHydrationUserId === session.userId) {
+    return inFlightHydrationPromise;
+  }
+
+  const run = (async (): Promise<boolean> => {
+    oauthState = {
+      ...oauthState,
+      isHydrating: true,
+    };
+    notifyState();
+
+    try {
+      const client = getSupabaseClient();
+      if (client) {
+        const storedRow = await checkStoredWorkspaceRow(session.userId);
+        if (storedRow && !storedRow.exists) {
+          oauthState = {
+            ...oauthState,
+            accessToken: null,
+            expiresAt: null,
+            grantedScopes: [],
+            hasStoredConnection: false,
+            needsReconnect: false,
+          };
+          notifyState();
+          return false;
+        }
+
+        if (storedRow?.exists) {
+          oauthState = {
+            ...oauthState,
+            hasStoredConnection: true,
+            grantedScopes:
+              oauthState.grantedScopes.length > 0 ? oauthState.grantedScopes : storedRow.scopes,
+          };
+          notifyState();
+        }
+      }
+
+      await fetchWorkspaceTokenFromServer({ jwt: session.jwt });
+      return true;
+    } catch (err) {
+      if (err instanceof WorkspaceReconnectRequiredError) {
+        return false;
+      }
+      const msg = (err as Error).message || '';
+      if (!msg.toLowerCase().includes('not connected')) {
+        addDiagnosticLog({
+          type: 'oauth_error',
+          service: 'batch',
+          message: `Background Workspace hydration check did not restore token: ${msg}`,
+        });
+      }
+      return false;
+    } finally {
+      oauthState = {
+        ...oauthState,
+        isHydrating: false,
+      };
+      notifyState();
+    }
+  })();
+
+  inFlightHydrationPromise = run;
+  inFlightHydrationUserId = session.userId;
+  try {
+    return await run;
+  } finally {
+    if (inFlightHydrationPromise === run) {
+      inFlightHydrationPromise = null;
+      inFlightHydrationUserId = null;
+    }
+  }
+}
+
+// Request Google Authorization Code using GIS initCodeClient (popup + offline consent)
+// and exchange it server-side at POST /api/google/workspace/exchange
 export async function requestGoogleAccessToken(options: {
   scopes: string[];
   serviceId?: GoogleWorkspaceServiceId | 'batch';
   prompt?: string;
 }): Promise<GoogleTokenResponse> {
+  const session = await getActiveSupabaseSession();
+  if (!session) {
+    const errorMsg =
+      'Please sign in to your Soul Engine account first so Google Workspace refresh tokens can be saved securely.';
+    oauthState = {
+      ...oauthState,
+      lastError: errorMsg,
+    };
+    notifyState();
+    addDiagnosticLog({
+      type: 'oauth_error',
+      service: options.serviceId,
+      statusCode: 401,
+      message: errorMsg,
+    });
+    throw new Error(errorMsg);
+  }
+
   await loadGoogleIdentityServicesScript();
 
   const authConfig = loadAuthConfig();
@@ -346,17 +700,26 @@ export async function requestGoogleAccessToken(options: {
     throw new Error(errorMsg);
   }
 
-  oauthState.isRequesting = true;
-  oauthState.lastError = null;
+  const scopesToRequest = Array.from(
+    new Set([...oauthState.grantedScopes, ...options.scopes].filter(Boolean))
+  );
+
+  oauthState = {
+    ...oauthState,
+    isRequesting: true,
+    lastError: null,
+  };
   notifyState();
 
   addDiagnosticLog({
     type: 'oauth_init',
     service: options.serviceId,
-    message: `Initiating Google OAuth flow for ${options.serviceId || 'scopes'}.`,
-    scopes: options.scopes,
+    message: `Initiating Google Authorization Code flow (offline) for ${options.serviceId || 'scopes'}.`,
+    scopes: scopesToRequest,
     payload: {
       clientId,
+      ux_mode: 'popup',
+      access_type: 'offline',
       prompt: options.prompt || 'consent',
       origin: typeof window !== 'undefined' ? window.location.origin : '',
     },
@@ -367,16 +730,28 @@ export async function requestGoogleAccessToken(options: {
       if (typeof window === 'undefined' || !window.google?.accounts?.oauth2) {
         throw new Error('Google Identity Services SDK is not loaded.');
       }
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: options.scopes.join(' '),
-        include_granted_scopes: true,
-        callback: (resp: GoogleTokenResponse) => {
-          oauthState.isRequesting = false;
 
-          if (resp.error) {
+      if (typeof window.google.accounts.oauth2.initCodeClient !== 'function') {
+        throw new Error('Google Identity Services initCodeClient API is unavailable.');
+      }
+
+      const codeClient = window.google.accounts.oauth2.initCodeClient({
+        client_id: clientId,
+        scope: scopesToRequest.join(' '),
+        ux_mode: 'popup',
+        access_type: 'offline',
+        prompt: options.prompt ?? 'consent',
+        include_granted_scopes: true,
+        callback: async (codeResp: GoogleCodeResponse) => {
+          if (codeResp.error || !codeResp.code) {
+            oauthState = {
+              ...oauthState,
+              isRequesting: false,
+            };
             const err = new Error(
-              `Google OAuth Error [${resp.error}]: ${resp.error_description || 'Consent refused or window closed'}`
+              `Google OAuth Error [${codeResp.error || 'missing_code'}]: ${
+                codeResp.error_description || 'Consent refused or popup closed before code return'
+              }`
             );
             oauthState.lastError = err.message;
             notifyState();
@@ -385,48 +760,125 @@ export async function requestGoogleAccessToken(options: {
               type: 'oauth_error',
               service: options.serviceId,
               message: err.message,
-              payload: resp,
+              payload: codeResp,
             });
             reject(err);
             return;
           }
 
-          const grantedArr = (resp.scope || '').split(/\s+/).filter(Boolean);
-          const expiresInSec = typeof resp.expires_in === 'string' ? parseInt(resp.expires_in, 10) : resp.expires_in;
-          const expiresAt = Date.now() + (Number.isNaN(expiresInSec) ? 3500 : expiresInSec) * 1000;
+          try {
+            const exchangeResp = await fetch('/api/google/workspace/exchange', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${session.jwt}`,
+              },
+              body: JSON.stringify({
+                code: codeResp.code,
+                scopes: scopesToRequest,
+                redirectUri: 'postmessage',
+              }),
+            });
 
-          // GIS returns the exact scopes active on this access_token in resp.scope
-          // (incorporating previously granted scopes via include_granted_scopes: true).
-          const verifiedScopes = grantedArr.length > 0 ? Array.from(new Set(grantedArr)) : oauthState.grantedScopes;
+            let exchangeData: ServerWorkspaceExchangeResponse = {};
+            try {
+              exchangeData = (await exchangeResp.json()) as ServerWorkspaceExchangeResponse;
+            } catch {
+              exchangeData = {};
+            }
 
-          oauthState.accessToken = resp.access_token;
-          oauthState.expiresAt = expiresAt;
-          oauthState.grantedScopes = verifiedScopes;
-          oauthState.lastError = null;
-          notifyState();
+            if (!exchangeResp.ok || !exchangeData.access_token) {
+              const errMsg =
+                exchangeData.error ||
+                `Backend Google code exchange failed (HTTP ${exchangeResp.status}).`;
+              oauthState = {
+                ...oauthState,
+                isRequesting: false,
+                lastError: errMsg,
+              };
+              notifyState();
 
-          addDiagnosticLog({
-            type: 'oauth_success',
-            service: options.serviceId,
-            statusCode: 200,
-            message: `OAuth token acquired successfully. Expires in ${expiresInSec}s.`,
-            scopes: verifiedScopes,
-            payload: {
-              expiresAt: new Date(expiresAt).toISOString(),
-              allGrantedCount: verifiedScopes.length,
-            },
-          });
+              addDiagnosticLog({
+                type: 'oauth_error',
+                service: options.serviceId,
+                statusCode: exchangeResp.status,
+                message: errMsg,
+                payload: exchangeData,
+              });
+              reject(new Error(errMsg));
+              return;
+            }
 
-          resolve(resp);
+            const expiresAtMs = exchangeData.expires_at
+              ? new Date(exchangeData.expires_at).getTime()
+              : Date.now() + (Number(exchangeData.expires_in) || 3600) * 1000;
+            const validExpiresAt = Number.isFinite(expiresAtMs)
+              ? expiresAtMs
+              : Date.now() + 3600 * 1000;
+            const expiresInSec = Math.max(1, Math.floor((validExpiresAt - Date.now()) / 1000));
+            const verifiedScopes =
+              Array.isArray(exchangeData.scopes) && exchangeData.scopes.length > 0
+                ? Array.from(new Set(exchangeData.scopes))
+                : scopesToRequest;
+
+            oauthState = {
+              ...oauthState,
+              accessToken: exchangeData.access_token,
+              expiresAt: validExpiresAt,
+              grantedScopes: verifiedScopes,
+              isRequesting: false,
+              hasStoredConnection: true,
+              needsReconnect: false,
+              lastError: null,
+            };
+            notifyState();
+
+            addDiagnosticLog({
+              type: 'oauth_success',
+              service: options.serviceId,
+              statusCode: 200,
+              message: `Offline Workspace authorization saved. Access token expires in ${expiresInSec}s.`,
+              scopes: verifiedScopes,
+              payload: {
+                expiresAt: new Date(validExpiresAt).toISOString(),
+                allGrantedCount: verifiedScopes.length,
+              },
+            });
+
+            resolve({
+              access_token: exchangeData.access_token,
+              expires_in: expiresInSec,
+              scope: verifiedScopes.join(' '),
+              token_type: 'Bearer',
+            });
+          } catch (exchangeErr) {
+            const err = exchangeErr as Error;
+            oauthState = {
+              ...oauthState,
+              isRequesting: false,
+              lastError: err.message,
+            };
+            notifyState();
+
+            addDiagnosticLog({
+              type: 'oauth_error',
+              service: options.serviceId,
+              message: `Server code exchange network error: ${err.message}`,
+            });
+            reject(err);
+          }
         },
         error_callback: (error: unknown) => {
-          oauthState.isRequesting = false;
           const err = new Error(
             typeof error === 'object' && error && 'message' in error
               ? String((error as { message: string }).message)
               : 'Google OAuth initialization failed.'
           );
-          oauthState.lastError = err.message;
+          oauthState = {
+            ...oauthState,
+            isRequesting: false,
+            lastError: err.message,
+          };
           notifyState();
 
           addDiagnosticLog({
@@ -439,13 +891,14 @@ export async function requestGoogleAccessToken(options: {
         },
       });
 
-      tokenClient.requestAccessToken({
-        prompt: options.prompt ?? (oauthState.accessToken ? '' : 'consent'),
-      });
+      codeClient.requestCode();
     } catch (err) {
-      oauthState.isRequesting = false;
       const error = err as Error;
-      oauthState.lastError = error.message;
+      oauthState = {
+        ...oauthState,
+        isRequesting: false,
+        lastError: error.message,
+      };
       notifyState();
 
       addDiagnosticLog({
@@ -466,6 +919,7 @@ export async function authorizeGoogleService(serviceId: GoogleWorkspaceServiceId
   const tokenResp = await requestGoogleAccessToken({
     scopes: service.scopes,
     serviceId,
+    prompt: 'consent',
   });
 
   return checkHasGrantedScopes(tokenResp, service.scopes);
@@ -487,79 +941,153 @@ export async function authorizeAllGoogleWorkspace(): Promise<Record<GoogleWorksp
   return results as Record<GoogleWorkspaceServiceId, boolean>;
 }
 
-// Disconnect / Revoke service or all tokens
+// Disconnect / Revoke active Google OAuth token and clear stored Supabase refresh token
 export async function revokeGoogleAccessToken(token?: string): Promise<void> {
   const tokenToRevoke = token || oauthState.accessToken;
-  if (!tokenToRevoke) return;
 
-  await loadGoogleIdentityServicesScript();
-
-  if (typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
-    await new Promise<void>((resolve) => {
-      try {
-        window.google!.accounts.oauth2.revoke(tokenToRevoke, () => {
-          resolve();
+  if (tokenToRevoke) {
+    try {
+      await loadGoogleIdentityServicesScript();
+      if (typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
+        await new Promise<void>((resolve) => {
+          try {
+            window.google!.accounts.oauth2.revoke(tokenToRevoke, () => {
+              resolve();
+            });
+          } catch {
+            resolve();
+          }
         });
-      } catch {
-        resolve();
       }
-    });
+    } catch {
+      // ignore script failure during revoke
+    }
+  }
+
+  const session = await getActiveSupabaseSession();
+  if (session) {
+    try {
+      const resp = await fetch('/api/google/workspace/token', {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${session.jwt}`,
+        },
+      });
+      if (!resp.ok) {
+        const client = getSupabaseClient();
+        await client?.from('google_workspace_tokens').delete().eq('user_id', session.userId);
+      }
+    } catch {
+      const client = getSupabaseClient();
+      await client?.from('google_workspace_tokens').delete().eq('user_id', session.userId);
+    }
   }
 
   addDiagnosticLog({
     type: 'token_revoke',
-    message: 'Revoked active Google OAuth access token.',
+    message: 'Disconnected Google Workspace and removed stored refresh token.',
   });
 
   clearGoogleTokens();
 }
 
 export function clearGoogleTokens(): void {
-  oauthState = {
-    accessToken: null,
-    expiresAt: null,
-    grantedScopes: [],
-    isRequesting: false,
-    lastError: null,
-  };
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    try {
-      window.sessionStorage.removeItem(GIS_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }
+  oauthState = createInitialOAuthState();
+  inFlightTokenPromise = null;
+  inFlightForceRefresh = false;
+  inFlightHydrationPromise = null;
+  inFlightHydrationUserId = null;
+
+  removeSafeStorageItem(getSafeSessionStorage(), LEGACY_GIS_STORAGE_KEY);
   notifyState();
 }
 
-// Get valid token, auto-refreshing if expired or on demand
-export async function getValidGoogleAccessToken(requiredScopes?: string[]): Promise<string> {
-  const isExpired = !oauthState.expiresAt || oauthState.expiresAt - Date.now() < 60000;
-  const missingScopes = requiredScopes ? requiredScopes.filter((s) => !oauthState.grantedScopes.includes(s)) : [];
+// Get valid token, silently querying /api/google/workspace/token whenever stored connection exists
+export async function getValidGoogleAccessToken(
+  requiredScopes?: string[],
+  options?: { allowInteractivePopup?: boolean }
+): Promise<string> {
+  const allowInteractivePopup = options?.allowInteractivePopup !== false;
+  const isExpiringSoon =
+    !oauthState.expiresAt || oauthState.expiresAt - Date.now() <= TOKEN_REFRESH_BUFFER_MS;
+  const missingScopes = requiredScopes
+    ? requiredScopes.filter((s) => !oauthState.grantedScopes.includes(s))
+    : [];
 
-  if (!oauthState.accessToken || isExpired || missingScopes.length > 0) {
-    const scopesToRequest = Array.from(new Set([...oauthState.grantedScopes, ...(requiredScopes || [])]));
-    if (scopesToRequest.length === 0) {
-      throw new Error('No Google Workspace scopes requested.');
-    }
-
-    const resp = await requestGoogleAccessToken({
-      scopes: scopesToRequest,
-      prompt: isExpired ? '' : 'consent',
-    });
-    return resp.access_token;
+  if (oauthState.accessToken && !isExpiringSoon && missingScopes.length === 0) {
+    return oauthState.accessToken;
   }
 
-  return oauthState.accessToken;
+  // Check if user has a stored Workspace connection in Supabase before requesting API/popup
+  const session = await getActiveSupabaseSession();
+  let hasStored = oauthState.hasStoredConnection;
+  if (!hasStored && session && !oauthState.needsReconnect) {
+    const storedRow = await checkStoredWorkspaceRow(session.userId);
+    if (storedRow?.exists) {
+      hasStored = true;
+      oauthState = {
+        ...oauthState,
+        hasStoredConnection: true,
+        grantedScopes:
+          oauthState.grantedScopes.length > 0 ? oauthState.grantedScopes : storedRow.scopes,
+      };
+      notifyState();
+    }
+  }
+
+  if (hasStored && session) {
+    const serverToken = await fetchWorkspaceTokenFromServer({ jwt: session.jwt });
+    const serverScopes = (serverToken.scope || '').split(/\s+/).filter(Boolean);
+    const stillMissing = requiredScopes
+      ? requiredScopes.filter((s) => !serverScopes.includes(s))
+      : [];
+
+    if (stillMissing.length === 0) {
+      return serverToken.access_token;
+    }
+
+    if (!allowInteractivePopup) {
+      throw new Error(
+        `Google Workspace is connected, but missing required permission(s): ${stillMissing.join(', ')}`
+      );
+    }
+  }
+
+  if (oauthState.needsReconnect && !allowInteractivePopup) {
+    throw new WorkspaceReconnectRequiredError(
+      oauthState.lastError ||
+        'Google Workspace access was revoked or expired. Reconnect your Google account with one click.'
+    );
+  }
+
+  if (!allowInteractivePopup) {
+    throw new Error('No active Google Workspace connection. Connect Google Workspace in Connected Accounts.');
+  }
+
+  const scopesToRequest = Array.from(
+    new Set([
+      ...oauthState.grantedScopes,
+      ...(requiredScopes && requiredScopes.length > 0 ? requiredScopes : ALL_GOOGLE_WORKSPACE_SCOPES),
+    ])
+  );
+
+  const resp = await requestGoogleAccessToken({
+    scopes: scopesToRequest,
+    prompt: 'consent',
+  });
+  return resp.access_token;
 }
 
-// Safe Google API fetch wrapper that catches 401 and auto-refreshes token
+// Safe Google API fetch wrapper: silently ensures valid server-refreshed token before each call,
+// and retries once on HTTP 401 via forceRefresh.
 export async function fetchWithGoogleAuth(
   url: string,
   options: RequestInit = {},
   requiredScopes?: string[]
 ): Promise<Response> {
-  let token = await getValidGoogleAccessToken(requiredScopes);
+  let token = await getValidGoogleAccessToken(requiredScopes, {
+    allowInteractivePopup: !oauthState.needsReconnect,
+  });
 
   const makeHeaders = (t: string) => {
     const headers = new Headers(options.headers || {});
@@ -596,15 +1124,22 @@ export async function fetchWithGoogleAuth(
       payload: firstErrPayload,
     });
 
-    // Request fresh token silently or prompt
-    const refreshScopes = requiredScopes || oauthState.grantedScopes;
-    const refreshed = await requestGoogleAccessToken({
-      scopes: refreshScopes.length > 0 ? refreshScopes : ALL_GOOGLE_WORKSPACE_SCOPES,
-      prompt: '',
-    });
-    token = refreshed.access_token;
+    const session = await getActiveSupabaseSession();
+    if (session && oauthState.hasStoredConnection) {
+      const refreshed = await fetchWorkspaceTokenFromServer({
+        forceRefresh: true,
+        jwt: session.jwt,
+      });
+      token = refreshed.access_token;
+    } else {
+      const refreshScopes = requiredScopes || oauthState.grantedScopes;
+      const refreshed = await requestGoogleAccessToken({
+        scopes: refreshScopes.length > 0 ? refreshScopes : ALL_GOOGLE_WORKSPACE_SCOPES,
+        prompt: 'consent',
+      });
+      token = refreshed.access_token;
+    }
 
-    // Retry request with fresh token
     response = await fetch(url, {
       ...options,
       headers: makeHeaders(token),
@@ -636,6 +1171,19 @@ declare global {
     google?: {
       accounts: {
         oauth2: {
+          initCodeClient: (config: {
+            client_id: string;
+            scope: string;
+            ux_mode?: 'popup' | 'redirect';
+            redirect_uri?: string;
+            access_type?: 'offline' | 'online';
+            prompt?: string;
+            include_granted_scopes?: boolean;
+            callback: (response: GoogleCodeResponse) => void;
+            error_callback?: (error: unknown) => void;
+          }) => {
+            requestCode: () => void;
+          };
           initTokenClient: (config: {
             client_id: string;
             scope: string;

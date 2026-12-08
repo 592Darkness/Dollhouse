@@ -66,20 +66,147 @@ function extractStatusCode(err: unknown): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-function extractErrorMessage(err: unknown): string {
+function unwrapJsonMessageString(raw: string, depth = 0): string {
+  const trimmed = raw.trim();
+  if (!trimmed || depth > 5) return trimmed;
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    return trimmed;
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (typeof parsed === 'string') {
+      return unwrapJsonMessageString(parsed, depth + 1);
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (rec.error && typeof rec.error === 'object') {
+        const errObj = rec.error as Record<string, unknown>;
+        if (typeof errObj.message === 'string' && errObj.message.trim()) {
+          return unwrapJsonMessageString(errObj.message, depth + 1);
+        }
+      }
+      if (typeof rec.error === 'string' && rec.error.trim()) {
+        return unwrapJsonMessageString(rec.error, depth + 1);
+      }
+      if (typeof rec.message === 'string' && rec.message.trim()) {
+        return unwrapJsonMessageString(rec.message, depth + 1);
+      }
+    }
+  } catch {
+    // Non-JSON or truncated JSON string: fall back to raw regex extraction if possible
+    const match = trimmed.match(/"message"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"/);
+    if (match?.[1]) {
+      return match[1].replace(/\\"/g, '"').replace(/\\n/g, ' ').trim();
+    }
+  }
+  return trimmed;
+}
+
+export function unwrapApiErrorMessage(err: unknown): string {
   if (!err) return '';
-  if (typeof err === 'string') return err;
-  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return unwrapJsonMessageString(err);
+  if (err instanceof Error) return unwrapJsonMessageString(err.message);
   if (typeof err === 'object') {
     const rec = err as Record<string, unknown>;
-    if (typeof rec.message === 'string') return rec.message;
+    if (typeof rec.message === 'string') return unwrapJsonMessageString(rec.message);
     if (rec.error && typeof rec.error === 'object') {
       const nested = (rec.error as Record<string, unknown>).message;
-      if (typeof nested === 'string') return nested;
+      if (typeof nested === 'string') return unwrapJsonMessageString(nested);
     }
-    if (typeof rec.statusText === 'string') return rec.statusText;
+    if (typeof rec.error === 'string') return unwrapJsonMessageString(rec.error);
+    if (typeof rec.statusText === 'string') return unwrapJsonMessageString(rec.statusText);
   }
-  return String(err);
+  return unwrapJsonMessageString(String(err));
+}
+
+function extractErrorMessage(err: unknown): string {
+  return unwrapApiErrorMessage(err);
+}
+
+export function formatGeminiErrorPayload(
+  err: unknown,
+  hasApiKey = true
+): { status: number; message: string } {
+  if (!hasApiKey) {
+    return {
+      status: 500,
+      message:
+        'GEMINI_API_KEY is not configured. Please add your Gemini API key in Settings > Secrets.',
+    };
+  }
+
+  const rawMsg =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : String(err || '');
+  const cleanMsg = unwrapApiErrorMessage(err);
+  const combined = `${rawMsg} ${cleanMsg}`;
+  const statusCode = extractStatusCode(err) ?? extractStatusCode({ message: rawMsg });
+
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    /PERMISSION_DENIED|API_KEY_INVALID|invalid api key|api key was rejected/i.test(combined)
+  ) {
+    return {
+      status: 403,
+      message:
+        'Gemini API key was rejected or lacks permission. Please verify your key in Settings > Secrets.',
+    };
+  }
+
+  if (statusCode === 429 || /RESOURCE_EXHAUSTED|rate limit|quota/i.test(combined)) {
+    return {
+      status: 429,
+      message: 'Gemini API rate limit reached. Wait a moment and try again.',
+    };
+  }
+
+  if (
+    statusCode === 503 ||
+    /UNAVAILABLE|high demand|overloaded|capacity/i.test(combined)
+  ) {
+    return {
+      status: 503,
+      message:
+        cleanMsg && !cleanMsg.startsWith('{')
+          ? cleanMsg
+          : 'Gemini model is temporarily experiencing high demand. Wait a moment and try again.',
+    };
+  }
+
+  if (statusCode === 504 || /DEADLINE_EXCEEDED|timed out|timeout/i.test(combined)) {
+    return {
+      status: 504,
+      message: 'Upstream Gemini request timed out. Please try again.',
+    };
+  }
+
+  if (statusCode === 404 || /NOT_FOUND|unsupported model|entity was not found/i.test(combined)) {
+    return {
+      status: 404,
+      message:
+        cleanMsg && !cleanMsg.startsWith('{')
+          ? cleanMsg
+          : 'Requested Gemini model or endpoint was not found.',
+    };
+  }
+
+  if (statusCode === 400 || /INVALID_ARGUMENT/i.test(combined)) {
+    return {
+      status: 400,
+      message:
+        cleanMsg && !cleanMsg.startsWith('{')
+          ? cleanMsg
+          : 'Invalid request parameters sent to Gemini.',
+    };
+  }
+
+  return {
+    status: statusCode && statusCode >= 400 ? statusCode : 500,
+    message:
+      cleanMsg && !cleanMsg.startsWith('{')
+        ? cleanMsg
+        : 'Upstream Gemini request failed.',
+  };
 }
 
 /**

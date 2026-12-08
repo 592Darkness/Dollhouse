@@ -69,6 +69,7 @@ import type {
 } from '../types/soul';
 import { useAuth } from '../context/AuthContext';
 import { getAuthConfigWarnings } from '../services/supabaseClient';
+import { SUPABASE_WORKSPACE_TOKENS_SQL } from '../services/supabaseStorageService';
 
 interface ConnectedAccountsModalProps {
   open: boolean;
@@ -103,7 +104,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
   onDeleteLocalNote,
   onUpdateWebhookConfig,
 }) => {
-  const { config, setConfigModalOpen } = useAuth();
+  const { user, config, setAuthModalOpen, setConfigModalOpen } = useAuth();
   const [hubTab, setHubTab] = useState<HubTab>('workspace');
   const [oauthState, setOauthState] = useState<GoogleOAuthState>(() => getGoogleOAuthState());
   const [snapshot, setSnapshot] = useState<WorkspaceContextSnapshot>(() => getWorkspaceSnapshot());
@@ -119,6 +120,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
   const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [copiedClientId, setCopiedClientId] = useState(false);
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [copiedWorkspaceSql, setCopiedWorkspaceSql] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState<string>('No Token');
 
   // Personal Context inputs
@@ -176,13 +178,17 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
 
   useEffect(() => {
     const updateCountdown = () => {
+      if (oauthState.isHydrating) {
+        setTimeRemaining('Restoring...');
+        return;
+      }
       if (!oauthState.accessToken || !oauthState.expiresAt) {
-        setTimeRemaining('No Token');
+        setTimeRemaining(oauthState.hasStoredConnection ? 'Auto-Refresh Ready' : 'No Token');
         return;
       }
       const diff = oauthState.expiresAt - Date.now();
       if (diff <= 0) {
-        setTimeRemaining('Expired');
+        setTimeRemaining(oauthState.hasStoredConnection ? 'Refreshing on Next Call' : 'Expired');
         return;
       }
       const mins = Math.floor(diff / 60000);
@@ -193,7 +199,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
     updateCountdown();
     const interval = setInterval(updateCountdown, 1000);
     return () => clearInterval(interval);
-  }, [oauthState.accessToken, oauthState.expiresAt]);
+  }, [oauthState.accessToken, oauthState.expiresAt, oauthState.hasStoredConnection, oauthState.isHydrating]);
 
   if (!open) return null;
 
@@ -375,6 +381,12 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
     setTimeout(() => setCopiedLogs(false), 2000);
   };
 
+  const handleCopyWorkspaceSql = () => {
+    void navigator.clipboard.writeText(SUPABASE_WORKSPACE_TOKENS_SQL);
+    setCopiedWorkspaceSql(true);
+    setTimeout(() => setCopiedWorkspaceSql(false), 2000);
+  };
+
   const getServiceStatusMeta = (serviceId: GoogleWorkspaceServiceId) => {
     const status = getServiceConnectionStatus(serviceId);
     if (status === 'connected') {
@@ -502,6 +514,61 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                 </div>
               )}
 
+              {!user && (
+                <div className="rounded-xl border border-amber-900/60 bg-amber-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2 text-amber-200">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-xs">
+                        Sign In Required for Persistent Workspace Sync
+                      </div>
+                      <p className="text-[11px] text-amber-300/80">
+                        Sign in to your Soul Engine account first so offline Google Workspace refresh tokens are stored securely and stay connected across reloads and PWA restarts.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      setAuthModalOpen(true, 'sign_in');
+                    }}
+                    className="min-h-[34px] px-3.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Sign In
+                  </button>
+                </div>
+              )}
+
+              {oauthState.needsReconnect && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-900/70 bg-rose-950/35 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-2 text-rose-200">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-xs">
+                        Google Workspace Connection Expired or Revoked
+                      </div>
+                      <p className="text-[11px] text-rose-300/85">
+                        Your offline refresh token is no longer valid (invalid_grant). Reconnect in one click to restore Gmail, Calendar, Tasks, Drive, and Contacts.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConnectAll}
+                    disabled={Boolean(connectingService)}
+                    className="min-h-[36px] px-4 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${connectingService === 'batch' ? 'animate-spin' : ''}`} />
+                    <span>Reconnect Google Workspace</span>
+                  </button>
+                </div>
+              )}
+
               {actionError && (
                 <div
                   role="alert"
@@ -529,27 +596,45 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       Google Workspace OAuth 2.0 &amp; Live Sync
                     </span>
                     <span className="text-[#52525B]" aria-hidden="true">·</span>
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${allConnected ? 'text-emerald-400' : 'text-[#9898A6]'}`}>
-                      {allConnected ? (
+                    <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                      oauthState.isHydrating
+                        ? 'text-sky-400'
+                        : allConnected
+                          ? 'text-emerald-400'
+                          : oauthState.hasStoredConnection
+                            ? 'text-emerald-300'
+                            : 'text-[#9898A6]'
+                    }`}>
+                      {oauthState.isHydrating ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          Restoring Workspace Session…
+                        </>
+                      ) : allConnected ? (
                         <>
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          Full Workspace Connected
+                          Persisted Across Restarts
+                        </>
+                      ) : oauthState.hasStoredConnection ? (
+                        <>
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          Offline Refresh Active
                         </>
                       ) : (
                         <>
                           <Shield className="w-3.5 h-3.5" />
-                          Incremental Consent Ready
+                          Offline Consent Ready
                         </>
                       )}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#9898A6] max-w-xl leading-relaxed">
-                    Executes direct HTTPS REST calls to Gmail, Calendar, Tasks, Drive, and People APIs using Bearer OAuth tokens with automatic HTTP 401 refresh.
+                    Uses Google Authorization Code flow with server-side token exchange and automatic silent refresh so Gmail, Calendar, Tasks, Drive, and Contacts remain connected across reloads and PWA restarts.
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {oauthState.accessToken && (
+                  {(oauthState.accessToken || oauthState.hasStoredConnection) && (
                     <>
                       <button
                         type="button"
@@ -579,7 +664,13 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                     className="min-h-[38px] px-4 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap disabled:opacity-50"
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    <span>{connectingService === 'batch' ? 'Connecting...' : 'Connect All Google Workspace'}</span>
+                    <span>
+                      {connectingService === 'batch'
+                        ? 'Connecting...'
+                        : oauthState.needsReconnect
+                          ? 'Reconnect All Workspace'
+                          : 'Connect All Google Workspace'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -635,10 +726,12 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
 
                         <div className="space-y-1">
                           {service.scopes.map((s) => {
+                            const hasTokenOrStored =
+                              (Boolean(oauthState.accessToken) &&
+                                (!oauthState.expiresAt || oauthState.expiresAt > Date.now())) ||
+                              (oauthState.hasStoredConnection && !oauthState.needsReconnect);
                             const isGranted =
-                              Boolean(oauthState.accessToken) &&
-                              (!oauthState.expiresAt || oauthState.expiresAt > Date.now()) &&
-                              oauthState.grantedScopes.includes(s);
+                              hasTokenOrStored && oauthState.grantedScopes.includes(s);
                             const shortName = s.replace('https://www.googleapis.com/auth/', '');
                             return (
                               <div key={s} className="flex items-center gap-1.5 font-mono text-[10px]" title={s}>
@@ -1136,13 +1229,23 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                     <span className="font-semibold text-xs text-[#D4D4D8]">
                       Granted OAuth Scopes ({oauthState.grantedScopes.length})
                     </span>
-                    <span className="text-[11px] font-mono-tabular text-[#9898A6]">
-                      Token:{' '}
-                      <strong className={oauthState.accessToken ? 'text-emerald-400' : 'text-[#71717A]'}>
-                        {oauthState.accessToken ? 'Active' : 'None'}
-                      </strong>{' '}
-                      · Countdown: <strong className="text-amber-400">{timeRemaining}</strong>
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={handleCopyWorkspaceSql}
+                        className="text-[11px] text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                      >
+                        {copiedWorkspaceSql ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        {copiedWorkspaceSql ? 'Copied Tokens SQL' : 'Copy Workspace SQL'}
+                      </button>
+                      <span className="text-[11px] font-mono-tabular text-[#9898A6]">
+                        Token:{' '}
+                        <strong className={oauthState.accessToken ? 'text-emerald-400' : oauthState.hasStoredConnection ? 'text-amber-400' : 'text-[#71717A]'}>
+                          {oauthState.accessToken ? 'Active' : oauthState.hasStoredConnection ? 'Persisted' : 'None'}
+                        </strong>{' '}
+                        · Countdown: <strong className="text-amber-400">{timeRemaining}</strong>
+                      </span>
+                    </div>
                   </div>
 
                   {oauthState.grantedScopes.length > 0 ? (

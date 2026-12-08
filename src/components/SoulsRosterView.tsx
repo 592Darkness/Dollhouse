@@ -140,7 +140,7 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
             <h2 className="font-display text-2xl font-semibold tracking-tight">Souls & Rooms</h2>
             <HelpTip
               title="Souls & Group Rooms"
-              body="Souls are your custom AI texting companions with evolving 6-layer Mind Maps, custom voices, and 3D avatars. Import V2 cards or build from scratch."
+              body="Souls are your custom AI texting companions with evolving 6-layer Mind Maps, custom voices, and 2.5D living portraits. Import V2 cards or build from scratch."
             />
           </div>
           <p className="text-xs text-[#6B635B] dark:text-[#9898A6]">

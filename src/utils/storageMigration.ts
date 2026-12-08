@@ -12,15 +12,118 @@ import {
   type PersonalContextHubState,
   type ProposedActionState,
   type Soul,
+  type SoulEngineMetaState,
   type SoulEngineState,
   type SoulServicePermissions,
 } from '../types/soul';
 import { normalizeMindMap } from './mindMapEngine';
 import { normalizeCoreVoice } from '../constants/geminiVoices';
 import { getSafeLocalStorage } from './safeStorage';
+import {
+  extractSoulBundleFromState,
+  getSoulCacheScope,
+  readCachedSoulBundle,
+  writeCachedSoulBundle,
+  type StorageLike,
+} from './soulCache';
 
 export const SOUL_ENGINE_STORAGE_KEY = 'soul_engine_state_v1';
+export const SOUL_ENGINE_META_KEY = 'soul_engine_meta_v1';
 export const LEGACY_DOLLHOUSE_STORAGE_KEYS = ['dollhouse_studio_v2', 'dollhouse_state_v1'];
+
+export function getScopedMetaStorageKey(userId?: string | null): string {
+  return userId ? `${SOUL_ENGINE_META_KEY}_user_${userId}` : SOUL_ENGINE_META_KEY;
+}
+
+export function sanitizeGroupsForMeta(groups: GroupRoom[]): GroupRoom[] {
+  return groups.map((g) => ({
+    ...g,
+    messages: [],
+  }));
+}
+
+export function saveSoulEngineMeta(
+  state: SoulEngineState,
+  metaKey: string = SOUL_ENGINE_META_KEY,
+  storage: StorageLike | null = getSafeLocalStorage()
+): boolean {
+  if (!storage) return false;
+  try {
+    const meta: SoulEngineMetaState = {
+      version: 1,
+      activeSoulId: state.activeSoulId,
+      activeGroupId: state.activeGroupId,
+      activePersonaId: state.activePersonaId,
+      settings: state.settings,
+      personas: state.personas,
+      shortcuts: state.shortcuts,
+      groups: sanitizeGroupsForMeta(state.groups),
+      personalContext: state.personalContext,
+      souls: state.souls,
+    };
+    storage.setItem(metaKey, JSON.stringify(meta));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadSoulEngineMeta(
+  metaKey: string = SOUL_ENGINE_META_KEY,
+  fallback: SoulEngineState,
+  storage: StorageLike | null = getSafeLocalStorage()
+): SoulEngineMetaState | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(metaKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SoulEngineMetaState> | null;
+    if (!parsed || parsed.version !== 1) return null;
+    return {
+      version: 1,
+      activeSoulId:
+        typeof parsed.activeSoulId === 'string' ? parsed.activeSoulId : fallback.activeSoulId,
+      activeGroupId:
+        typeof parsed.activeGroupId === 'string' || parsed.activeGroupId === null
+          ? parsed.activeGroupId
+          : fallback.activeGroupId,
+      activePersonaId:
+        typeof parsed.activePersonaId === 'string'
+          ? parsed.activePersonaId
+          : fallback.activePersonaId,
+      settings: parsed.settings ? { ...fallback.settings, ...parsed.settings } : fallback.settings,
+      personas: Array.isArray(parsed.personas) ? parsed.personas : fallback.personas,
+      shortcuts: Array.isArray(parsed.shortcuts) ? parsed.shortcuts : fallback.shortcuts,
+      groups: Array.isArray(parsed.groups) ? sanitizeGroupsForMeta(parsed.groups) : fallback.groups,
+      personalContext: parsed.personalContext || fallback.personalContext,
+      souls: Array.isArray(parsed.souls) ? parsed.souls : fallback.souls,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function deriveMetaKey(storageOrMetaKey: string): string {
+  if (storageOrMetaKey.startsWith(SOUL_ENGINE_META_KEY)) {
+    return storageOrMetaKey;
+  }
+  return storageOrMetaKey.replace(SOUL_ENGINE_STORAGE_KEY, SOUL_ENGINE_META_KEY);
+}
+
+export function deriveLegacyKey(storageOrMetaKey: string): string {
+  if (storageOrMetaKey.startsWith(SOUL_ENGINE_STORAGE_KEY)) {
+    return storageOrMetaKey;
+  }
+  return storageOrMetaKey.replace(SOUL_ENGINE_META_KEY, SOUL_ENGINE_STORAGE_KEY);
+}
+
+export function deriveScope(key: string, explicitUserId?: string | null): string {
+  if (explicitUserId && explicitUserId.trim()) {
+    return explicitUserId.trim();
+  }
+  const match = key.match(/_user_(.+)$/);
+  return match && match[1] ? match[1].trim() : 'local';
+}
 
 function migrateMessage(raw: unknown): ChatMessage | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -447,36 +550,152 @@ export function migrateLegacyState(
 }
 
 /**
- * Loads `soul_engine_state_v1` (or user-scoped key), or transparently migrates legacy `dollhouse_studio_v2`
- * from localStorage into the target key without dropping existing Souls or chats.
+ * Loads `soul_engine_meta_v1` (or user-scoped meta key) along with per-Soul SWR cache entries,
+ * or transparently migrates legacy monolithic `soul_engine_state_v1` / `dollhouse_studio_v2`
+ * blobs into the keyed per-Soul SWR cache + compact metadata, cleanly deleting the legacy monolithic
+ * storage blobs to eliminate double serialization and mobile quota issues.
  */
 export function loadAndMigrateSoulEngineState(
   fallback: SoulEngineState,
-  storageKey: string = SOUL_ENGINE_STORAGE_KEY
+  storageKey: string = SOUL_ENGINE_STORAGE_KEY,
+  metaKeyOverride?: string,
+  userId?: string | null,
+  storageOverride?: StorageLike | null
 ): SoulEngineState {
-  const storage = getSafeLocalStorage();
+  const storage = storageOverride !== undefined ? storageOverride : getSafeLocalStorage();
   if (!storage) return fallback;
+
+  const targetMetaKey = metaKeyOverride || deriveMetaKey(storageKey);
+  const targetLegacyKey = deriveLegacyKey(storageKey);
+  const scope = deriveScope(targetMetaKey, userId);
+
   try {
-    const currentRaw = storage.getItem(storageKey);
-    if (currentRaw) {
-      return migrateLegacyState(JSON.parse(currentRaw), fallback);
+    // 1. Check if compact metadata exists
+    const meta = loadSoulEngineMeta(targetMetaKey, fallback, storage);
+    if (meta) {
+      const state: SoulEngineState = {
+        souls: meta.souls,
+        activeSoulId: meta.activeSoulId,
+        threads: {},
+        branches: [],
+        memories: [],
+        diaries: [],
+        journals: [],
+        calendarEvents: [],
+        groups: sanitizeGroupsForMeta(meta.groups),
+        activeGroupId: meta.activeGroupId,
+        personas: meta.personas,
+        activePersonaId: meta.activePersonaId,
+        shortcuts: meta.shortcuts,
+        settings: meta.settings,
+        personalContext: meta.personalContext,
+      };
+
+      // Hydrate from per-soul SWR cache for all souls present in metadata
+      for (const soul of state.souls) {
+        const cached = readCachedSoulBundle(scope, soul.id, storage);
+        if (cached) {
+          state.threads[soul.id] = cached.messages;
+          state.memories.push(...cached.memories);
+          state.diaries.push(...cached.diaries);
+          state.journals.push(...cached.journals);
+          state.calendarEvents.push(...cached.calendarEvents);
+          state.branches.push(...cached.branches);
+        }
+      }
+
+      // Clean up any stale legacy monolithic blob now that compact meta is active
+      try {
+        storage.removeItem(targetLegacyKey);
+        if (targetLegacyKey !== SOUL_ENGINE_STORAGE_KEY) {
+          storage.removeItem(SOUL_ENGINE_STORAGE_KEY);
+        }
+      } catch {
+        // ignore
+      }
+
+      return state;
     }
 
-    // If reading scoped user state for the first time, check if default storage key has state to inherit
-    if (storageKey !== SOUL_ENGINE_STORAGE_KEY) {
-      const defaultRaw = storage.getItem(SOUL_ENGINE_STORAGE_KEY);
-      if (defaultRaw) {
-        const inherited = migrateLegacyState(JSON.parse(defaultRaw), fallback);
-        storage.setItem(storageKey, JSON.stringify(inherited));
+    // 2. No compact meta yet: check if target legacy monolithic key exists to migrate
+    const currentLegacyRaw = storage.getItem(targetLegacyKey);
+    if (currentLegacyRaw) {
+      const migrated = migrateLegacyState(JSON.parse(currentLegacyRaw), fallback);
+      // Migrate each Soul into the per-Soul SWR cache
+      for (const soul of migrated.souls) {
+        const bundle = extractSoulBundleFromState(migrated, soul.id);
+        if (bundle) {
+          writeCachedSoulBundle(scope, bundle, storage);
+        }
+      }
+      // Save compact metadata
+      saveSoulEngineMeta(migrated, targetMetaKey, storage);
+      // Cleanly remove legacy monolithic storage blob
+      storage.removeItem(targetLegacyKey);
+      return migrated;
+    }
+
+    // 3. If reading user-scoped storage for the first time, check default meta or legacy state to inherit
+    if (targetMetaKey !== SOUL_ENGINE_META_KEY) {
+      const defaultMeta = loadSoulEngineMeta(SOUL_ENGINE_META_KEY, fallback, storage);
+      if (defaultMeta) {
+        saveSoulEngineMeta(
+          {
+            ...fallback,
+            ...defaultMeta,
+            threads: {},
+            branches: [],
+            memories: [],
+            diaries: [],
+            journals: [],
+            calendarEvents: [],
+          },
+          targetMetaKey,
+          storage
+        );
+        for (const soul of defaultMeta.souls) {
+          const defaultBundle = readCachedSoulBundle('local', soul.id, storage);
+          if (defaultBundle) {
+            writeCachedSoulBundle(scope, defaultBundle, storage);
+          }
+        }
+        return loadAndMigrateSoulEngineState(
+          fallback,
+          targetLegacyKey,
+          targetMetaKey,
+          userId,
+          storage
+        );
+      }
+
+      const defaultLegacyRaw = storage.getItem(SOUL_ENGINE_STORAGE_KEY);
+      if (defaultLegacyRaw) {
+        const inherited = migrateLegacyState(JSON.parse(defaultLegacyRaw), fallback);
+        for (const soul of inherited.souls) {
+          const bundle = extractSoulBundleFromState(inherited, soul.id);
+          if (bundle) {
+            writeCachedSoulBundle(scope, bundle, storage);
+          }
+        }
+        saveSoulEngineMeta(inherited, targetMetaKey, storage);
+        storage.removeItem(SOUL_ENGINE_STORAGE_KEY);
         return inherited;
       }
     }
 
+    // 4. Check very old Dollhouse legacy keys (e.g. dollhouse_studio_v2)
     for (const legacyKey of LEGACY_DOLLHOUSE_STORAGE_KEYS) {
       const legacyRaw = storage.getItem(legacyKey);
       if (!legacyRaw) continue;
       const migrated = migrateLegacyState(JSON.parse(legacyRaw), fallback);
-      storage.setItem(storageKey, JSON.stringify(migrated));
+      for (const soul of migrated.souls) {
+        const bundle = extractSoulBundleFromState(migrated, soul.id);
+        if (bundle) {
+          writeCachedSoulBundle(scope, bundle, storage);
+        }
+      }
+      saveSoulEngineMeta(migrated, targetMetaKey, storage);
+      storage.removeItem(legacyKey);
       return migrated;
     }
 

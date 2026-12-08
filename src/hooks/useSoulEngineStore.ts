@@ -22,7 +22,6 @@ import {
   type UserPersona,
 } from '../types/soul';
 import { getSupabaseClient, type UserProfileData } from '../services/supabaseClient';
-import { getSafeLocalStorage, writeSafeStorageItem } from '../utils/safeStorage';
 import {
   clearGroupMessagesRemote,
   clearSoulMemoriesRemote,
@@ -71,9 +70,12 @@ import {
 import { createEmptyMindMap, mergeCumulativeMindMap, type MindMapPatch } from '../utils/mindMapEngine';
 import {
   SOUL_ENGINE_STORAGE_KEY,
+  SOUL_ENGINE_META_KEY,
   cleanupLegacyIndexedDbStores,
+  getScopedMetaStorageKey,
   loadAndMigrateSoulEngineState,
   migrateLegacyState,
+  saveSoulEngineMeta,
 } from '../utils/storageMigration';
 import {
   SOUL_LATEST_MESSAGES_LIMIT,
@@ -88,6 +90,8 @@ import {
   writeCachedSoulBundle,
   writeThroughSoulCacheFromState,
 } from '../utils/soulCache';
+
+export { getScopedMetaStorageKey };
 
 export interface CloudSyncState {
   status: 'idle' | 'syncing' | 'synced' | 'error';
@@ -108,9 +112,10 @@ export function useSoulEngineStore(
   userId?: string | null,
   options?: { profile?: UserProfileData | null; isSupabaseConfigured?: boolean }
 ) {
+  const metaKey = getScopedMetaStorageKey(userId);
   const currentKey = getScopedStorageKey(userId);
   const [state, setState] = useState<SoulEngineState>(() => {
-    const loaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey);
+    const loaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey, metaKey, userId);
     const targetId = loaded.activeSoulId || loaded.souls[0]?.id || '';
     if (!targetId) return loaded;
     const cached = readCachedSoulBundle(getSoulCacheScope(userId), targetId);
@@ -265,7 +270,7 @@ export function useSoulEngineStore(
       window.clearTimeout(settingsSyncTimerRef.current);
       settingsSyncTimerRef.current = null;
     }
-    const localLoaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey);
+    const localLoaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey, metaKey, userId);
     const targetId = localLoaded.activeSoulId || localLoaded.souls[0]?.id || '';
     const cached = targetId ? readCachedSoulBundle(getSoulCacheScope(userId), targetId) : null;
     const merged = cached
@@ -278,12 +283,12 @@ export function useSoulEngineStore(
     setHasOlderMessagesBySoul(initialHasOlder);
     loadingOlderSoulIdRef.current = null;
     setLoadingOlderSoulId(null);
-  }, [currentKey, userId]);
+  }, [currentKey, metaKey, userId]);
 
-  // Persist locally on every state transition
+  // Persist compact metadata locally on state transitions (without full threads or group messages)
   useEffect(() => {
-    writeSafeStorageItem(getSafeLocalStorage(), currentKey, JSON.stringify(state));
-  }, [state, currentKey]);
+    saveSoulEngineMeta(state, metaKey);
+  }, [state, metaKey]);
 
   const syncWithCloud = useCallback(async () => {
     const client = getSupabaseClient();
@@ -314,7 +319,9 @@ export function useSoulEngineStore(
       if (!hasCompletedCloudMigration(uidValue)) {
         const localSnapshot = loadAndMigrateSoulEngineState(
           INITIAL_SOUL_ENGINE_STATE,
-          getScopedStorageKey(uidValue)
+          getScopedStorageKey(uidValue),
+          getScopedMetaStorageKey(uidValue),
+          uidValue
         );
         const remoteSnapshot = await fetchUserCloudState(client, uidValue);
 

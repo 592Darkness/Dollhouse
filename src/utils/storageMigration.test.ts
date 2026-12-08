@@ -106,3 +106,318 @@ test('migrateLegacyState preserves autoSpeak boolean when enabled in saved setti
   );
   assert.equal(migrated.settings.autoSpeak, true);
 });
+
+import {
+  SOUL_ENGINE_META_KEY,
+  SOUL_ENGINE_STORAGE_KEY,
+  getScopedMetaStorageKey,
+  loadAndMigrateSoulEngineState,
+  loadSoulEngineMeta,
+  sanitizeGroupsForMeta,
+  saveSoulEngineMeta,
+} from './storageMigration';
+import { getSoulCacheKey, type StorageLike } from './soulCache';
+import type { GroupRoom, SoulEngineState } from '../types/soul';
+
+function createMockStorage(initialData: Record<string, string> = {}): StorageLike {
+  const store = new Map<string, string>(Object.entries(initialData));
+  return {
+    getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  };
+}
+
+test('sanitizeGroupsForMeta strips group messages to empty array to keep metadata key tiny', () => {
+  const groups: GroupRoom[] = [
+    {
+      id: 'grp-1',
+      title: 'Studio Room',
+      soulIds: ['soul-1', 'soul-2'],
+      backstory: 'A creative mixing session',
+      directive: 'Stay in character',
+      scenario: 'Late night jam',
+      turnMode: 'auto',
+      focusSoulId: 'soul-1',
+      messages: [
+        {
+          id: 'gm-1',
+          role: 'soul',
+          speakerSoulId: 'soul-1',
+          variants: ['hey team'],
+          activeVariantIndex: 0,
+          createdAt: 1000,
+        },
+        {
+          id: 'gm-2',
+          role: 'user',
+          variants: ['yo'],
+          activeVariantIndex: 0,
+          createdAt: 2000,
+        },
+      ],
+      updatedAt: 3000,
+    },
+  ];
+
+  const sanitized = sanitizeGroupsForMeta(groups);
+  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized[0].id, 'grp-1');
+  assert.equal(sanitized[0].title, 'Studio Room');
+  assert.deepEqual(sanitized[0].messages, []);
+  assert.equal(groups[0].messages.length, 2); // original unmodified
+});
+
+test('saveSoulEngineMeta and loadSoulEngineMeta persist compact metadata without thread blobs', () => {
+  const mockStorage = createMockStorage();
+  const state: SoulEngineState = {
+    ...INITIAL_SOUL_ENGINE_STATE,
+    activeSoulId: 'soul-abc',
+    threads: {
+      'soul-abc': [
+        {
+          id: 'msg-1',
+          role: 'soul',
+          variants: ['hello!'],
+          activeVariantIndex: 0,
+          createdAt: 1000,
+        },
+      ],
+    },
+    groups: [
+      {
+        id: 'grp-test',
+        title: 'Collab Group',
+        soulIds: ['soul-abc'],
+        backstory: '',
+        directive: '',
+        scenario: '',
+        turnMode: 'auto',
+        focusSoulId: null,
+        messages: [
+          {
+            id: 'gm-test-1',
+            role: 'soul',
+            variants: ['test message'],
+            activeVariantIndex: 0,
+            createdAt: 1000,
+          },
+        ],
+        updatedAt: 1000,
+      },
+    ],
+  };
+
+  const saved = saveSoulEngineMeta(state, SOUL_ENGINE_META_KEY, mockStorage);
+  assert.equal(saved, true);
+
+  const rawJson = mockStorage.getItem(SOUL_ENGINE_META_KEY);
+  assert.ok(rawJson);
+  const parsed = JSON.parse(rawJson);
+  // Threads must NOT be in the compact metadata key
+  assert.equal(parsed.threads, undefined);
+  // Groups in compact metadata must have empty messages array
+  assert.deepEqual(parsed.groups[0].messages, []);
+
+  const loaded = loadSoulEngineMeta(SOUL_ENGINE_META_KEY, INITIAL_SOUL_ENGINE_STATE, mockStorage);
+  assert.ok(loaded);
+  assert.equal(loaded.activeSoulId, 'soul-abc');
+  assert.deepEqual(loaded.groups[0].messages, []);
+});
+
+test('loadAndMigrateSoulEngineState migrates legacy monolithic blob to per-Soul SWR cache and deletes legacy key', () => {
+  const legacyMonolithicPayload = {
+    souls: [
+      {
+        id: 'soul-aria',
+        name: 'Aria',
+        tagline: 'Sound designer',
+        pronouns: 'she/her',
+        relationship: 'Close friend',
+        category: 'Creative',
+        backstory: 'Mixes records',
+        avatarConfig: {
+          hairColor: '#3A2821',
+          skinTone: '#DFB699',
+          eyeColor: '#4A3728',
+          outfit: 'knit',
+          accessory: 'none',
+          room: 'studio',
+          expression: 'neutral',
+        },
+        mindMap: {
+          emotionalTrajectory: 'Focused',
+          activeGoals: ['Mix demo'],
+          topicAffinities: {},
+          relationalMilestones: [],
+          lastSignificantEvent: 'Session started',
+          lastUpdatedAt: 1000,
+        },
+        traits: [],
+        interests: ['Audio'],
+        keyMemories: '',
+        responseDirective: '',
+        exampleMessage: '',
+        greeting: 'Hey there!',
+        appearance: '',
+        learnedContext: '',
+        sharedNotes: '',
+        authorsNote: '',
+        systemPromptOverride: '',
+        dynamism: 0.65,
+        voiceName: 'Puck',
+        voiceStyle: '',
+        voiceLanguage: 'en-US',
+        proactive: {
+          actOnItsOwn: false,
+          directive: '',
+          frequencyMinutes: 0,
+          quietStart: '23:00',
+          quietEnd: '07:30',
+          sleepStart: '23:30',
+          wakeTime: '07:30',
+          allowVoiceNotes: false,
+          allowCalls: false,
+          autoDiaryEnabled: true,
+          googleCalendarSync: false,
+        },
+        permissions: {},
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+    ],
+    activeSoulId: 'soul-aria',
+    threads: {
+      'soul-aria': [
+        {
+          id: 'msg-1',
+          role: 'soul',
+          variants: ['First track done'],
+          activeVariantIndex: 0,
+          createdAt: 1000,
+        },
+        {
+          id: 'msg-2',
+          role: 'user',
+          variants: ['Sounds awesome'],
+          activeVariantIndex: 0,
+          createdAt: 2000,
+        },
+      ],
+    },
+    memories: [
+      {
+        id: 'mem-1',
+        soulId: 'soul-aria',
+        summary: 'Loves analog synthesizers',
+        category: 'preference',
+        tier: 'long',
+        importance: 2,
+        pinned: true,
+        createdAt: 1000,
+      },
+    ],
+    diaries: [],
+    journals: [],
+    calendarEvents: [],
+    branches: [],
+    groups: [
+      {
+        id: 'grp-1',
+        title: 'Studio Room',
+        soulIds: ['soul-aria'],
+        backstory: '',
+        directive: '',
+        scenario: '',
+        turnMode: 'auto',
+        focusSoulId: 'soul-aria',
+        messages: [
+          {
+            id: 'gm-1',
+            role: 'soul',
+            speakerSoulId: 'soul-aria',
+            variants: ['group ping'],
+            activeVariantIndex: 0,
+            createdAt: 1500,
+          },
+        ],
+        updatedAt: 1500,
+      },
+    ],
+    activeGroupId: null,
+    personas: [],
+    activePersonaId: '',
+    shortcuts: [],
+    settings: {
+      model: 'gemini-3.1-flash-lite',
+      notificationsEnabled: false,
+      autoSpeak: false,
+      theme: 'dark',
+    },
+  };
+
+  const mockStorage = createMockStorage({
+    [SOUL_ENGINE_STORAGE_KEY]: JSON.stringify(legacyMonolithicPayload),
+  });
+
+  // Execute migration
+  const migrated = loadAndMigrateSoulEngineState(
+    INITIAL_SOUL_ENGINE_STATE,
+    SOUL_ENGINE_STORAGE_KEY,
+    undefined,
+    null,
+    mockStorage
+  );
+
+  // 1. Verify returned state has everything intact
+  assert.equal(migrated.souls.length, 1);
+  assert.equal(migrated.souls[0].id, 'soul-aria');
+  assert.equal(migrated.activeSoulId, 'soul-aria');
+  assert.equal(migrated.threads['soul-aria'].length, 2);
+  assert.equal(migrated.memories.length, 1);
+  assert.equal(migrated.memories[0].summary, 'Loves analog synthesizers');
+
+  // 2. CRITICAL: Legacy monolithic blob MUST be deleted from storage
+  assert.equal(mockStorage.getItem(SOUL_ENGINE_STORAGE_KEY), null);
+
+  // 3. Compact metadata key MUST exist and have empty group messages
+  const metaRaw = mockStorage.getItem(SOUL_ENGINE_META_KEY);
+  assert.ok(metaRaw);
+  const parsedMeta = JSON.parse(metaRaw);
+  assert.equal(parsedMeta.version, 1);
+  assert.equal(parsedMeta.activeSoulId, 'soul-aria');
+  assert.deepEqual(parsedMeta.groups[0].messages, []);
+  assert.equal(parsedMeta.threads, undefined);
+
+  // 4. Per-Soul SWR cache key MUST exist and contain the messages
+  const swrCacheKey = getSoulCacheKey('local', 'soul-aria');
+  const swrRaw = mockStorage.getItem(swrCacheKey);
+  assert.ok(swrRaw);
+  const parsedSwr = JSON.parse(swrRaw);
+  assert.equal(parsedSwr.soulId, 'soul-aria');
+  assert.equal(parsedSwr.messages.length, 2);
+  assert.equal(parsedSwr.memories.length, 1);
+
+  // 5. Subsequent load reads from compact metadata + SWR cache without recreating legacy key
+  const reloaded = loadAndMigrateSoulEngineState(
+    INITIAL_SOUL_ENGINE_STATE,
+    SOUL_ENGINE_STORAGE_KEY,
+    undefined,
+    null,
+    mockStorage
+  );
+  assert.equal(reloaded.activeSoulId, 'soul-aria');
+  assert.equal(reloaded.threads['soul-aria'].length, 2);
+  assert.equal(mockStorage.getItem(SOUL_ENGINE_STORAGE_KEY), null);
+});
+
+test('getScopedMetaStorageKey handles null and authenticated user IDs', () => {
+  assert.equal(getScopedMetaStorageKey(null), SOUL_ENGINE_META_KEY);
+  assert.equal(getScopedMetaStorageKey(undefined), SOUL_ENGINE_META_KEY);
+  assert.equal(getScopedMetaStorageKey('usr-789'), `${SOUL_ENGINE_META_KEY}_user_usr-789`);
+});
+

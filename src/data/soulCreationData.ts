@@ -773,7 +773,7 @@ export const GUIDED_TOUR_CATEGORIES: TourCategory[] = [
         prompt:
           'What physical environments, noises, routines, or aesthetics do they despise (e.g., blinding light mode, loud crowds, mornings, clutter)?',
         helpTip:
-          'Strengthens sensory consistency across chat, diaries, and 3D environment.',
+          'Strengthens sensory consistency across chat, diaries, and living portrait backdrop.',
         placeholder: 'Add custom sensory or environmental hates...',
         suggestions: [
           'Blinding overhead fluorescent lights and bright white light-mode screens',

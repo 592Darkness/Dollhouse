@@ -70,7 +70,7 @@ interface StudioSettingsViewProps {
 const DISPLAY_PRESETS: Array<{ id: DisplayPreset; label: string; desc: string }> = [
   { id: 'balanced', label: 'Balanced', desc: 'Clean WhatsApp thread with crisp avatars' },
   { id: 'focused', label: 'Focused', desc: 'Live animated companion sprite beside texts' },
-  { id: 'immersive', label: 'Immersive 3D', desc: 'Full 3D room & AR backdrop behind chat' },
+  { id: 'immersive', label: 'Immersive', desc: 'Full 2.5D Living Portrait backdrop behind chat' },
 ];
 
 export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({

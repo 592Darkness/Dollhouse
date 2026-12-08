@@ -404,3 +404,17 @@ export interface SoulEngineState {
   settings: AppSettings;
   personalContext?: PersonalContextHubState;
 }
+
+export interface SoulEngineMetaState {
+  version: 1;
+  activeSoulId: string;
+  activeGroupId: string | null;
+  activePersonaId: string;
+  settings: AppSettings;
+  personas: UserPersona[];
+  shortcuts: ChatShortcut[];
+  groups: GroupRoom[]; // Always with messages: []
+  personalContext?: PersonalContextHubState;
+  souls: Soul[];
+}
+

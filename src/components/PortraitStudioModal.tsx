@@ -19,7 +19,6 @@ export const AvatarStudioModal: React.FC<{
   const portraitFileRef = useRef<HTMLInputElement | null>(null);
   const [uploadingPortrait, setUploadingPortrait] = useState(false);
   const [portraitError, setPortraitError] = useState<string | null>(null);
-  const [showAlignGuides, setShowAlignGuides] = useState(false);
 
   if (!open || !soul) return null;
 
@@ -91,7 +90,7 @@ export const AvatarStudioModal: React.FC<{
                 Portrait Studio · {soul.name}
               </h2>
               <p className="text-xs text-[#9898A6]">
-                2.5D Semi-Realistic Living Portrait with gaze parallax &amp; 24 kHz voice reactivity
+                Static Profile Portrait &amp; Starter Vault
               </p>
             </div>
           </div>
@@ -118,7 +117,6 @@ export const AvatarStudioModal: React.FC<{
                 eyeY={stageInfo.eyeY}
                 mouthY={stageInfo.mouthY}
                 interactive
-                showGuides={showAlignGuides}
                 className="h-full w-full"
               />
               <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
@@ -186,88 +184,6 @@ export const AvatarStudioModal: React.FC<{
                   {portraitError}
                 </p>
               )}
-            </div>
-
-            {/* Compact Eye & Mouth Alignment Sliders */}
-            <div
-              className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3.5 space-y-3 text-xs"
-              onPointerEnter={() => setShowAlignGuides(true)}
-              onPointerLeave={() => setShowAlignGuides(false)}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[#F2F2F5]">
-                  Eye &amp; Mouth Alignment
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAlignGuides((v) => !v)}
-                    className="text-[11px] text-[#9898A6] hover:text-[#F2F2F5]"
-                  >
-                    {showAlignGuides ? 'Hide Guides' : 'Show Guides'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCfg({
-                        eyeY: stageInfo.isCustomPortrait
-                          ? DEFAULT_EYE_Y
-                          : stageInfo.starterPreset.eyeY,
-                        mouthY: stageInfo.isCustomPortrait
-                          ? DEFAULT_MOUTH_Y
-                          : stageInfo.starterPreset.mouthY,
-                      })
-                    }
-                    title="Reset alignment"
-                    className="text-[11px] text-[#D94A56] hover:underline inline-flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Reset
-                  </button>
-                </div>
-              </div>
-
-              <label className="block space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[#9898A6]">
-                  <span>Eye Blink Height (eyeY)</span>
-                  <span className="font-mono-tabular text-[#F2F2F5]">
-                    {Math.round(stageInfo.eyeY * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.22}
-                  max={0.56}
-                  step={0.01}
-                  value={stageInfo.eyeY}
-                  onFocus={() => setShowAlignGuides(true)}
-                  onChange={(e) =>
-                    updateCfg({ eyeY: parseFloat(e.target.value) })
-                  }
-                  className="w-full accent-[#D94A56]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[#9898A6]">
-                  <span>Mouth Speech Height (mouthY)</span>
-                  <span className="font-mono-tabular text-[#F2F2F5]">
-                    {Math.round(stageInfo.mouthY * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.42}
-                  max={0.76}
-                  step={0.01}
-                  value={stageInfo.mouthY}
-                  onFocus={() => setShowAlignGuides(true)}
-                  onChange={(e) =>
-                    updateCfg({ mouthY: parseFloat(e.target.value) })
-                  }
-                  className="w-full accent-[#D94A56]"
-                />
-              </label>
             </div>
           </div>
 

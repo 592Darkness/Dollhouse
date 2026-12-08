@@ -63,10 +63,10 @@ test('executeLockedVoiceTtsWithFallback automatically falls back on 429 RESOURCE
 
   assert.equal(calls.length, 2);
   assert.equal(calls[0].model, 'gemini-3.8-flash-lite-tts');
-  assert.equal(calls[1].model, VOICE_NOTE_FALLBACK_TTS_MODEL);
+  assert.equal(calls[1].model, 'gemini-3.8-flash-tts');
   assert.equal(calls[1].voiceName, calls[0].voiceName);
   assert.equal(calls[1].speechStyle, calls[0].speechStyle);
-  assert.equal(result.modelUsed, 'gemini-2.5-flash-tts');
+  assert.equal(result.modelUsed, 'gemini-3.8-flash-tts');
   assert.equal(result.voiceName, 'Aoede');
 });
 

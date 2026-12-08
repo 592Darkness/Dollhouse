@@ -634,7 +634,7 @@ app.post('/api/memory/embed', async (req, res) => {
       return;
     }
 
-    const { texts } = req.body as { texts?: string[] };
+    const { texts, model } = req.body as { texts?: string[]; model?: string };
     if (!Array.isArray(texts) || texts.length === 0) {
       res.status(400).json({ error: 'texts array is required.' });
       return;
@@ -645,10 +645,12 @@ app.post('/api/memory/embed', async (req, res) => {
     res.on('close', () => {
       if (!res.writableEnded) ac.abort();
     });
+    const embeddingModel =
+      typeof model === 'string' && model.trim() ? model.trim() : 'gemini-embedding-2';
     const result = await withAutoRetry(
       () =>
         ai.models.embedContent({
-          model: 'gemini-embedding-2',
+          model: embeddingModel,
           contents: cleanTexts,
         }),
       { signal: ac.signal }
@@ -842,6 +844,7 @@ app.post('/api/tts', async (req, res) => {
       vocalDelivery,
       clonedVoiceProfile,
       voiceLanguage,
+      model,
     } = req.body as {
       text?: string;
       voiceName?: string;
@@ -850,6 +853,7 @@ app.post('/api/tts', async (req, res) => {
       emotive?: boolean;
       clonedVoiceProfile?: string;
       voiceLanguage?: string;
+      model?: string;
     };
 
     if (!text || !text.trim()) {
@@ -878,15 +882,16 @@ app.post('/api/tts', async (req, res) => {
           voiceName: chosenVoice,
           speechStyle: combinedStyle || undefined,
           spokenText,
+          preferredModel: typeof model === 'string' && model.trim() ? model.trim() : undefined,
         },
-        async ({ model, voiceName: lockedVoice, speechStyle, spokenText: promptText }) => {
+        async ({ model: chosenModel, voiceName: lockedVoice, speechStyle, spokenText: promptText }) => {
           const timeoutSignal = AbortSignal.timeout(25000);
           const requestSignal = AbortSignal.any
             ? AbortSignal.any([ac.signal, timeoutSignal])
             : timeoutSignal;
 
           return ttsAi.models.generateContent({
-            model,
+            model: chosenModel,
             contents: [
               {
                 role: 'user',
@@ -2203,6 +2208,7 @@ liveCallWss.on('connection', (clientWs, req) => {
   const initialLang = url.searchParams.get('language') || 'en-US';
   const initialUserName = url.searchParams.get('userName') || 'You';
   const initialBackstory = url.searchParams.get('backstory') || '';
+  const initialLiveModel = url.searchParams.get('model') || 'gemini-4-live';
 
   if (!process.env.GEMINI_API_KEY) {
     if (clientWs.readyState === WebSocket.OPEN) {
@@ -2355,7 +2361,7 @@ liveCallWss.on('connection', (clientWs, req) => {
     activeVoiceName = targetVoice;
 
     try {
-      session = await connectWithModelAndVoice('gemini-4-live', targetVoice);
+      session = await connectWithModelAndVoice(initialLiveModel, targetVoice);
 
       if (closed) {
         try {

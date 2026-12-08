@@ -2,9 +2,7 @@ import type { GeminiVoiceId } from '../constants/geminiVoices';
 
 export type VoiceName = GeminiVoiceId;
 
-export type GeminiModelId =
-  | 'gemini-3.1-flash-lite'
-  | 'gemini-4-hydrogen';
+export type GeminiModelId = string;
 
 export type ThinkingMode = 'LOW' | 'MEDIUM' | 'HIGH';
 
@@ -340,6 +338,9 @@ export interface ChatShortcut {
 
 export interface AppSettings {
   model: GeminiModelId;
+  ttsModel?: string;
+  liveCallModel?: string;
+  embeddingModel?: string;
   thinkingMode: ThinkingMode;
   autoConsolidateEvery: number;
   contextWindowMessages: number;

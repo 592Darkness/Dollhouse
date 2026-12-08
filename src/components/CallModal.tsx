@@ -26,6 +26,7 @@ interface CallModalProps {
   open: boolean;
   soul: Soul;
   userName: string;
+  model?: string;
   onClose: () => void;
 }
 
@@ -40,7 +41,7 @@ const LANGUAGES = [
 
 const LIVE_CONNECT_TIMEOUT_MS = 12000;
 
-export function CallModal({ open, soul, userName, onClose }: CallModalProps) {
+export function CallModal({ open, soul, userName, model, onClose }: CallModalProps) {
   const [status, setStatus] = useState<'connecting' | 'live' | 'reconnecting' | 'error'>('connecting');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [reconnectReason, setReconnectReason] = useState<string | null>(null);
@@ -152,6 +153,7 @@ export function CallModal({ open, soul, userName, onClose }: CallModalProps) {
         voiceName: soul.voiceName,
         language: languageRef.current,
         userName,
+        model: model || 'gemini-4-live',
       });
       const ws = new WebSocket(`${protocol}//${window.location.host}/ws/live-call?${params.toString()}`);
       wsRef.current = ws;

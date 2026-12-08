@@ -305,7 +305,7 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
 }
 
 function normalizeModelId(rawModel: unknown): GeminiModelId {
-  if (rawModel === 'gemini-4-hydrogen') return 'gemini-4-hydrogen';
+  if (typeof rawModel === 'string' && rawModel.trim()) return rawModel.trim();
   return 'gemini-3.1-flash-lite';
 }
 
@@ -476,6 +476,18 @@ export function migrateLegacyState(
     ...fallback.settings,
     ...(restSettings as Partial<AppSettings>),
     model: normalizeModelId(rawSettings.model),
+    ttsModel:
+      typeof rawSettings.ttsModel === 'string' && rawSettings.ttsModel.trim()
+        ? rawSettings.ttsModel.trim()
+        : fallback.settings.ttsModel || 'gemini-3.8-flash-lite-tts',
+    liveCallModel:
+      typeof rawSettings.liveCallModel === 'string' && rawSettings.liveCallModel.trim()
+        ? rawSettings.liveCallModel.trim()
+        : fallback.settings.liveCallModel || 'gemini-4-live',
+    embeddingModel:
+      typeof rawSettings.embeddingModel === 'string' && rawSettings.embeddingModel.trim()
+        ? rawSettings.embeddingModel.trim()
+        : fallback.settings.embeddingModel || 'gemini-embedding-2',
     notificationsEnabled: Boolean(
       rawSettings.notificationsEnabled ?? fallback.settings.notificationsEnabled
     ),

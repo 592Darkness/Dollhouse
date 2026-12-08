@@ -222,6 +222,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const abortRef = useRef<AbortController | null>(null);
   const isProcessingRef = useRef(false);
+  const lastFailedPromptRef = useRef<string | null>(null);
   const latestMessagesRef = useRef<ChatMessage[]>(messages);
   latestMessagesRef.current = messages;
   const pendingTurnQueueRef = useRef<
@@ -456,6 +457,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 vocalDelivery: activeSoul.vocalDelivery || activeSoul.voiceStyle,
                 clonedVoiceProfile: activeSoul.clonedVoiceProfile,
                 voiceLanguage: activeSoul.voiceLanguage,
+                model: settings.ttsModel,
               });
               voiceNote = {
                 audioDataUrl: synth.audioDataUrl,
@@ -678,16 +680,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
         throw new Error('The model returned an empty reply. Please try again.');
       }
 
-      const autonomousFreq = normalizeVoiceNoteFrequency(
-        speaker.proactive.voiceNoteFrequency,
-        'occasional'
-      );
+      const recentAssistantMsgs = historyMessages
+        .filter((m) => m.role === 'soul' && (!m.speakerSoulId || m.speakerSoulId === speaker.id))
+        .slice(-2);
+      const hasRecentVoiceNote = recentAssistantMsgs.some((m) => Boolean(m.voiceNote));
       const shouldGenerateVoiceNote =
         !activeGroup &&
         !options?.oocDirective &&
         (explicitVoiceNote ||
           (Boolean(speaker.proactive.allowVoiceNotes) &&
-            autonomousFreq !== 'off' &&
+            speaker.proactive.voiceNoteFrequency !== 'off' &&
+            !hasRecentVoiceNote &&
             modelRequestedVoiceNote));
 
       let voiceNoteAttachment: ChatMessage['voiceNote'] | undefined;
@@ -702,6 +705,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             vocalDelivery: speaker.vocalDelivery || speaker.voiceStyle,
             clonedVoiceProfile: speaker.clonedVoiceProfile,
             voiceLanguage: speaker.voiceLanguage,
+            model: settings.ttsModel,
             signal,
           });
           voiceNoteAttachment = {
@@ -765,6 +769,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         setErrorMsg((err as Error).message || 'Failed to generate reply.');
+        lastFailedPromptRef.current = queryHint;
       }
       return null;
     } finally {
@@ -1149,6 +1154,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         vocalDelivery: activeSoul.vocalDelivery || activeSoul.voiceStyle,
         clonedVoiceProfile: activeSoul.clonedVoiceProfile,
         voiceLanguage: activeSoul.voiceLanguage,
+        model: settings.ttsModel,
       });
       onAppendMessage(target, {
         id: uid('msg'),
@@ -2207,16 +2213,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {errorMsg && (
           <div
             role="alert"
-            className="max-w-2xl mx-auto rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3"
+            className="max-w-2xl mx-auto rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3 shadow-lg"
           >
             <span>{errorMsg}</span>
-            <button
-              type="button"
-              onClick={() => setErrorMsg(null)}
-              className="px-3 py-1 rounded-lg text-xs font-medium bg-red-500/15 shrink-0"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {lastFailedPromptRef.current && fallbackSoul && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const prompt = lastFailedPromptRef.current;
+                    lastFailedPromptRef.current = null;
+                    setErrorMsg(null);
+                    if (prompt) {
+                      void generateResponseForSoul(fallbackSoul, messages, prompt);
+                    }
+                  }}
+                  className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#D94A56] hover:bg-[#C33B47] text-white transition-colors"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  lastFailedPromptRef.current = null;
+                  setErrorMsg(null);
+                }}
+                className="px-3 py-1 rounded-lg text-xs font-medium bg-red-500/15 hover:bg-red-500/25 transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 

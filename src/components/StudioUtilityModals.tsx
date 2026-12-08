@@ -28,6 +28,7 @@ import {
   requestBrowserNotificationPermission,
 } from '../utils/notifications';
 import { HelpTip } from './HelpTip';
+import { TEXT_GENERATION_MODELS } from '../constants/modelRegistry';
 
 // ============================================================================
 // 2. Keyboard Shortcut & Slash Command Cheat Sheet Modal
@@ -308,32 +309,19 @@ export const SystemSettingsModal: React.FC<{
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(
-                [
-                  [
-                    'gemini-3.1-flash-lite',
-                    'Gemini 3.1 Flash Lite (Default)',
-                    'Ultra-fast replies, Mind Map synthesis & group banter',
-                  ],
-                  [
-                    'gemini-4-hydrogen',
-                    'Gemini 4 Hydrogen',
-                    'Extended thinking budget for intricate nuance',
-                  ],
-                ] as Array<[GeminiModelId, string, string]>
-              ).map(([id, title, desc]) => (
+              {TEXT_GENERATION_MODELS.map((m) => (
                 <button
-                  key={id}
+                  key={m.id}
                   type="button"
-                  onClick={() => onUpdateSettings({ model: id })}
+                  onClick={() => onUpdateSettings({ model: m.id })}
                   className={`p-3 rounded-xl border text-left transition-colors ${
-                    settings.model === id
+                    settings.model === m.id
                       ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
                       : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
                   }`}
                 >
-                  <div className="font-semibold">{title}</div>
-                  <div className="text-[11px] opacity-80 mt-0.5">{desc}</div>
+                  <div className="font-semibold">{m.label}</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">{m.description}</div>
                 </button>
               ))}
             </div>

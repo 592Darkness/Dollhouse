@@ -274,14 +274,18 @@ export async function consolidateSoulMemories(params: {
   );
 }
 
-export async function embedTexts(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+export async function embedTexts(
+  texts: string[],
+  signal?: AbortSignal,
+  model?: string
+): Promise<number[][]> {
   if (!texts.length) return [];
   const data = await fetchJsonWithRetry<{ embeddings?: number[][] }>(
     '/api/memory/embed',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texts }),
+      body: JSON.stringify({ texts, ...(model ? { model } : {}) }),
     },
     'Embedding failed.',
     { signal }
@@ -367,6 +371,7 @@ export async function synthesizeVoiceNote(params: {
   vocalDelivery?: string;
   clonedVoiceProfile?: string;
   voiceLanguage?: string;
+  model?: string;
   signal?: AbortSignal;
 }): Promise<SynthesizeVoiceNoteResult> {
   const { signal, ...body } = params;

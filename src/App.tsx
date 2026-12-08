@@ -349,7 +349,7 @@ export default function App() {
       if (newItems.length > 0) {
         let vectors: number[][] = [];
         try {
-          vectors = await embedTexts(newItems.map((i) => i.summary));
+          vectors = await embedTexts(newItems.map((i) => i.summary), undefined, state.settings.embeddingModel);
         } catch {
           // lexical matching remains active
         }
@@ -1060,6 +1060,7 @@ export default function App() {
             open={callOpen}
             soul={activeSoul}
             userName={activePersona.name}
+            model={state.settings.liveCallModel}
             onClose={() => setCallOpen(false)}
           />
         </Suspense>

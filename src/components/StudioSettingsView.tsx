@@ -35,6 +35,12 @@ import type {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { CloudSyncState } from '../hooks/useSoulEngineStore';
 import {
+  TEXT_GENERATION_MODELS,
+  VOICE_NOTE_TTS_MODELS,
+  REALTIME_LIVE_CALL_MODELS,
+  MEMORY_EMBEDDING_MODELS,
+} from '../constants/modelRegistry';
+import {
   SUPABASE_INDEX_OPTIMIZATION_SQL,
   SUPABASE_SCHEMA_SQL,
 } from '../services/supabaseStorageService';
@@ -679,45 +685,190 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
           </form>
         </section>
 
-        {/* Gemini Engine & Memory Tuning */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
-          <div className="flex items-center gap-1.5 text-sm font-semibold">
-            <span>Gemini Engine, Web Grounding & Theme</span>
-            <HelpTip
-              title="Default Model"
-              body="Gemini 3.1 Flash Lite runs under the hood by default for instant texting, Mind Map consolidation, and group orchestration."
-            />
+        {/* Per-Category Model Pickers & Quotas */}
+        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-6">
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-semibold mb-1">
+              <span>1. Text Generation (Chat, Soul Forge &amp; Autonomy)</span>
+              <HelpTip
+                title="Text Generation Model"
+                body="Controls model used for 1-on-1 chat, group orchestration, daily diaries, and Mind Map updates."
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-3">
+              {TEXT_GENERATION_MODELS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ model: m.id })}
+                  className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
+                    settings.model === m.id
+                      ? 'border-[#D94A56] bg-[#D94A56]/10'
+                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold">{m.label}</div>
+                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                  </div>
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                    {m.quota}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="Custom model ID override (e.g. custom-text-model)"
+                defaultValue={settings.model}
+                onBlur={(e) => {
+                  const val = e.target.value.trim();
+                  if (val) onUpdateSettings({ model: val });
+                }}
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+              />
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {(
-              [
-                [
-                  'gemini-3.1-flash-lite',
-                  'Gemini 3.1 Flash Lite (Default)',
-                  'Fast low-latency texting, reactions & Mind Map updates',
-                ],
-                [
-                  'gemini-4-hydrogen',
-                  'Gemini 4 Hydrogen',
-                  'Higher thinking budget for nuanced long-form reasoning',
-                ],
-              ] as Array<[GeminiModelId, string, string]>
-            ).map(([id, title, desc]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onUpdateSettings({ model: id })}
-                className={`p-3 rounded-xl border text-left transition-colors ${
-                  settings.model === id
-                    ? 'border-[#D94A56] bg-[#D94A56]/10'
-                    : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
-                }`}
-              >
-                <div className="text-xs font-semibold">{title}</div>
-                <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] mt-0.5">{desc}</div>
-              </button>
-            ))}
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-semibold mb-1">
+              <span>2. Voice Notes TTS (Audio Synthesis &amp; 4-Model Fallback)</span>
+              <HelpTip
+                title="Voice Notes TTS"
+                body="Synthesizes voice notes with automatic 429 / 503 rotation across all 4 candidate models keeping locked voice."
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+              {VOICE_NOTE_TTS_MODELS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ ttsModel: m.id })}
+                  className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
+                    (settings.ttsModel || 'gemini-3.8-flash-lite-tts') === m.id
+                      ? 'border-[#D94A56] bg-[#D94A56]/10'
+                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold">{m.label}</div>
+                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                  </div>
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                    {m.quota}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="Custom TTS model ID override"
+                defaultValue={settings.ttsModel || ''}
+                onBlur={(e) => {
+                  const val = e.target.value.trim();
+                  onUpdateSettings({ ttsModel: val || undefined });
+                }}
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-semibold mb-1">
+              <span>3. Real-Time Voice Calls (Live API)</span>
+              <HelpTip
+                title="Real-Time Voice Calls"
+                body="Controls bidirectional real-time audio dialogue streaming model for Voice Calls."
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+              {REALTIME_LIVE_CALL_MODELS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ liveCallModel: m.id })}
+                  className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
+                    (settings.liveCallModel || 'gemini-4-live') === m.id
+                      ? 'border-[#D94A56] bg-[#D94A56]/10'
+                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold">{m.label}</div>
+                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                  </div>
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                    {m.quota}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="Custom live model ID override"
+                defaultValue={settings.liveCallModel || ''}
+                onBlur={(e) => {
+                  const val = e.target.value.trim();
+                  onUpdateSettings({ liveCallModel: val || undefined });
+                }}
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-semibold mb-1">
+              <span>4. Memory Embeddings</span>
+              <HelpTip
+                title="Memory Embeddings"
+                body="High-dimensional vector embedding model for long-term semantic memory retrieval."
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+              {MEMORY_EMBEDDING_MODELS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ embeddingModel: m.id })}
+                  className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
+                    (settings.embeddingModel || 'gemini-embedding-2') === m.id
+                      ? 'border-[#D94A56] bg-[#D94A56]/10'
+                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold">{m.label}</div>
+                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                  </div>
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                    {m.quota}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="Custom embedding model ID override"
+                defaultValue={settings.embeddingModel || ''}
+                onBlur={(e) => {
+                  const val = e.target.value.trim();
+                  onUpdateSettings({ embeddingModel: val || undefined });
+                }}
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* General Engine Preferences */}
+        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Zap className="w-4 h-4 text-[#D94A56]" />
+            Reasoning Depth &amp; Context Window
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -741,7 +892,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
 
             <div>
               <label htmlFor="auto-consolidate" className="block text-xs font-medium mb-1">
-                Auto-Consolidate Memory & Mind Map
+                Auto-Consolidate Memory &amp; Mind Map
               </label>
               <select
                 id="auto-consolidate"
@@ -788,7 +939,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   className="accent-[#D94A56] h-4 w-4"
                 />
                 <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
-                Live Google Search & URL Reading
+                Live Google Search &amp; URL Reading
               </label>
 
               <button

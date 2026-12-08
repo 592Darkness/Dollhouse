@@ -4,18 +4,24 @@ export const VOICE_NOTE_PRIMARY_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const VOICE_NOTE_FALLBACK_TTS_MODEL = 'gemini-2.5-flash-tts';
 
 export const VOICE_NOTE_TTS_CANDIDATE_MODELS: readonly string[] = [
-  VOICE_NOTE_PRIMARY_TTS_MODEL,
-  VOICE_NOTE_FALLBACK_TTS_MODEL,
+  'gemini-3.8-flash-lite-tts',
+  'gemini-3.8-flash-tts',
+  'gemini-3.1-flash-tts',
+  'gemini-2.5-flash-tts',
 ] as const;
 
 export function isRateLimitOrQuotaError(err: unknown): boolean {
   if (!err || typeof err !== 'object') {
-    return /429|RESOURCE_EXHAUSTED|quota/i.test(String(err || ''));
+    return /429|503|RESOURCE_EXHAUSTED|UNAVAILABLE|quota|rate[_\s-]*limit|high demand|overloaded/i.test(
+      String(err || '')
+    );
   }
   const rec = err as { status?: number; code?: number; message?: string };
-  if (rec.status === 429 || rec.code === 429) return true;
+  if (rec.status === 429 || rec.code === 429 || rec.status === 503 || rec.code === 503) return true;
   const msg = rec.message || String(err);
-  return /\b429\b|RESOURCE_EXHAUSTED|rate[_\s-]*limit|quota/i.test(msg);
+  return /\b(429|503)\b|RESOURCE_EXHAUSTED|UNAVAILABLE|rate[_\s-]*limit|quota|high demand|overloaded/i.test(
+    msg
+  );
 }
 
 export function isFatalAuthError(err: unknown): boolean {
@@ -27,6 +33,7 @@ export interface LockedVoiceSynthInput {
   voiceName?: string;
   speechStyle?: string;
   spokenText: string;
+  preferredModel?: string;
 }
 
 export interface LockedVoiceSynthResult<T> {
@@ -36,9 +43,10 @@ export interface LockedVoiceSynthResult<T> {
 }
 
 /**
- * Synthesizes a single voice-note TTS call using `gemini-3.8-flash-lite-tts` primary
- * with automatic HTTP 429 (RESOURCE_EXHAUSTED) fallback to `gemini-2.5-flash-tts`,
- * keeping the locked prebuiltVoiceConfig.voiceName and vocal style identical on both models.
+ * Synthesizes a single voice-note TTS call using the preferred or primary TTS model
+ * with automatic HTTP 429 (RESOURCE_EXHAUSTED) & 503 rotation across all 4 active TTS models:
+ * gemini-3.8-flash-lite-tts -> gemini-3.8-flash-tts -> gemini-3.1-flash-tts -> gemini-2.5-flash-tts,
+ * keeping the locked prebuiltVoiceConfig.voiceName and vocal style strictly identical on all attempts.
  */
 export async function executeLockedVoiceTtsWithFallback<T>(
   input: LockedVoiceSynthInput,
@@ -54,8 +62,16 @@ export async function executeLockedVoiceTtsWithFallback<T>(
   const lockedVoice = normalizeCoreVoice(input.voiceName);
   let lastErr: unknown = null;
 
-  for (let i = 0; i < VOICE_NOTE_TTS_CANDIDATE_MODELS.length; i += 1) {
-    const model = VOICE_NOTE_TTS_CANDIDATE_MODELS[i];
+  const candidateModels =
+    input.preferredModel && input.preferredModel.trim()
+      ? [
+          input.preferredModel.trim(),
+          ...VOICE_NOTE_TTS_CANDIDATE_MODELS.filter((m) => m !== input.preferredModel?.trim()),
+        ]
+      : VOICE_NOTE_TTS_CANDIDATE_MODELS;
+
+  for (let i = 0; i < candidateModels.length; i += 1) {
+    const model = candidateModels[i];
     if (options?.signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -82,7 +98,7 @@ export async function executeLockedVoiceTtsWithFallback<T>(
       if (isFatalAuthError(err)) {
         throw err;
       }
-      const isLast = i >= VOICE_NOTE_TTS_CANDIDATE_MODELS.length - 1;
+      const isLast = i >= candidateModels.length - 1;
       if (isRateLimitOrQuotaError(err)) {
         if (!isLast) {
           continue;

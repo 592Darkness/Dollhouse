@@ -586,17 +586,34 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[38px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#A1A1AA] hover:text-white whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex min-h-[38px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#A1A1AA] hover:text-white whitespace-nowrap shrink-0"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-sm"
+            className="hidden sm:inline-flex min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-sm"
           >
             {isEditingExisting ? 'Save Changes' : 'Save Soul'}
           </button>
         </div>
+      </div>
+
+      {/* Sticky Bottom Action Bar on Mobile */}
+      <div className="sm:hidden shrink-0 flex items-center gap-2.5 p-3 border-t border-[#27272F] bg-[#111114] pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex-1 min-h-[44px] rounded-xl border border-[#27272F] bg-[#18181B] text-xs font-medium text-[#A1A1AA] hover:text-white flex items-center justify-center"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="flex-1 min-h-[44px] rounded-xl bg-[#D94A56] text-xs font-semibold text-white flex items-center justify-center shadow-md"
+        >
+          {isEditingExisting ? 'Save Changes' : 'Save Soul'}
+        </button>
       </div>
 
       {activeBanner && (

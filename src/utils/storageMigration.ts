@@ -152,10 +152,18 @@ function migrateMessage(raw: unknown): ChatMessage | null {
     ...(typeof m.audioUrl === 'string' ? { audioUrl: m.audioUrl } : {}),
     ...(m.voiceNote &&
     typeof m.voiceNote === 'object' &&
-    typeof (m.voiceNote as { audioDataUrl?: unknown }).audioDataUrl === 'string'
+    (typeof (m.voiceNote as { audioUrl?: unknown }).audioUrl === 'string' ||
+      typeof (m.voiceNote as { audioDataUrl?: unknown }).audioDataUrl === 'string')
       ? {
           voiceNote: {
-            audioDataUrl: String((m.voiceNote as { audioDataUrl: string }).audioDataUrl),
+            ...(typeof (m.voiceNote as { audioUrl?: unknown }).audioUrl === 'string' &&
+            (m.voiceNote as { audioUrl: string }).audioUrl
+              ? { audioUrl: String((m.voiceNote as { audioUrl: string }).audioUrl) }
+              : {}),
+            ...(typeof (m.voiceNote as { audioDataUrl?: unknown }).audioDataUrl === 'string' &&
+            (m.voiceNote as { audioDataUrl: string }).audioDataUrl
+              ? { audioDataUrl: String((m.voiceNote as { audioDataUrl: string }).audioDataUrl) }
+              : {}),
             durationSec: Number((m.voiceNote as { durationSec?: unknown }).durationSec) || 0,
             transcript: String((m.voiceNote as { transcript?: unknown }).transcript || ''),
             voiceName: String((m.voiceNote as { voiceName?: unknown }).voiceName || ''),

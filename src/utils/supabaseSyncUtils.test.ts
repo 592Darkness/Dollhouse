@@ -45,6 +45,7 @@ import {
   serializeMessageRow,
   serializeMindMapRow,
   serializePersonaRow,
+  serializeSoulMetadataPatch,
   serializeSoulRow,
   type BootCloudSnapshot,
   type CloudStateSnapshot,
@@ -766,3 +767,49 @@ test('hydrateBootCloudStateIntoLocal prunes deleted Souls, preserves local secre
   assert.equal(hydrated.personalContext?.localNotes.length, 1);
   assert.equal(hydrated.settings.theme, 'light');
 });
+
+test('serializeMessageRow persists lightweight audioUrl in voice_note and omits redundant audioDataUrl while keeping legacy compatibility', () => {
+  const userId = 'user-vn';
+  const msgWithUrl = {
+    id: 'msg-vn-url',
+    role: 'soul' as const,
+    speakerSoulId: 'soul-alpha',
+    variants: ['Voice note via CDN'],
+    activeVariantIndex: 0,
+    createdAt: 1700000010000,
+    voiceNote: {
+      audioUrl: 'https://cdn.example.com/voice-notes/soul-alpha/msg-vn-url.wav',
+      audioDataUrl: 'data:audio/wav;base64,SHOULD_BE_STRIPPED',
+      durationSec: 4.2,
+      transcript: 'Voice note via CDN',
+      voiceName: 'Kore',
+    },
+  };
+
+  const row = serializeMessageRow(userId, 'soul-alpha', msgWithUrl);
+  assert.equal(
+    row.voice_note?.audioUrl,
+    'https://cdn.example.com/voice-notes/soul-alpha/msg-vn-url.wav'
+  );
+  assert.equal(row.voice_note?.audioDataUrl, undefined);
+  assert.equal(row.data.voiceNote?.audioDataUrl, undefined);
+
+  const roundTripped = deserializeMessageRow(row);
+  assert.ok(roundTripped);
+  assert.equal(
+    roundTripped.voiceNote?.audioUrl,
+    'https://cdn.example.com/voice-notes/soul-alpha/msg-vn-url.wav'
+  );
+  assert.equal(roundTripped.voiceNote?.audioDataUrl, undefined);
+});
+
+test('serializeSoulMetadataPatch excludes avatarUrl, portraitUrl, and mindMap on routine updates', () => {
+  const soul = makeTestSoul();
+  const patch = serializeSoulMetadataPatch(soul, { includePortrait: false });
+  assert.equal('avatarUrl' in patch.metadataPatch, false);
+  assert.equal('mindMap' in patch.metadataPatch, false);
+  const cfg = patch.metadataPatch.avatarConfig as Record<string, unknown>;
+  assert.equal('portraitUrl' in cfg, false);
+  assert.equal(cfg.eyeY, 0.39);
+});
+

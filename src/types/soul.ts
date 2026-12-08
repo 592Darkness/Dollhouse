@@ -274,7 +274,8 @@ export interface ProposedActionState {
 }
 
 export interface VoiceNoteAttachment {
-  audioDataUrl: string;
+  audioUrl?: string;
+  audioDataUrl?: string;
   durationSec: number;
   transcript: string;
   voiceName: string;

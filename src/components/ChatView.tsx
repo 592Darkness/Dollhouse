@@ -100,7 +100,10 @@ import {
 } from '../services/geminiClient';
 import { uid } from '../hooks/useSoulEngineStore';
 import { resolveSoulPortraitStage } from '../data/starterPortraits';
-import { uploadOrCompressPortrait } from '../utils/assetUpload';
+import {
+  uploadOrCompressPortrait,
+  uploadVoiceNoteToStorage,
+} from '../utils/assetUpload';
 import { ActionProposalCard } from './ActionProposalCard';
 import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
@@ -444,6 +447,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         });
 
         if (res.message) {
+          const msgId = uid('msg');
           const voiceProb = getVoiceNoteFrequencyProbability(
             normalizeVoiceNoteFrequency(activeSoul.proactive.voiceNoteFrequency, 'occasional')
           );
@@ -459,8 +463,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 voiceLanguage: activeSoul.voiceLanguage,
                 model: settings.ttsModel,
               });
+              const uploaded = await uploadVoiceNoteToStorage(
+                synth.audioDataUrl,
+                activeSoul.id,
+                msgId
+              );
               voiceNote = {
-                audioDataUrl: synth.audioDataUrl,
+                ...(uploaded.audioUrl ? { audioUrl: uploaded.audioUrl } : {}),
+                ...(uploaded.audioDataUrl ? { audioDataUrl: uploaded.audioDataUrl } : {}),
                 durationSec: synth.durationSec,
                 transcript: res.message,
                 voiceName: synth.voiceName,
@@ -469,7 +479,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
               // fallback cleanly to text
             }
           }
-          const msgId = uid('msg');
           onAppendMessage(target, {
             id: msgId,
             role: 'soul',
@@ -708,8 +717,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
             model: settings.ttsModel,
             signal,
           });
+          const targetVoiceMsgId = options?.regenerateMessageId || replyMsgId;
+          const uploaded = await uploadVoiceNoteToStorage(
+            synth.audioDataUrl,
+            speaker.id,
+            targetVoiceMsgId
+          );
           voiceNoteAttachment = {
-            audioDataUrl: synth.audioDataUrl,
+            ...(uploaded.audioUrl ? { audioUrl: uploaded.audioUrl } : {}),
+            ...(uploaded.audioDataUrl ? { audioDataUrl: uploaded.audioDataUrl } : {}),
             durationSec: synth.durationSec,
             transcript: cleanReply,
             voiceName: synth.voiceName,
@@ -1147,6 +1163,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         recentTranscript: lastUser ? getActiveMessageText(lastUser) : 'Just checking in',
       });
       const text = res.message || `Hey ${persona.name}, just sending a quick voice note!`;
+      const msgId = uid('msg');
       const synth = await synthesizeVoiceNote({
         text,
         voiceName: activeSoul.voiceName,
@@ -1156,15 +1173,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
         voiceLanguage: activeSoul.voiceLanguage,
         model: settings.ttsModel,
       });
+      const uploaded = await uploadVoiceNoteToStorage(
+        synth.audioDataUrl,
+        activeSoul.id,
+        msgId
+      );
       onAppendMessage(target, {
-        id: uid('msg'),
+        id: msgId,
         role: 'soul',
         speakerSoulId: activeSoul.id,
         variants: [text],
         activeVariantIndex: 0,
         createdAt: Date.now(),
         voiceNote: {
-          audioDataUrl: synth.audioDataUrl,
+          ...(uploaded.audioUrl ? { audioUrl: uploaded.audioUrl } : {}),
+          ...(uploaded.audioDataUrl ? { audioDataUrl: uploaded.audioDataUrl } : {}),
           durationSec: synth.durationSec,
           transcript: text,
           voiceName: synth.voiceName,
@@ -1918,18 +1941,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       }
 
                       if (voiceNoteData) {
-                        return (
-                          <VoiceNotePlayer
-                            id={msg.id}
-                            src={voiceNoteData.audioDataUrl}
-                            durationSec={voiceNoteData.durationSec}
-                            transcript={voiceNoteData.transcript || activeText}
-                            voiceName={voiceNoteData.voiceName}
-                            title={`${speaker?.name || 'Soul'} Voice Note`}
-                            isUserBubble={isUser}
-                            className="my-0.5 w-full"
-                          />
-                        );
+                        const voiceNoteSrc =
+                          voiceNoteData.audioUrl || voiceNoteData.audioDataUrl || '';
+                        if (voiceNoteSrc) {
+                          return (
+                            <VoiceNotePlayer
+                              id={msg.id}
+                              src={voiceNoteSrc}
+                              durationSec={voiceNoteData.durationSec}
+                              transcript={voiceNoteData.transcript || activeText}
+                              voiceName={voiceNoteData.voiceName}
+                              title={`${speaker?.name || 'Soul'} Voice Note`}
+                              isUserBubble={isUser}
+                              className="my-0.5 w-full"
+                            />
+                          );
+                        }
                       }
 
                       return renderWhatsAppText(activeText);

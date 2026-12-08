@@ -42,35 +42,34 @@ import {
   fetchUserCloudBootState,
   fetchUserCloudState,
   hasCompletedCloudMigration,
-  insertGroupMessage,
-  insertMessage,
   replaceGoogleCalendarEventsRemote,
   runFirstTimeLocalMigration,
   syncFullBackupSnapshotToCloud,
-  upsertCalendarEvent,
+  upsertCalendarEventsBatch,
   upsertChatBranch,
-  upsertChatShortcut,
-  upsertDiaryEntry,
+  upsertChatBranchesBatch,
+  upsertChatShortcutsBatch,
+  upsertDiariesBatch,
   upsertGroup,
-  upsertGroupMessage,
+  upsertGroupMessagesBatch,
+  upsertGroupsBatch,
   upsertJournals,
   upsertMemories,
-  upsertMessage,
-  upsertMindMap,
-  upsertPersona,
+  upsertMessagesBatch,
+  upsertMindMapsBatch,
+  upsertPersonasBatch,
   upsertSoul,
+  upsertSoulMetadataOnly,
   upsertUserProfile,
   upsertUserSettings,
 } from '../services/supabaseStorageService';
 import {
   hydrateBootCloudStateIntoLocal,
   hydrateCloudStateIntoLocal,
-  sanitizeUserSettingsForCloud,
 } from '../utils/supabaseSyncUtils';
 import { createEmptyMindMap, mergeCumulativeMindMap, type MindMapPatch } from '../utils/mindMapEngine';
 import {
   SOUL_ENGINE_STORAGE_KEY,
-  SOUL_ENGINE_META_KEY,
   cleanupLegacyIndexedDbStores,
   getScopedMetaStorageKey,
   loadAndMigrateSoulEngineState,
@@ -90,6 +89,14 @@ import {
   writeCachedSoulBundle,
   writeThroughSoulCacheFromState,
 } from '../utils/soulCache';
+import {
+  hasLegacyBase64Portrait,
+  scrubLegacyBase64Portrait,
+} from '../utils/assetUpload';
+import {
+  CLOUD_SYNC_DEBOUNCE_MS,
+  DirtySyncTracker,
+} from '../utils/dirtySyncTracker';
 
 export { getScopedMetaStorageKey };
 
@@ -106,6 +113,28 @@ export function uid(prefix: string): string {
 
 export function getScopedStorageKey(userId?: string | null): string {
   return userId ? `${SOUL_ENGINE_STORAGE_KEY}_user_${userId}` : SOUL_ENGINE_STORAGE_KEY;
+}
+
+function isExpressionOnlySoulPatch(prevSoul: Soul | undefined, patch: Partial<Soul>): boolean {
+  if (!prevSoul) return false;
+  const keys = Object.keys(patch) as Array<keyof Soul>;
+  if (keys.length !== 1 || keys[0] !== 'avatarConfig' || !patch.avatarConfig) {
+    return false;
+  }
+  const nextCfg = patch.avatarConfig;
+  const prevCfg = prevSoul.avatarConfig;
+  return (
+    nextCfg.hairColor === prevCfg.hairColor &&
+    nextCfg.skinTone === prevCfg.skinTone &&
+    nextCfg.eyeColor === prevCfg.eyeColor &&
+    nextCfg.outfit === prevCfg.outfit &&
+    nextCfg.accessory === prevCfg.accessory &&
+    nextCfg.room === prevCfg.room &&
+    (nextCfg.portraitUrl || '') === (prevCfg.portraitUrl || '') &&
+    (nextCfg.starterPortraitId || '') === (prevCfg.starterPortraitId || '') &&
+    nextCfg.eyeY === prevCfg.eyeY &&
+    nextCfg.mouthY === prevCfg.mouthY
+  );
 }
 
 export function useSoulEngineStore(
@@ -149,10 +178,12 @@ export function useSoulEngineStore(
   const loadingOlderSoulIdRef = useRef<string | null>(loadingOlderSoulId);
   loadingOlderSoulIdRef.current = loadingOlderSoulId;
 
+  const dirtyTrackerRef = useRef<DirtySyncTracker>(new DirtySyncTracker());
   const pendingWritesRef = useRef<number>(0);
-  const settingsSyncTimerRef = useRef<number | null>(null);
+  const syncDebounceTimerRef = useRef<number | null>(null);
   const syncRunIdRef = useRef<number>(0);
   const soulSwitchSeqRef = useRef<number>(0);
+  const scrubbingSoulIdsRef = useRef<Set<string>>(new Set());
 
   const commitState = (updater: (prev: SoulEngineState) => SoulEngineState): SoulEngineState => {
     const next = updater(stateRef.current);
@@ -245,32 +276,214 @@ export function useSoulEngineStore(
     []
   );
 
-  const scheduleSettingsSync = useCallback(
-    (snapshotState: SoulEngineState) => {
-      if (!userIdRef.current || !getSupabaseClient()) return;
-      if (settingsSyncTimerRef.current !== null) {
-        window.clearTimeout(settingsSyncTimerRef.current);
+  const scrubSingleSoulLegacyPortrait = useCallback(
+    async (soul: Soul): Promise<Soul> => {
+      if (!hasLegacyBase64Portrait(soul)) return soul;
+      if (!userIdRef.current || !getSupabaseClient()) return soul;
+      if (scrubbingSoulIdsRef.current.has(soul.id)) return soul;
+
+      scrubbingSoulIdsRef.current.add(soul.id);
+      try {
+        const res = await scrubLegacyBase64Portrait(soul);
+        if (!res.migrated) return soul;
+
+        const updatedState = commitState((prev) => ({
+          ...prev,
+          souls: prev.souls.map((s) =>
+            s.id === soul.id
+              ? {
+                  ...s,
+                  avatarUrl: res.soul.avatarUrl,
+                  avatarConfig: {
+                    ...s.avatarConfig,
+                    portraitUrl: res.soul.avatarConfig.portraitUrl,
+                  },
+                }
+              : s
+          ),
+        }));
+        syncCacheForSoul(updatedState, soul.id);
+        return updatedState.souls.find((s) => s.id === soul.id) || res.soul;
+      } catch {
+        return soul;
+      } finally {
+        scrubbingSoulIdsRef.current.delete(soul.id);
       }
-      const payload = sanitizeUserSettingsForCloud(snapshotState);
-      settingsSyncTimerRef.current = window.setTimeout(() => {
-        settingsSyncTimerRef.current = null;
-        enqueueCloudWrite((client, uidValue) => upsertUserSettings(client, uidValue, payload));
-      }, 300);
     },
-    [enqueueCloudWrite]
+    [syncCacheForSoul]
+  );
+
+  const flushDirtyCloudSync = useCallback(() => {
+    if (syncDebounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(syncDebounceTimerRef.current);
+      syncDebounceTimerRef.current = null;
+    }
+
+    const uidValue = userIdRef.current;
+    const client = getSupabaseClient();
+    if (!uidValue || !client || options?.isSupabaseConfigured === false) return;
+
+    const tracker = dirtyTrackerRef.current;
+    if (!tracker.hasPendingDirty()) return;
+
+    const batch = tracker.extractSyncBatch(stateRef.current);
+    if (!batch.hasChanges) return;
+
+    enqueueCloudWrite(async (supabaseClient, activeUid) => {
+      try {
+        // Automatic Legacy Base64 Scrub on any dirty Soul before pushing to Postgres
+        const scrubbedSouls = await Promise.all(
+          batch.souls.map(async (item) => {
+            if (!hasLegacyBase64Portrait(item.soul)) {
+              return item;
+            }
+            const scrubbed = await scrubSingleSoulLegacyPortrait(item.soul);
+            return {
+              soul: scrubbed,
+              includePortrait: item.includePortrait || !hasLegacyBase64Portrait(scrubbed),
+            };
+          })
+        );
+
+        // Parent rows (`souls`, `groups`) first in parallel to satisfy foreign keys
+        const parentTasks: Array<Promise<void>> = [];
+        for (const item of scrubbedSouls) {
+          if (item.includePortrait) {
+            parentTasks.push(upsertSoul(supabaseClient, activeUid, item.soul));
+          } else {
+            parentTasks.push(upsertSoulMetadataOnly(supabaseClient, activeUid, item.soul));
+          }
+        }
+        if (batch.groups.length > 0) {
+          parentTasks.push(upsertGroupsBatch(supabaseClient, activeUid, batch.groups));
+        }
+        if (parentTasks.length > 0) {
+          await Promise.all(parentTasks);
+        }
+
+        // All independent child & preference tables in parallel
+        const childTasks: Array<Promise<void>> = [];
+        if (batch.mindMaps.length > 0) {
+          childTasks.push(upsertMindMapsBatch(supabaseClient, activeUid, batch.mindMaps));
+        }
+        if (batch.messages.length > 0) {
+          childTasks.push(upsertMessagesBatch(supabaseClient, activeUid, batch.messages));
+        }
+        if (batch.groupMessages.length > 0) {
+          childTasks.push(
+            upsertGroupMessagesBatch(supabaseClient, activeUid, batch.groupMessages)
+          );
+        }
+        if (batch.memories.length > 0) {
+          childTasks.push(upsertMemories(supabaseClient, activeUid, batch.memories));
+        }
+        if (batch.journals.length > 0) {
+          childTasks.push(upsertJournals(supabaseClient, activeUid, batch.journals));
+        }
+        if (batch.diaries.length > 0) {
+          childTasks.push(upsertDiariesBatch(supabaseClient, activeUid, batch.diaries));
+        }
+        if (batch.calendarEvents.length > 0) {
+          childTasks.push(
+            upsertCalendarEventsBatch(supabaseClient, activeUid, batch.calendarEvents)
+          );
+        }
+        if (batch.branches.length > 0) {
+          childTasks.push(upsertChatBranchesBatch(supabaseClient, activeUid, batch.branches));
+        }
+        if (batch.personas.length > 0) {
+          childTasks.push(upsertPersonasBatch(supabaseClient, activeUid, batch.personas));
+        }
+        if (batch.shortcuts.length > 0) {
+          childTasks.push(upsertChatShortcutsBatch(supabaseClient, activeUid, batch.shortcuts));
+        }
+        if (batch.settings) {
+          childTasks.push(upsertUserSettings(supabaseClient, activeUid, batch.settings));
+        }
+
+        if (childTasks.length > 0) {
+          await Promise.all(childTasks);
+        }
+
+        tracker.commitHashes(batch.pendingHashes);
+      } catch (err) {
+        tracker.restoreDirtyBatch(batch.dirtyBackup);
+        throw err;
+      }
+    });
+  }, [enqueueCloudWrite, options?.isSupabaseConfigured, scrubSingleSoulLegacyPortrait]);
+
+  const scheduleDebouncedCloudSync = useCallback(() => {
+    if (!userIdRef.current || !getSupabaseClient() || options?.isSupabaseConfigured === false) {
+      return;
+    }
+    if (typeof window === 'undefined') {
+      flushDirtyCloudSync();
+      return;
+    }
+    if (syncDebounceTimerRef.current !== null) {
+      window.clearTimeout(syncDebounceTimerRef.current);
+    }
+    syncDebounceTimerRef.current = window.setTimeout(() => {
+      syncDebounceTimerRef.current = null;
+      flushDirtyCloudSync();
+    }, CLOUD_SYNC_DEBOUNCE_MS);
+  }, [flushDirtyCloudSync, options?.isSupabaseConfigured]);
+
+  const scheduleLegacyPortraitScrubSweep = useCallback(
+    (souls: Soul[]) => {
+      const legacyTargets = souls.filter((s) => hasLegacyBase64Portrait(s));
+      if (!legacyTargets.length) return;
+      void (async () => {
+        let scrubbedAny = false;
+        for (const target of legacyTargets) {
+          const updated = await scrubSingleSoulLegacyPortrait(target);
+          if (!hasLegacyBase64Portrait(updated)) {
+            dirtyTrackerRef.current.markSoulDirty(updated.id, { portraitChanged: true });
+            scrubbedAny = true;
+          }
+        }
+        if (scrubbedAny) {
+          scheduleDebouncedCloudSync();
+        }
+      })();
+    },
+    [scheduleDebouncedCloudSync, scrubSingleSoulLegacyPortrait]
   );
 
   useEffect(() => {
     void cleanupLegacyIndexedDbStores();
   }, []);
 
+  // Flush pending coalesced updates if the tab/app goes to background
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const onVisibilityOrHide = () => {
+      if (document.visibilityState === 'hidden' && dirtyTrackerRef.current.hasPendingDirty()) {
+        flushDirtyCloudSync();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrHide);
+    window.addEventListener('pagehide', onVisibilityOrHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityOrHide);
+      window.removeEventListener('pagehide', onVisibilityOrHide);
+    };
+  }, [flushDirtyCloudSync]);
+
   // When active userId changes, load user-scoped local + SWR cache immediately
   useEffect(() => {
-    if (settingsSyncTimerRef.current !== null) {
-      window.clearTimeout(settingsSyncTimerRef.current);
-      settingsSyncTimerRef.current = null;
+    if (syncDebounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(syncDebounceTimerRef.current);
+      syncDebounceTimerRef.current = null;
     }
-    const localLoaded = loadAndMigrateSoulEngineState(INITIAL_SOUL_ENGINE_STATE, currentKey, metaKey, userId);
+    dirtyTrackerRef.current.resetAll();
+    const localLoaded = loadAndMigrateSoulEngineState(
+      INITIAL_SOUL_ENGINE_STATE,
+      currentKey,
+      metaKey,
+      userId
+    );
     const targetId = localLoaded.activeSoulId || localLoaded.souls[0]?.id || '';
     const cached = targetId ? readCachedSoulBundle(getSoulCacheScope(userId), targetId) : null;
     const merged = cached
@@ -312,9 +525,17 @@ export function useSoulEngineStore(
     }));
 
     try {
-      if (options?.profile) {
-        await upsertUserProfile(client, options.profile);
-      }
+      const profileCheck = options?.profile
+        ? dirtyTrackerRef.current.shouldSyncProfile(options.profile)
+        : null;
+      const profileSyncPromise =
+        options?.profile && profileCheck?.changed
+          ? upsertUserProfile(client, options.profile, {
+              includeAvatar: profileCheck.includeAvatar,
+            }).then(() => {
+              profileCheck.commit();
+            })
+          : Promise.resolve();
 
       if (!hasCompletedCloudMigration(uidValue)) {
         const localSnapshot = loadAndMigrateSoulEngineState(
@@ -323,7 +544,10 @@ export function useSoulEngineStore(
           getScopedMetaStorageKey(uidValue),
           uidValue
         );
-        const remoteSnapshot = await fetchUserCloudState(client, uidValue);
+        const [, remoteSnapshot] = await Promise.all([
+          profileSyncPromise,
+          fetchUserCloudState(client, uidValue),
+        ]);
 
         if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
 
@@ -338,6 +562,7 @@ export function useSoulEngineStore(
         const hydrated = hydrateCloudStateIntoLocal(migrationRes.snapshot, stateRef.current);
         stateRef.current = hydrated;
         setState(hydrated);
+        dirtyTrackerRef.current.seedFromState(hydrated);
 
         if (hydrated.activeSoulId) {
           setSoulHasOlder(hydrated.activeSoulId, false);
@@ -346,6 +571,8 @@ export function useSoulEngineStore(
             hasOlderMessages: false,
           });
         }
+
+        scheduleLegacyPortraitScrubSweep(hydrated.souls);
 
         setCloudSync({
           status: 'synced',
@@ -358,7 +585,10 @@ export function useSoulEngineStore(
 
       const preferredSoulId = stateRef.current.activeSoulId || undefined;
       const preEpoch = preferredSoulId ? getSoulMutationEpoch(scope, preferredSoulId) : 0;
-      const { boot, activeBundle } = await fetchUserCloudBootState(client, uidValue, preferredSoulId);
+      const [, { boot, activeBundle }] = await Promise.all([
+        profileSyncPromise,
+        fetchUserCloudBootState(client, uidValue, preferredSoulId),
+      ]);
 
       if (syncRunIdRef.current !== runId || userIdRef.current !== uidValue) return;
 
@@ -383,11 +613,14 @@ export function useSoulEngineStore(
       const hydrated = hydrateBootCloudStateIntoLocal(bootAdjusted, stateRef.current, safeBundle);
       stateRef.current = hydrated;
       setState(hydrated);
+      dirtyTrackerRef.current.seedFromState(hydrated);
 
       if (safeBundle) {
         setSoulHasOlder(safeBundle.soulId, safeBundle.hasOlderMessages);
         writeCachedSoulBundle(scope, safeBundle);
       }
+
+      scheduleLegacyPortraitScrubSweep(hydrated.souls);
 
       setCloudSync({
         status: 'synced',
@@ -403,7 +636,7 @@ export function useSoulEngineStore(
         error: (err as Error).message || 'Failed to sync with Supabase.',
       }));
     }
-  }, [options?.profile, setSoulHasOlder]);
+  }, [options?.profile, scheduleLegacyPortraitScrubSweep, setSoulHasOlder]);
 
   // Trigger cloud load + one-time non-destructive migration when signed in
   useEffect(() => {
@@ -447,7 +680,7 @@ export function useSoulEngineStore(
   const selectSoul = (soulId: string) => {
     const scope = getSoulCacheScope(userIdRef.current);
     const cached = readCachedSoulBundle(scope, soulId);
-    const next = commitState((prev) => {
+    commitState((prev) => {
       const switched: SoulEngineState = {
         ...prev,
         activeSoulId: soulId,
@@ -460,7 +693,8 @@ export function useSoulEngineStore(
     if (cached) {
       setSoulHasOlder(soulId, cached.hasOlderMessages);
     }
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
 
     const uidValue = userIdRef.current;
     const client = getSupabaseClient();
@@ -485,11 +719,15 @@ export function useSoulEngineStore(
             soulSwitchSeqRef.current === switchSeq ||
             stateRef.current.activeSoulId === soulId
           ) {
-            commitState((prev) =>
+            const mergedState = commitState((prev) =>
               mergeSoulBundleIntoState(prev, fresh, {
                 preserveAlreadyLoadedOlderMessages: true,
               })
             );
+            dirtyTrackerRef.current.seedFromState(mergedState);
+            if (hasLegacyBase64Portrait(fresh.soul)) {
+              scheduleLegacyPortraitScrubSweep([fresh.soul]);
+            }
           }
         } catch {
           // Preserve cached / local state if background SWR refresh fails
@@ -560,11 +798,12 @@ export function useSoulEngineStore(
   );
 
   const selectGroup = (groupId: string) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       activeGroupId: groupId,
     }));
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const saveSoul = (
@@ -577,16 +816,25 @@ export function useSoulEngineStore(
 
     if (existing) {
       const savedSoul: Soul = { ...existing, ...input, id: existing.id, updatedAt: now };
+      const portraitChanged =
+        (existing.avatarUrl || '') !== (savedSoul.avatarUrl || '') ||
+        (existing.avatarConfig?.portraitUrl || '') !== (savedSoul.avatarConfig?.portraitUrl || '');
+
       const next = commitState((prev) => ({
         ...prev,
         souls: prev.souls.map((s) => (s.id === existing.id ? savedSoul : s)),
       }));
       syncCacheForSoul(next, existing.id);
-      enqueueCloudWrite(async (client, uidValue) => {
-        await upsertSoul(client, uidValue, savedSoul);
-        await upsertMindMap(client, uidValue, existing.id, savedSoul.mindMap);
-      });
-      scheduleSettingsSync(next);
+
+      dirtyTrackerRef.current.markSoulDirty(existing.id, { portraitChanged });
+      dirtyTrackerRef.current.markMindMapDirty(existing.id);
+      dirtyTrackerRef.current.markSettingsDirty();
+      scheduleDebouncedCloudSync();
+
+      if (hasLegacyBase64Portrait(savedSoul)) {
+        scheduleLegacyPortraitScrubSweep([savedSoul]);
+      }
+
       return savedSoul;
     }
 
@@ -623,19 +871,25 @@ export function useSoulEngineStore(
     setSoulHasOlder(newId, false);
     syncCacheForSoul(next, newId, { hasOlderMessages: false });
 
-    enqueueCloudWrite(async (client, uidValue) => {
-      await upsertSoul(client, uidValue, savedSoul);
-      await upsertMindMap(client, uidValue, newId, savedSoul.mindMap);
-      if (greetingMsg[0]) {
-        await insertMessage(client, uidValue, newId, greetingMsg[0]);
-      }
-    });
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markSoulDirty(newId, { portraitChanged: true });
+    dirtyTrackerRef.current.markMindMapDirty(newId);
+    if (greetingMsg[0]) {
+      dirtyTrackerRef.current.markMessageDirty(newId, greetingMsg[0].id);
+    }
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
+
+    if (hasLegacyBase64Portrait(savedSoul)) {
+      scheduleLegacyPortraitScrubSweep([savedSoul]);
+    }
 
     return savedSoul;
   };
 
   const updateSoulPatch = (soulId: string, patch: Partial<Soul>) => {
+    const prevSoul = stateRef.current.souls.find((s) => s.id === soulId);
+    const expressionOnly = isExpressionOnlySoulPatch(prevSoul, patch);
+
     const now = Date.now();
     const next = commitState((prev) => ({
       ...prev,
@@ -644,9 +898,24 @@ export function useSoulEngineStore(
       ),
     }));
     syncCacheForSoul(next, soulId);
+
+    // Transient expression animations stay local/cached without re-upserting the Soul row
+    if (expressionOnly) {
+      return;
+    }
+
     const target = next.souls.find((s) => s.id === soulId);
     if (target) {
-      enqueueCloudWrite((client, uidValue) => upsertSoul(client, uidValue, target));
+      const portraitChanged =
+        (prevSoul?.avatarUrl || '') !== (target.avatarUrl || '') ||
+        (prevSoul?.avatarConfig?.portraitUrl || '') !== (target.avatarConfig?.portraitUrl || '');
+
+      dirtyTrackerRef.current.markSoulDirty(soulId, { portraitChanged });
+      scheduleDebouncedCloudSync();
+
+      if (hasLegacyBase64Portrait(target)) {
+        scheduleLegacyPortraitScrubSweep([target]);
+      }
     }
   };
 
@@ -669,16 +938,15 @@ export function useSoulEngineStore(
       ),
     }));
     syncCacheForSoul(next, soulId);
-    const target = next.souls.find((s) => s.id === soulId);
-    if (target) {
-      enqueueCloudWrite((client, uidValue) => upsertSoul(client, uidValue, target));
-    }
-    scheduleSettingsSync(next);
+    // Permissions sync cleanly via `user_settings.perSoulPermissions` without upserting full Soul row
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const deleteSoul = (soulId: string) => {
+    const prevSnapshot = stateRef.current;
     const affectedGroups: GroupRoom[] = [];
-    const next = commitState((prev) => {
+    commitState((prev) => {
       const remaining = prev.souls.filter((s) => s.id !== soulId);
       const nextThreads = { ...prev.threads };
       delete nextThreads[soulId];
@@ -710,6 +978,22 @@ export function useSoulEngineStore(
       };
     });
 
+    const tracker = dirtyTrackerRef.current;
+    tracker.unmarkSoulCascade(soulId);
+    tracker.unmarkSoulMemories(soulId, prevSnapshot);
+    for (const j of prevSnapshot.journals) {
+      if (j.soulId === soulId) tracker.unmarkJournal(j.id);
+    }
+    for (const d of prevSnapshot.diaries) {
+      if (d.soulId === soulId) tracker.unmarkDiary(d.id);
+    }
+    for (const c of prevSnapshot.calendarEvents) {
+      if (c.soulId === soulId) tracker.unmarkCalendarEvent(c.id);
+    }
+    for (const b of prevSnapshot.branches) {
+      if (b.soulId === soulId) tracker.unmarkBranch(b.id);
+    }
+
     const scope = getSoulCacheScope(userIdRef.current);
     bumpSoulMutationEpoch(scope, soulId);
     invalidateCachedSoulBundle(scope, soulId);
@@ -717,11 +1001,12 @@ export function useSoulEngineStore(
 
     enqueueCloudWrite(async (client, uidValue) => {
       await deleteSoulCascade(client, uidValue, soulId);
-      for (const grp of affectedGroups) {
-        await upsertGroup(client, uidValue, grp);
+      if (affectedGroups.length > 0) {
+        await upsertGroupsBatch(client, uidValue, affectedGroups);
       }
     });
-    scheduleSettingsSync(next);
+    tracker.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const appendMessage = (
@@ -751,17 +1036,12 @@ export function useSoulEngineStore(
 
     if (target.type === 'soul') {
       syncCacheForSoul(next, target.soulId);
-      enqueueCloudWrite((client, uidValue) =>
-        insertMessage(client, uidValue, target.soulId, message)
-      );
+      dirtyTrackerRef.current.markMessageDirty(target.soulId, message.id);
+      scheduleDebouncedCloudSync();
     } else {
-      const grp = next.groups.find((g) => g.id === target.groupId);
-      enqueueCloudWrite(async (client, uidValue) => {
-        await insertGroupMessage(client, uidValue, target.groupId, message);
-        if (grp) {
-          await upsertGroup(client, uidValue, grp);
-        }
-      });
+      dirtyTrackerRef.current.markGroupDirty(target.groupId);
+      dirtyTrackerRef.current.markGroupMessageDirty(target.groupId, message.id);
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -796,21 +1076,11 @@ export function useSoulEngineStore(
 
     if (target.type === 'soul') {
       syncCacheForSoul(next, target.soulId);
-      const finalMsg = (next.threads[target.soulId] || []).find((m) => m.id === messageId);
-      if (finalMsg) {
-        enqueueCloudWrite((client, uidValue) =>
-          upsertMessage(client, uidValue, target.soulId, finalMsg)
-        );
-      }
+      dirtyTrackerRef.current.markMessageDirty(target.soulId, messageId);
+      scheduleDebouncedCloudSync();
     } else {
-      const finalMsg = next.groups
-        .find((g) => g.id === target.groupId)
-        ?.messages.find((m) => m.id === messageId);
-      if (finalMsg) {
-        enqueueCloudWrite((client, uidValue) =>
-          upsertGroupMessage(client, uidValue, target.groupId, finalMsg)
-        );
-      }
+      dirtyTrackerRef.current.markGroupMessageDirty(target.groupId, messageId);
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -841,8 +1111,10 @@ export function useSoulEngineStore(
 
     if (target.type === 'soul') {
       syncCacheForSoul(next, target.soulId);
+      dirtyTrackerRef.current.unmarkMessage(messageId);
       enqueueCloudWrite((client, uidValue) => deleteMessageRow(client, uidValue, messageId));
     } else {
+      dirtyTrackerRef.current.unmarkGroupMessage(messageId);
       enqueueCloudWrite((client, uidValue) => deleteGroupMessageRow(client, uidValue, messageId));
     }
   };
@@ -869,10 +1141,13 @@ export function useSoulEngineStore(
       },
     }));
     syncCacheForSoul(next, soulId);
+    dirtyTrackerRef.current.unmarkSoulMessages(soulId);
 
     enqueueCloudWrite(async (client, uidValue) => {
-      await clearSoulMessages(client, uidValue, soulId, truncated);
-      await upsertChatBranch(client, uidValue, snapshot);
+      await Promise.all([
+        clearSoulMessages(client, uidValue, soulId, truncated),
+        upsertChatBranch(client, uidValue, snapshot),
+      ]);
     });
     return snapshot.id;
   };
@@ -900,11 +1175,15 @@ export function useSoulEngineStore(
     }));
     setSoulHasOlder(branch.soulId, false);
     syncCacheForSoul(next, branch.soulId, { hasOlderMessages: false });
+    dirtyTrackerRef.current.unmarkSoulMessages(branch.soulId);
+    dirtyTrackerRef.current.unmarkBranch(branchId);
 
     enqueueCloudWrite(async (client, uidValue) => {
-      await clearSoulMessages(client, uidValue, branch.soulId, branch.messages);
-      await upsertChatBranch(client, uidValue, swapBranch);
-      await deleteChatBranchRow(client, uidValue, branchId);
+      await Promise.all([
+        clearSoulMessages(client, uidValue, branch.soulId, branch.messages),
+        upsertChatBranch(client, uidValue, swapBranch),
+        deleteChatBranchRow(client, uidValue, branchId),
+      ]);
     });
   };
 
@@ -917,6 +1196,7 @@ export function useSoulEngineStore(
     if (targetBranch) {
       syncCacheForSoul(next, targetBranch.soulId);
     }
+    dirtyTrackerRef.current.unmarkBranch(branchId);
     enqueueCloudWrite((client, uidValue) => deleteChatBranchRow(client, uidValue, branchId));
   };
 
@@ -942,6 +1222,7 @@ export function useSoulEngineStore(
       }),
     }));
 
+    dirtyTrackerRef.current.unmarkGroupMessages(target.groupId);
     const updatedGroup = next.groups.find((g) => g.id === target.groupId);
     if (updatedGroup) {
       enqueueCloudWrite((client, uidValue) =>
@@ -974,6 +1255,7 @@ export function useSoulEngineStore(
     }));
     setSoulHasOlder(soulId, false);
     syncCacheForSoul(next, soulId, { hasOlderMessages: false });
+    dirtyTrackerRef.current.unmarkSoulMessages(soulId);
 
     enqueueCloudWrite((client, uidValue) =>
       clearSoulMessages(client, uidValue, soulId, greetingMsg)
@@ -988,12 +1270,13 @@ export function useSoulEngineStore(
       ),
     }));
 
+    dirtyTrackerRef.current.unmarkGroupMessages(groupId);
     const grp = next.groups.find((g) => g.id === groupId);
     enqueueCloudWrite(async (client, uidValue) => {
-      await clearGroupMessagesRemote(client, uidValue, groupId, []);
-      if (grp) {
-        await upsertGroup(client, uidValue, grp);
-      }
+      await Promise.all([
+        clearGroupMessagesRemote(client, uidValue, groupId, []),
+        grp ? upsertGroup(client, uidValue, grp) : Promise.resolve(),
+      ]);
     });
   };
 
@@ -1012,7 +1295,10 @@ export function useSoulEngineStore(
     for (const sid of new Set(created.map((m) => m.soulId))) {
       syncCacheForSoul(next, sid);
     }
-    enqueueCloudWrite((client, uidValue) => upsertMemories(client, uidValue, created));
+    for (const m of created) {
+      dirtyTrackerRef.current.markMemoryDirty(m.id);
+    }
+    scheduleDebouncedCloudSync();
   };
 
   const toggleMemoryPin = (memoryId: string) => {
@@ -1025,7 +1311,8 @@ export function useSoulEngineStore(
     const updated = next.memories.find((m) => m.id === memoryId);
     if (updated) {
       syncCacheForSoul(next, updated.soulId);
-      enqueueCloudWrite((client, uidValue) => upsertMemories(client, uidValue, [updated]));
+      dirtyTrackerRef.current.markMemoryDirty(updated.id);
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -1038,10 +1325,12 @@ export function useSoulEngineStore(
     if (existingMem) {
       syncCacheForSoul(next, existingMem.soulId);
     }
+    dirtyTrackerRef.current.unmarkMemory(memoryId);
     enqueueCloudWrite((client, uidValue) => deleteMemoryRow(client, uidValue, memoryId));
   };
 
   const clearSoulMemories = (soulId: string) => {
+    dirtyTrackerRef.current.unmarkSoulMemories(soulId, stateRef.current);
     const next = commitState((prev) => ({
       ...prev,
       memories: prev.memories.filter((m) => m.soulId !== soulId),
@@ -1066,13 +1355,9 @@ export function useSoulEngineStore(
     }));
 
     syncCacheForSoul(next, soulId);
-    const target = next.souls.find((s) => s.id === soulId);
-    if (target) {
-      enqueueCloudWrite(async (client, uidValue) => {
-        await upsertMindMap(client, uidValue, soulId, target.mindMap);
-        await upsertSoul(client, uidValue, target);
-      });
-    }
+    // Sync only `mind_maps` table without re-upserting full `souls` row
+    dirtyTrackerRef.current.markMindMapDirty(soulId);
+    scheduleDebouncedCloudSync();
   };
 
   const resetMindMap = (soulId: string) => {
@@ -1091,13 +1376,8 @@ export function useSoulEngineStore(
     }));
 
     syncCacheForSoul(next, soulId);
-    const target = next.souls.find((s) => s.id === soulId);
-    if (target) {
-      enqueueCloudWrite(async (client, uidValue) => {
-        await upsertMindMap(client, uidValue, soulId, target.mindMap);
-        await upsertSoul(client, uidValue, target);
-      });
-    }
+    dirtyTrackerRef.current.markMindMapDirty(soulId);
+    scheduleDebouncedCloudSync();
   };
 
   const addDiaryEntry = (entry: Omit<DiaryEntry, 'id' | 'createdAt'>) => {
@@ -1107,7 +1387,8 @@ export function useSoulEngineStore(
       diaries: [created, ...prev.diaries],
     }));
     syncCacheForSoul(next, created.soulId);
-    enqueueCloudWrite((client, uidValue) => upsertDiaryEntry(client, uidValue, created));
+    dirtyTrackerRef.current.markDiaryDirty(created.id);
+    scheduleDebouncedCloudSync();
   };
 
   const deleteDiaryEntry = (id: string) => {
@@ -1119,6 +1400,7 @@ export function useSoulEngineStore(
     if (existingDiary) {
       syncCacheForSoul(next, existingDiary.soulId);
     }
+    dirtyTrackerRef.current.unmarkDiary(id);
     enqueueCloudWrite((client, uidValue) => deleteDiaryRow(client, uidValue, id));
   };
 
@@ -1129,7 +1411,8 @@ export function useSoulEngineStore(
       journals: [created, ...prev.journals],
     }));
     invalidateCacheForJournalTarget(next, created.soulId);
-    enqueueCloudWrite((client, uidValue) => upsertJournals(client, uidValue, [created]));
+    dirtyTrackerRef.current.markJournalDirty(created.id);
+    scheduleDebouncedCloudSync();
   };
 
   const toggleJournalPinned = (journalId: string) => {
@@ -1142,7 +1425,8 @@ export function useSoulEngineStore(
     const updated = next.journals.find((j) => j.id === journalId);
     if (updated) {
       invalidateCacheForJournalTarget(next, updated.soulId);
-      enqueueCloudWrite((client, uidValue) => upsertJournals(client, uidValue, [updated]));
+      dirtyTrackerRef.current.markJournalDirty(updated.id);
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -1155,6 +1439,7 @@ export function useSoulEngineStore(
     if (existingJournal) {
       invalidateCacheForJournalTarget(next, existingJournal.soulId);
     }
+    dirtyTrackerRef.current.unmarkJournal(journalId);
     enqueueCloudWrite((client, uidValue) => deleteJournalRow(client, uidValue, journalId));
   };
 
@@ -1165,7 +1450,8 @@ export function useSoulEngineStore(
       calendarEvents: [created, ...prev.calendarEvents],
     }));
     syncCacheForSoul(next, created.soulId);
-    enqueueCloudWrite((client, uidValue) => upsertCalendarEvent(client, uidValue, created));
+    dirtyTrackerRef.current.markCalendarEventDirty(created.id);
+    scheduleDebouncedCloudSync();
   };
 
   const deleteCalendarEvent = (id: string) => {
@@ -1177,10 +1463,17 @@ export function useSoulEngineStore(
     if (existingEv) {
       syncCacheForSoul(next, existingEv.soulId);
     }
+    dirtyTrackerRef.current.unmarkCalendarEvent(id);
     enqueueCloudWrite((client, uidValue) => deleteCalendarEventRow(client, uidValue, id));
   };
 
   const upsertGoogleCalendarEvents = (soulId: string, googleEvents: CalendarEvent[]) => {
+    const prevGoogleIds = stateRef.current.calendarEvents
+      .filter((ev) => ev.soulId === soulId && ev.source === 'google')
+      .map((ev) => ev.id);
+    for (const id of prevGoogleIds) {
+      dirtyTrackerRef.current.unmarkCalendarEvent(id);
+    }
     const next = commitState((prev) => {
       const preserved = prev.calendarEvents.filter(
         (ev) => !(ev.soulId === soulId && ev.source === 'google')
@@ -1208,15 +1501,24 @@ export function useSoulEngineStore(
     setHasOlderMessagesBySoul({});
     stateRef.current = migrated;
     setState(migrated);
+    dirtyTrackerRef.current.resetAll();
     if (migrated.activeSoulId) {
       syncCacheForSoul(migrated, migrated.activeSoulId, {
         bumpEpoch: false,
         hasOlderMessages: false,
       });
     }
-    enqueueCloudWrite((client, uidValue) =>
-      syncFullBackupSnapshotToCloud(client, uidValue, migrated)
-    );
+    enqueueCloudWrite(async (client, uidValue) => {
+      const scrubbedSouls = await Promise.all(
+        migrated.souls.map((s) => scrubSingleSoulLegacyPortrait(s))
+      );
+      const cleanState: SoulEngineState = {
+        ...stateRef.current,
+        souls: scrubbedSouls,
+      };
+      await syncFullBackupSnapshotToCloud(client, uidValue, cleanState);
+      dirtyTrackerRef.current.seedFromState(cleanState);
+    });
   };
 
   const createGroupRoom = (room: Omit<GroupRoom, 'id' | 'messages' | 'updatedAt'>) => {
@@ -1226,72 +1528,75 @@ export function useSoulEngineStore(
       messages: [],
       updatedAt: Date.now(),
     };
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       groups: [newRoom, ...prev.groups],
       activeGroupId: newRoom.id,
     }));
-    enqueueCloudWrite((client, uidValue) => upsertGroup(client, uidValue, newRoom));
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markGroupDirty(newRoom.id);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
     return newRoom;
   };
 
   const updateGroupRoom = (groupId: string, patch: Partial<GroupRoom>) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       groups: prev.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)),
     }));
-    const grp = next.groups.find((g) => g.id === groupId);
-    if (grp) {
-      enqueueCloudWrite((client, uidValue) => upsertGroup(client, uidValue, grp));
-    }
+    dirtyTrackerRef.current.markGroupDirty(groupId);
+    scheduleDebouncedCloudSync();
   };
 
   const deleteGroupRoom = (groupId: string) => {
-    const next = commitState((prev) => ({
+    dirtyTrackerRef.current.unmarkGroupCascade(groupId);
+    commitState((prev) => ({
       ...prev,
       groups: prev.groups.filter((g) => g.id !== groupId),
       activeGroupId: prev.activeGroupId === groupId ? null : prev.activeGroupId,
     }));
     enqueueCloudWrite((client, uidValue) => deleteGroupCascade(client, uidValue, groupId));
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const selectPersona = (id: string) => {
-    const next = commitState((prev) => ({ ...prev, activePersonaId: id }));
-    scheduleSettingsSync(next);
+    commitState((prev) => ({ ...prev, activePersonaId: id }));
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const addPersona = (p: Omit<UserPersona, 'id'>) => {
     const created: UserPersona = { ...p, id: uid('persona') };
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       personas: [...prev.personas, created],
       activePersonaId: created.id,
     }));
-    enqueueCloudWrite((client, uidValue) => upsertPersona(client, uidValue, created));
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markPersonaDirty(created.id);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
     return created;
   };
 
   const updatePersona = (patch: Partial<UserPersona>, id?: string) => {
     let targetId = '';
-    const next = commitState((prev) => {
+    commitState((prev) => {
       targetId = id || prev.activePersonaId;
       return {
         ...prev,
         personas: prev.personas.map((p) => (p.id === targetId ? { ...p, ...patch } : p)),
       };
     });
-    const updated = next.personas.find((p) => p.id === targetId);
-    if (updated) {
-      enqueueCloudWrite((client, uidValue) => upsertPersona(client, uidValue, updated));
+    if (targetId) {
+      dirtyTrackerRef.current.markPersonaDirty(targetId);
+      scheduleDebouncedCloudSync();
     }
   };
 
   const deletePersona = (id: string) => {
     let deleted = false;
-    const next = commitState((prev) => {
+    commitState((prev) => {
       if (prev.personas.length <= 1) return prev;
       deleted = true;
       const remaining = prev.personas.filter((p) => p.id !== id);
@@ -1302,8 +1607,10 @@ export function useSoulEngineStore(
       };
     });
     if (deleted) {
+      dirtyTrackerRef.current.unmarkPersona(id);
       enqueueCloudWrite((client, uidValue) => deletePersonaRow(client, uidValue, id));
-      scheduleSettingsSync(next);
+      dirtyTrackerRef.current.markSettingsDirty();
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -1313,7 +1620,8 @@ export function useSoulEngineStore(
       ...prev,
       shortcuts: [...prev.shortcuts, created],
     }));
-    enqueueCloudWrite((client, uidValue) => upsertChatShortcut(client, uidValue, created));
+    dirtyTrackerRef.current.markShortcutDirty(created.id);
+    scheduleDebouncedCloudSync();
   };
 
   const deleteShortcut = (id: string) => {
@@ -1321,15 +1629,17 @@ export function useSoulEngineStore(
       ...prev,
       shortcuts: prev.shortcuts.filter((s) => s.id !== id),
     }));
+    dirtyTrackerRef.current.unmarkShortcut(id);
     enqueueCloudWrite((client, uidValue) => deleteChatShortcutRow(client, uidValue, id));
   };
 
   const updateSettings = (patch: Partial<AppSettings>) => {
-    const next = commitState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
     }));
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const getSafePersonalHub = (prev: SoulEngineState): PersonalContextHubState =>
@@ -1341,7 +1651,7 @@ export function useSoulEngineStore(
     };
 
   const updateIcsConfig = (patch: Partial<IcsCalendarConfig>) => {
-    const next = commitState((prev) => {
+    commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -1351,11 +1661,12 @@ export function useSoulEngineStore(
         },
       };
     });
-    scheduleSettingsSync(next);
+    dirtyTrackerRef.current.markSettingsDirty();
+    scheduleDebouncedCloudSync();
   };
 
   const updateGitHubConfig = (patch: Partial<GitHubConnectorConfig>) => {
-    const next = commitState((prev) => {
+    commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -1367,7 +1678,8 @@ export function useSoulEngineStore(
     });
     // Only sync non-secret fields (username / lastSynced); token stays strictly local
     if (patch.username !== undefined || patch.lastSynced !== undefined) {
-      scheduleSettingsSync(next);
+      dirtyTrackerRef.current.markSettingsDirty();
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -1399,7 +1711,7 @@ export function useSoulEngineStore(
   };
 
   const updateWebhookConfig = (patch: Partial<CustomWebhookConfig>) => {
-    const next = commitState((prev) => {
+    commitState((prev) => {
       const hub = getSafePersonalHub(prev);
       return {
         ...prev,
@@ -1411,7 +1723,8 @@ export function useSoulEngineStore(
     });
     // Only sync non-secret URL/timestamp; bearerToken stays strictly local
     if (patch.url !== undefined || patch.lastSynced !== undefined) {
-      scheduleSettingsSync(next);
+      dirtyTrackerRef.current.markSettingsDirty();
+      scheduleDebouncedCloudSync();
     }
   };
 
@@ -1457,27 +1770,13 @@ export function useSoulEngineStore(
     }));
     syncCacheForSoul(next, created.id, { hasOlderMessages: false });
 
-    if (
-      createdJournals.length > 0 ||
-      createdMemories.length > 0 ||
-      createdDiaries.length > 0 ||
-      createdCalendarEvents.length > 0
-    ) {
-      enqueueCloudWrite(async (client, uidValue) => {
-        if (createdJournals.length > 0) {
-          await upsertJournals(client, uidValue, createdJournals);
-        }
-        if (createdMemories.length > 0) {
-          await upsertMemories(client, uidValue, createdMemories);
-        }
-        for (const diary of createdDiaries) {
-          await upsertDiaryEntry(client, uidValue, diary);
-        }
-        for (const ev of createdCalendarEvents) {
-          await upsertCalendarEvent(client, uidValue, ev);
-        }
-      });
-    }
+    const tracker = dirtyTrackerRef.current;
+    for (const j of createdJournals) tracker.markJournalDirty(j.id);
+    for (const m of createdMemories) tracker.markMemoryDirty(m.id);
+    for (const d of createdDiaries) tracker.markDiaryDirty(d.id);
+    for (const c of createdCalendarEvents) tracker.markCalendarEventDirty(c.id);
+    scheduleDebouncedCloudSync();
+
     return created;
   };
 

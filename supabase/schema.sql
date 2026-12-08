@@ -109,6 +109,57 @@ create trigger set_souls_updated_at
   before update on public.souls
   for each row execute function public.set_updated_at();
 
+create or replace function public.merge_soul_metadata(
+  p_id text,
+  p_name text,
+  p_category text,
+  p_metadata_patch jsonb,
+  p_updated_at timestamptz default now()
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rows_updated integer;
+begin
+  update public.souls
+  set name = p_name,
+      category = p_category,
+      data = (coalesce(public.souls.data, '{}'::jsonb) || p_metadata_patch)
+        || case
+             when public.souls.data ? 'avatarUrl'
+                  and not (p_metadata_patch ? 'avatarUrl')
+             then jsonb_build_object('avatarUrl', public.souls.data->'avatarUrl')
+             else '{}'::jsonb
+           end
+        || case
+             when (public.souls.data->'avatarConfig') ? 'portraitUrl'
+                  and not ((p_metadata_patch->'avatarConfig') ? 'portraitUrl')
+             then jsonb_build_object(
+               'avatarConfig',
+               coalesce(p_metadata_patch->'avatarConfig', '{}'::jsonb)
+               || jsonb_build_object('portraitUrl', public.souls.data->'avatarConfig'->'portraitUrl')
+             )
+             else '{}'::jsonb
+           end
+        || case
+             when public.souls.data ? 'mindMap'
+                  and not (p_metadata_patch ? 'mindMap')
+             then jsonb_build_object('mindMap', public.souls.data->'mindMap')
+             else '{}'::jsonb
+           end,
+      updated_at = p_updated_at
+  where user_id = auth.uid()
+    and id = p_id;
+  get diagnostics rows_updated = row_count;
+  return rows_updated > 0;
+end;
+$$;
+
+grant execute on function public.merge_soul_metadata(text, text, text, jsonb, timestamptz) to authenticated;
+
 -- 3. 1-on-1 Messages (ordered chronologically per soul_id)
 create table if not exists public.messages (
   id text not null,
@@ -609,7 +660,10 @@ create policy "Authenticated users can upload own soul assets"
   to authenticated
   with check (
     bucket_id = 'soul-assets'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or (storage.foldername(name))[1] in ('portraits', 'voice-notes')
+    )
   );
 
 drop policy if exists "Authenticated users can update own soul assets" on storage.objects;
@@ -619,11 +673,17 @@ create policy "Authenticated users can update own soul assets"
   to authenticated
   using (
     bucket_id = 'soul-assets'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or (storage.foldername(name))[1] in ('portraits', 'voice-notes')
+    )
   )
   with check (
     bucket_id = 'soul-assets'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or (storage.foldername(name))[1] in ('portraits', 'voice-notes')
+    )
   );
 
 drop policy if exists "Authenticated users can delete own soul assets" on storage.objects;
@@ -633,7 +693,10 @@ create policy "Authenticated users can delete own soul assets"
   to authenticated
   using (
     bucket_id = 'soul-assets'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or (storage.foldername(name))[1] in ('portraits', 'voice-notes')
+    )
   );
 
 -- 17. Persistent Google Workspace OAuth Tokens (managed server-side; status readable/deletable by owner)

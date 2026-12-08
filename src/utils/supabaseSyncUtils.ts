@@ -409,15 +409,74 @@ export function deserializeJoinedSoulRow(
   };
 }
 
-function normalizeVoiceNote(raw: unknown): VoiceNoteAttachment | undefined {
+function normalizeVoiceNote(
+  raw: unknown,
+  options?: { preferUrlOnly?: boolean }
+): VoiceNoteAttachment | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const v = raw as Record<string, unknown>;
-  if (typeof v.audioDataUrl !== 'string' || !v.audioDataUrl) return undefined;
+  const audioUrl = typeof v.audioUrl === 'string' && v.audioUrl.trim() ? v.audioUrl.trim() : '';
+  const audioDataUrl =
+    typeof v.audioDataUrl === 'string' && v.audioDataUrl.trim() ? v.audioDataUrl.trim() : '';
+
+  if (!audioUrl && !audioDataUrl) return undefined;
+
+  const includeDataUrl = Boolean(audioDataUrl) && !(options?.preferUrlOnly && audioUrl);
+
   return {
-    audioDataUrl: v.audioDataUrl,
+    ...(audioUrl ? { audioUrl } : {}),
+    ...(includeDataUrl ? { audioDataUrl } : {}),
     durationSec: typeof v.durationSec === 'number' && Number.isFinite(v.durationSec) ? v.durationSec : 0,
     transcript: typeof v.transcript === 'string' ? v.transcript : '',
     voiceName: typeof v.voiceName === 'string' ? v.voiceName : '',
+  };
+}
+
+export function serializeSoulMetadataPatch(
+  soul: Soul,
+  options?: { includePortrait?: boolean }
+): {
+  name: string;
+  category: string;
+  metadataPatch: Record<string, unknown>;
+  updatedAtIso: string;
+} {
+  const includePortrait = options?.includePortrait ?? false;
+  const normalized: Soul = {
+    ...soul,
+    category: soul.category || 'Creative',
+    permissions: {
+      ...DEFAULT_SOUL_PERMISSIONS,
+      ...(soul.permissions || {}),
+    },
+    mindMap: normalizeMindMap(soul.mindMap, soul.updatedAt || Date.now()),
+  };
+
+  const {
+    avatarUrl,
+    avatarConfig,
+    mindMap: _ignoredMindMap,
+    ...restSoul
+  } = normalized;
+
+  const {
+    portraitUrl,
+    ...restAvatarConfig
+  } = avatarConfig;
+
+  const metadataPatch: Record<string, unknown> = {
+    ...restSoul,
+    avatarConfig: includePortrait
+      ? avatarConfig
+      : restAvatarConfig,
+    ...(includePortrait ? { avatarUrl } : {}),
+  };
+
+  return {
+    name: normalized.name,
+    category: normalized.category,
+    metadataPatch,
+    updatedAtIso: toIso(normalized.updatedAt),
   };
 }
 
@@ -426,16 +485,18 @@ export function serializeMessageRow(
   soulId: string,
   msg: ChatMessage
 ): SupabaseMessageRow {
-  const normalizedVoiceNote = normalizeVoiceNote(msg.voiceNote);
+  const normalizedVoiceNote = normalizeVoiceNote(msg.voiceNote, { preferUrlOnly: true });
+  const { voiceNote: _ignoredVoiceNote, ...restMsg } = msg;
   return {
     id: msg.id,
     user_id: userId,
     soul_id: soulId,
     role: msg.role === 'soul' ? 'soul' : 'user',
     content: getActiveMessageText(msg),
+    voice_note: normalizedVoiceNote ?? null,
     data: {
-      ...msg,
-      ...(normalizedVoiceNote ? { voiceNote: normalizedVoiceNote, voice_note: normalizedVoiceNote } : {}),
+      ...restMsg,
+      ...(normalizedVoiceNote ? { voiceNote: normalizedVoiceNote } : {}),
     },
     created_at: toIso(msg.createdAt),
   };

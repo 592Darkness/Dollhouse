@@ -20,6 +20,11 @@ export function sanitizeSpokenText(raw: string): string {
 
   let text = raw;
 
+  // 0. Convert bilingual gloss patterns like みず (*mizu* — water) or Kana (romaji — meaning) to speakable text (mizu)
+  text = text.replace(/(?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+\s*)?\(\s*\*?([a-zA-Z0-9\s'-]+)\*?(?:\s*[—–-]\s*[^)]*)?\)/gu, '$1');
+  // Strip remaining non-ASCII CJK characters
+  text = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, ' ');
+
   // 1. Strip URLs
   text = text.replace(/https?:\/\/\S+/gi, '');
 
@@ -73,19 +78,27 @@ export function splitIntoSpokenSentences(raw: string): string[] {
     return filtered;
   }
 
-  // Merge fragments under 12 characters into the next (or previous) sentence
+  // Group consecutive short sentences together up to ~160 characters,
+  // splitting only at sentence boundaries once a chunk reaches at least 45 characters.
   const merged: string[] = [];
+  let currentChunk = '';
+
   for (let i = 0; i < filtered.length; i++) {
-    const cur = filtered[i];
-    if (cur.length < 12 && i < filtered.length - 1) {
-      // Merge into next sentence
-      filtered[i + 1] = `${cur} ${filtered[i + 1]}`;
-    } else if (cur.length < 12 && merged.length > 0) {
-      // Last fragment is small; merge into previous sentence
-      merged[merged.length - 1] = `${merged[merged.length - 1]} ${cur}`;
+    const sent = filtered[i];
+    if (!currentChunk) {
+      currentChunk = sent;
     } else {
-      merged.push(cur);
+      currentChunk = `${currentChunk} ${sent}`;
     }
+
+    if (currentChunk.length >= 45 || i === filtered.length - 1 || currentChunk.length >= 160) {
+      merged.push(currentChunk);
+      currentChunk = '';
+    }
+  }
+
+  if (currentChunk) {
+    merged.push(currentChunk);
   }
 
   return merged.filter((s) => s.trim().length > 0);

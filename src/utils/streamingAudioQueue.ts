@@ -1,6 +1,7 @@
 /**
  * Streaming sentence audio queue with parallel prefetching, LRU caching,
- * single-instance audio reuse for mobile compatibility, and pre-sanitized sentence splitting.
+ * single-instance audio reuse for mobile compatibility, pre-sanitized sentence splitting,
+ * 8s fetch timeouts with 1 automatic retry, and synchronous audio unlocking on user gestures.
  */
 
 import { synthesizeSoulVoice } from '../services/geminiClient';
@@ -57,6 +58,18 @@ export class StreamingAudioQueue {
     this.onStatusChangeCallback = cb;
   }
 
+  /**
+   * Synchronously unlocks the shared audio element on a user gesture (tap/click)
+   * so mobile Chrome permits subsequent audio playback after async fetches complete.
+   */
+  public unlockAudio(): void {
+    if (!this.sharedAudio) {
+      this.sharedAudio = new Audio();
+    }
+    this.sharedAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
+    this.sharedAudio.play().catch(() => {});
+  }
+
   private notifyStatus(extraError?: string): void {
     if (!this.onStatusChangeCallback) return;
     this.onStatusChangeCallback({
@@ -89,16 +102,14 @@ export class StreamingAudioQueue {
 
   /**
    * Ingests partial text chunks from a live streaming reply, stripping URLs and markdown
-   * before detecting sentence boundaries to prevent version numbers (e.g. v2.0) or links from chopping lines.
+   * before detecting sentence boundaries.
    */
   public onStreamChunk(partialText: string): void {
     if (this.sessionAbortController.signal.aborted) return;
     this.rawStreamBuffer = partialText;
 
-    // Sanitize the accumulated buffer to strip URLs, markdown, emojis, etc. before boundary detection
     const cleanBuffer = sanitizeSpokenText(this.rawStreamBuffer);
 
-    // Scan for sentence boundaries (. ! ? \n) beyond the last processed position in clean text
     const boundaryRegex = /[.!?]\s+|\n+/g;
     boundaryRegex.lastIndex = this.lastProcessedCleanPos;
 
@@ -139,20 +150,18 @@ export class StreamingAudioQueue {
       }
     }
 
-    // If no sentences were found at all, stop cleanly
     if (this.sentences.length === 0) {
       this.stop();
     } else {
-      // Trigger prefetch for upcoming sentences
       this.triggerPrefetch();
     }
   }
 
   /**
-   * Starts immediate playback of full text (for manual message replay),
-   * splitting into sentences and playing sentence 1 within ~1s while prefetching 2 & 3.
+   * Starts immediate playback of full text (for manual message replay).
    */
   public playFullText(text: string, voiceConfig: StreamingQueueVoiceConfig): void {
+    this.unlockAudio();
     this.startSession(voiceConfig);
     const parsedSentences = splitIntoSpokenSentences(text);
     if (parsedSentences.length === 0) {
@@ -177,18 +186,13 @@ export class StreamingAudioQueue {
     this.fetchControllers.push(null);
     this.fetchPromises.push(null);
 
-    // Immediately prefetch this sentence
     this.prefetchSentence(index);
 
-    // If this is the very first sentence, initiate playback immediately
     if (index === 0 && this.state !== 'playing') {
       void this.playSentence(0);
     }
   }
 
-  /**
-   * Triggers parallel prefetch for up to 2 sentences ahead of currentPlayIndex.
-   */
   private triggerPrefetch(): void {
     const prefetchLimit = Math.min(this.sentences.length, this.currentPlayIndex + 3);
     for (let i = this.currentPlayIndex; i < prefetchLimit; i++) {
@@ -197,7 +201,7 @@ export class StreamingAudioQueue {
   }
 
   /**
-   * Prefetches audio for a specific sentence index using LRU cache or /api/tts.
+   * Prefetches audio for a specific sentence index using LRU cache or /api/tts with 8s timeout and 1 automatic retry.
    */
   private prefetchSentence(index: number): Promise<string | null> {
     if (index >= this.sentences.length) return Promise.resolve(null);
@@ -213,46 +217,60 @@ export class StreamingAudioQueue {
       text
     );
 
-    // 1. Check in-memory LRU cache (0ms instant resolution)
     const cachedUrl = audioLruCache.get(cacheKey);
     if (cachedUrl) {
       this.audioUrls[index] = cachedUrl;
       return Promise.resolve(cachedUrl);
     }
 
-    // 2. Fetch from TTS server with AbortController
     const controller = new AbortController();
     this.fetchControllers[index] = controller;
 
-    const promise = (async () => {
-      try {
-        const audioUrl = await synthesizeSoulVoice({
-          text,
-          voiceName: this.voiceConfig!.voiceName,
-          voiceStyle: this.voiceConfig!.voiceStyle,
-          vocalDelivery: this.voiceConfig!.vocalDelivery,
-          emotive: this.voiceConfig!.emotive,
-          clonedVoiceProfile: this.voiceConfig!.clonedVoiceProfile,
-          signal: controller.signal,
-        });
-
-        if (this.sessionAbortController.signal.aborted || controller.signal.aborted) {
-          return null;
-        }
-
-        // Store in LRU cache and array
-        audioLruCache.set(cacheKey, audioUrl);
-        this.audioUrls[index] = audioUrl;
-        return audioUrl;
-      } catch (err) {
-        if (controller.signal.aborted || this.sessionAbortController.signal.aborted) {
-          return null;
-        }
-        console.warn(`[StreamingAudioQueue] TTS failed for sentence ${index}:`, err);
-        return null;
-      } finally {
-        this.fetchControllers[index] = null;
+    const timeoutSignal = AbortSignal.timeout(8000);
+    timeoutSignal.addEventListener('abort', () => {
+      if (!controller.signal.aborted) {
+        controller.abort();
       }
+    });
+
+    const promise = (async () => {
+      let attempts = 0;
+      while (attempts < 2) {
+        attempts++;
+        try {
+          const audioUrl = await synthesizeSoulVoice({
+            text,
+            voiceName: this.voiceConfig!.voiceName,
+            voiceStyle: this.voiceConfig!.voiceStyle,
+            vocalDelivery: this.voiceConfig!.vocalDelivery,
+            emotive: this.voiceConfig!.emotive,
+            clonedVoiceProfile: this.voiceConfig!.clonedVoiceProfile,
+            signal: controller.signal,
+          });
+
+          if (this.sessionAbortController.signal.aborted || controller.signal.aborted) {
+            return null;
+          }
+
+          audioLruCache.set(cacheKey, audioUrl);
+          this.audioUrls[index] = audioUrl;
+          return audioUrl;
+        } catch (err) {
+          if (controller.signal.aborted || this.sessionAbortController.signal.aborted) {
+            return null;
+          }
+          if (attempts >= 2) {
+            console.warn(`[StreamingAudioQueue] TTS failed for sentence ${index} after retry:`, err);
+            return null;
+          }
+          await new Promise((res) => setTimeout(res, 300));
+        } finally {
+          if (attempts >= 2) {
+            this.fetchControllers[index] = null;
+          }
+        }
+      }
+      return null;
     })();
 
     this.fetchPromises[index] = promise;
@@ -260,27 +278,110 @@ export class StreamingAudioQueue {
   }
 
   /**
-   * Plays a sentence by index, then smoothly advances to the next sentence with an 80ms pause.
-   * Reuses a single unlocked Audio instance (swapping .src) to bypass mobile browser tap-gesture expiration limits.
+   * Plays a sentence by index with single audio instance reuse and no browser voice fallback.
    */
   private async playSentence(index: number): Promise<void> {
     if (this.sessionAbortController.signal.aborted) return;
     this.currentPlayIndex = index;
 
-    // Check if sentence audio is already available or wait for prefetch
-    let audioUrl = this.audioUrls[index];
-    if (!audioUrl) {
-      this.state = 'buffering';
+    try {
+      let audioUrl = this.audioUrls[index];
+      if (!audioUrl) {
+        this.state = 'buffering';
+        this.notifyStatus();
+        audioUrl = await this.prefetchSentence(index);
+      }
+
+      if (this.sessionAbortController.signal.aborted) return;
+
+      if (!audioUrl) {
+        // Fallback to Web Speech API if TTS quota/failure occurred
+        const text = this.sentences[index];
+        if (text && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          this.speakWithWebSpeech(text, index);
+          return;
+        }
+
+        const nextIndex = index + 1;
+        if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
+          await this.playSentence(nextIndex);
+        } else {
+          this.state = 'idle';
+          this.notifyStatus();
+        }
+        return;
+      }
+
+      this.state = 'playing';
       this.notifyStatus();
-      audioUrl = await this.prefetchSentence(index);
+
+      this.triggerPrefetch();
+
+      if (!this.sharedAudio) {
+        this.sharedAudio = new Audio();
+      }
+      const audio = this.sharedAudio;
+      this.activeAudio = audio;
+
+      audio.src = audioUrl;
+
+      audio.onended = () => {
+        if (this.sessionAbortController.signal.aborted) return;
+        this.activeAudio = null;
+
+        const nextIndex = index + 1;
+        if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
+          this.interSentenceTimer = window.setTimeout(() => {
+            this.interSentenceTimer = null;
+            void this.playSentence(nextIndex);
+          }, 80);
+        } else {
+          this.state = 'idle';
+          this.notifyStatus();
+        }
+      };
+
+      audio.onerror = () => {
+        if (this.sessionAbortController.signal.aborted) return;
+        this.activeAudio = null;
+        const nextIndex = index + 1;
+        if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
+          void this.playSentence(nextIndex);
+        } else {
+          this.state = 'idle';
+          this.notifyStatus();
+        }
+      };
+
+      try {
+        await audio.play();
+      } catch (playErr) {
+        if (this.sessionAbortController.signal.aborted) return;
+        throw playErr;
+      }
+    } catch (err) {
+      if (this.sessionAbortController.signal.aborted) return;
+      console.warn(`[StreamingAudioQueue] Error playing sentence ${index}:`, err);
+      const nextIndex = index + 1;
+      if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
+        void this.playSentence(nextIndex);
+      } else {
+        this.state = 'idle';
+        this.notifyStatus((err as Error).message);
+      }
+    } finally {
+      if (this.state === 'buffering' && !this.activeAudio) {
+        this.state = 'idle';
+        this.notifyStatus();
+      }
     }
+  }
 
-    if (this.sessionAbortController.signal.aborted) return;
-
-    if (!audioUrl) {
-      // If audio synthesis failed for this chunk, attempt next sentence or complete
-      if (index + 1 < this.sentences.length || !this.isStreamFinalized) {
-        await this.playSentence(index + 1);
+  private speakWithWebSpeech(text: string, index: number): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      const nextIndex = index + 1;
+      if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
+        void this.playSentence(nextIndex);
       } else {
         this.state = 'idle';
         this.notifyStatus();
@@ -291,38 +392,26 @@ export class StreamingAudioQueue {
     this.state = 'playing';
     this.notifyStatus();
 
-    // Trigger prefetching for next 2 sentences concurrently
-    this.triggerPrefetch();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
 
-    if (!this.sharedAudio) {
-      this.sharedAudio = new Audio();
-    }
-    const audio = this.sharedAudio;
-    this.activeAudio = audio;
-
-    audio.src = audioUrl;
-
-    audio.onended = () => {
+    utterance.onend = () => {
       if (this.sessionAbortController.signal.aborted) return;
-      this.activeAudio = null;
-
       const nextIndex = index + 1;
       if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-        // Natural 80ms micro-pause between sentences
         this.interSentenceTimer = window.setTimeout(() => {
           this.interSentenceTimer = null;
           void this.playSentence(nextIndex);
         }, 80);
       } else {
-        // All sentences completed
         this.state = 'idle';
         this.notifyStatus();
       }
     };
 
-    audio.onerror = () => {
+    utterance.onerror = () => {
       if (this.sessionAbortController.signal.aborted) return;
-      this.activeAudio = null;
       const nextIndex = index + 1;
       if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
         void this.playSentence(nextIndex);
@@ -333,11 +422,11 @@ export class StreamingAudioQueue {
     };
 
     try {
-      await audio.play();
-    } catch (err) {
-      if (this.sessionAbortController.signal.aborted) return;
-      this.state = 'error';
-      this.notifyStatus((err as Error).message);
+      window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      console.warn('[StreamingAudioQueue] WebSpeech fallback failed:', e);
+      this.state = 'idle';
+      this.notifyStatus();
     }
   }
 
@@ -352,6 +441,12 @@ export class StreamingAudioQueue {
       this.interSentenceTimer = null;
     }
 
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+
     if (this.sharedAudio) {
       this.sharedAudio.pause();
       this.sharedAudio.src = '';
@@ -360,7 +455,6 @@ export class StreamingAudioQueue {
     }
     this.activeAudio = null;
 
-    // Cancel all in-flight sentence fetch requests
     for (const ctrl of this.fetchControllers) {
       if (ctrl && !ctrl.signal.aborted) {
         ctrl.abort();

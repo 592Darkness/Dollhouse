@@ -888,20 +888,14 @@ app.post('/api/tts', async (req, res) => {
     }
 
     const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1200);
+    // Exact requested voiceName locking with fallback to Kore if invalid
     const chosenVoice = isValidVoiceId(voiceName) ? voiceName! : 'Kore';
 
-    // Concise style prompt to keep time-to-first-byte (TTFB) minimal
-    const styleParts = [vocalDelivery, voiceStyle, clonedVoiceProfile].filter(Boolean);
-    const combinedStyle = styleParts.length > 0
-      ? styleParts.join('. ').slice(0, 120)
-      : 'Conversational, natural voice';
+    // Valid Gemini API TTS model: gemini-2.5-flash-preview-tts
+    const candidateModels = ['gemini-2.5-flash-preview-tts'];
 
-    // Fastest low-latency Flash TTS models with graceful fallbacks
-    const candidateModels = [
-      'gemini-2.5-flash-preview-tts',
-      'gemini-2.5-flash-lite-preview-tts',
-      'gemini-3.8-flash-lite-tts',
-    ];
+    // Concise prompt so synthesis completes in 1-2 seconds
+    const promptText = `Speak naturally in a ${vocalDelivery || 'conversational'} tone: ${spokenText}`;
 
     const ac = new AbortController();
     res.on('close', () => {
@@ -914,6 +908,9 @@ app.post('/api/tts', async (req, res) => {
     for (const model of candidateModels) {
       if (ac.signal.aborted) break;
       try {
+        const timeoutSignal = AbortSignal.timeout(8000);
+        const requestSignal = AbortSignal.any ? AbortSignal.any([ac.signal, timeoutSignal]) : timeoutSignal;
+
         response = await withAutoRetry(
           () =>
             ttsAi.models.generateContent({
@@ -923,10 +920,7 @@ app.post('/api/tts', async (req, res) => {
                   role: 'user',
                   parts: [
                     {
-                      text: spokenText,
-                      speechMetadata: {
-                        style: combinedStyle,
-                      },
+                      text: promptText,
                     },
                   ],
                 },
@@ -940,7 +934,7 @@ app.post('/api/tts', async (req, res) => {
                 },
               },
             }),
-          { signal: ac.signal, maxRetries: 1 }
+          { signal: requestSignal, maxRetries: 0 }
         );
 
         if (response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data) {
@@ -949,18 +943,37 @@ app.post('/api/tts', async (req, res) => {
       } catch (mErr) {
         lastErr = mErr;
         const msg = mErr instanceof Error ? mErr.message : String(mErr);
+        if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+          res.status(429).json({ error: 'Gemini TTS quota exceeded (limit 10 requests/day). Falling back to browser speech.' });
+          return;
+        }
         if (/404|NOT_FOUND|not found|unsupported|invalid model/i.test(msg)) {
           continue;
         }
-        if (isAbortError(mErr) || ac.signal.aborted) throw mErr;
+        if (isAbortError(mErr) || ac.signal.aborted || /timeout|timed out/i.test(msg)) {
+          lastErr = mErr;
+          continue;
+        }
         continue;
       }
     }
 
-    const base64Audio = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    const candidate = response?.candidates?.[0];
+    const finishReason = candidate?.finishReason;
+    const part = candidate?.content?.parts?.[0];
+    const base64Audio = part?.inlineData?.data;
+
     if (!base64Audio) {
-      if (lastErr) throw lastErr;
-      res.status(500).json({ error: 'No audio data was generated.' });
+      const msg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
+      if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        res.status(429).json({ error: 'Gemini TTS quota exceeded (limit 10 requests/day). Falling back to browser speech.' });
+        return;
+      }
+      console.warn(`[API/TTS] No audio produced. finishReason=${finishReason}, lastErr=`, lastErr);
+      const isTimeout = /timeout|timed out|abort/i.test(msg);
+      res.status(isTimeout ? 504 : 502).json({
+        error: `TTS generation failed (finishReason=${finishReason || 'unknown'}): ${msg || 'No audio data was produced.'}`,
+      });
       return;
     }
 

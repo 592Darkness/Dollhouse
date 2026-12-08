@@ -933,6 +933,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleSend = async () => {
+    streamingAudioQueue.unlockAudio();
     // Immediately stop audio playback and cancel all prefetch fetches when user sends a new message
     streamingAudioQueue.stop();
     if (audioRef.current) {
@@ -1280,6 +1281,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     speakerOverride?: Soul | null,
     options?: { silent?: boolean }
   ) => {
+    streamingAudioQueue.unlockAudio();
     const speaker =
       speakerOverride || (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
     if (!speaker) return;

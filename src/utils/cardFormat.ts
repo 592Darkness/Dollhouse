@@ -295,13 +295,8 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
   const accessory = cleanStr(rawAvatar.accessory);
   const room = cleanStr(rawAvatar.room);
   const expression = cleanStr(rawAvatar.expression);
-  const vrmUrl = cleanStr(rawAvatar.vrmUrl ?? pick('vrmUrl'));
   const portraitUrl = cleanStr(rawAvatar.portraitUrl);
   const starterPortraitId = cleanStr(rawAvatar.starterPortraitId);
-  const avatarMode =
-    rawAvatar.avatarMode === '2.5d' || rawAvatar.avatarMode === '3d'
-      ? rawAvatar.avatarMode
-      : undefined;
   const eyeY =
     typeof rawAvatar.eyeY === 'number' && Number.isFinite(rawAvatar.eyeY)
       ? Math.min(0.65, Math.max(0.18, rawAvatar.eyeY))
@@ -385,8 +380,6 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
       expression: (VALID_EXPRESSIONS.has(expression as ExpressionState)
         ? expression
         : 'happy') as ExpressionState,
-      ...(vrmUrl ? { vrmUrl } : {}),
-      ...(avatarMode ? { avatarMode } : {}),
       ...(portraitUrl ? { portraitUrl } : {}),
       ...(starterPortraitId ? { starterPortraitId } : {}),
       ...(eyeY !== undefined ? { eyeY } : {}),
@@ -411,7 +404,6 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
         typeof rawProactive.allowVoiceNotes === 'boolean'
           ? rawProactive.allowVoiceNotes
           : true,
-      allowSelfies: Boolean(rawProactive.allowSelfies),
       allowCalls: Boolean(rawProactive.allowCalls),
       autoDiaryEnabled:
         typeof rawProactive.autoDiaryEnabled === 'boolean'
@@ -641,7 +633,6 @@ export function buildFullSoulUploadTemplate(): SoulEngineCardExport {
       accessory: 'glasses',
       room: 'studio',
       expression: 'thoughtful',
-      vrmUrl: '',
     },
     proactive: {
       actOnItsOwn: false,
@@ -652,7 +643,6 @@ export function buildFullSoulUploadTemplate(): SoulEngineCardExport {
       sleepStart: '00:00',
       wakeTime: '08:00',
       allowVoiceNotes: true,
-      allowSelfies: false,
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,

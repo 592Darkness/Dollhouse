@@ -5,7 +5,6 @@ import {
   DEFAULT_MOUTH_Y,
   STARTER_PORTRAITS,
   matchStarterPortraitForSoul,
-  resolveSoulAvatarMode,
   resolveSoulPortraitStage,
 } from './starterPortraits';
 import type { Soul } from '../types/soul';
@@ -74,7 +73,6 @@ function makeSoul(overrides: Partial<Soul> = {}): Soul {
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
-      allowSelfies: false,
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
@@ -155,28 +153,10 @@ test('matchStarterPortraitForSoul maps Souls deterministically by category, tagl
   assert.equal(daylight.id, 'soft-daylight');
 });
 
-test('resolveSoulAvatarMode defaults to 2.5d unless custom VRM URL or explicit 3d mode is set', () => {
-  assert.equal(resolveSoulAvatarMode(undefined), '2.5d');
-  assert.equal(resolveSoulAvatarMode({ vrmUrl: '' }), '2.5d');
-  assert.equal(
-    resolveSoulAvatarMode({ vrmUrl: 'https://example.com/custom.vrm' }),
-    '3d'
-  );
-  assert.equal(
-    resolveSoulAvatarMode({
-      vrmUrl: 'https://example.com/custom.vrm',
-      avatarMode: '2.5d',
-    }),
-    '2.5d'
-  );
-  assert.equal(resolveSoulAvatarMode({ avatarMode: '3d' }), '3d');
-});
-
 test('resolveSoulPortraitStage prefers custom portraitUrl/avatarUrl and preserves alignment defaults', () => {
   const starterSoul = makeSoul();
   const starterResolved = resolveSoulPortraitStage(starterSoul);
   assert.equal(starterResolved.isCustomPortrait, false);
-  assert.equal(starterResolved.mode, '2.5d');
   assert.equal(starterResolved.eyeY, DEFAULT_EYE_Y);
   assert.equal(starterResolved.mouthY, DEFAULT_MOUTH_Y);
   assert.ok(starterResolved.portraitSrc.startsWith('data:image/svg+xml;'));

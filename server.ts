@@ -843,65 +843,7 @@ ${recentTranscript || 'No recent messages.'}`,
   }
 });
 
-// 7. AI Selfie / Autoselfie / Selfie Wand / Couple Selfie / Video Selfie Choreographer
-app.post('/api/soul/selfie-scene', async (req, res) => {
-  try {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is missing.' });
-      return;
-    }
-
-    const { soulName, mode, wandPrompt, currentOutfit, currentRoom, recentTranscript } = req.body as {
-      soulName: string;
-      mode: 'selfie' | 'autoselfie' | 'wand' | 'couple' | 'video';
-      wandPrompt?: string;
-      currentOutfit?: string;
-      currentRoom?: string;
-      recentTranscript?: string;
-    };
-
-    const ac = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) ac.abort();
-    });
-    const response = await withAutoRetry(
-      () =>
-        ai.models.generateContent({
-          model: DEFAULT_CHAT_MODEL,
-          contents: `Choreograph a ${mode} selfie moment for ${soulName} to capture in their 3D studio and text on WhatsApp.
-Wand prompt / theme: ${wandPrompt || 'Natural spontaneous moment'}
-Current outfit: ${currentOutfit || 'knit'} | Current room: ${currentRoom || 'studio'}
-Recent chat context: ${recentTranscript || 'Relaxing'}
-
-Return valid JSON choosing expression from ["happy","curious","thoughtful","amused","caring","surprised","neutral"], outfit from ["knit","blazer","hoodie","linen"], room from ["studio","cafe","conservatory","loft"], cameraAngle from ["front","three-quarter","closeup"], pose from ["wave","nod","tilt","smile"], and a natural 1-sentence WhatsApp caption.`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                caption: { type: Type.STRING },
-                expression: { type: Type.STRING },
-                outfit: { type: Type.STRING },
-                room: { type: Type.STRING },
-                cameraAngle: { type: Type.STRING },
-                pose: { type: Type.STRING },
-              },
-              required: ['caption', 'expression', 'outfit', 'room', 'cameraAngle', 'pose'],
-            },
-          },
-        }),
-      { signal: ac.signal }
-    );
-
-    res.json(JSON.parse((response.text || '{}').trim()));
-  } catch (err) {
-    const formatted = formatApiError(err);
-    res.status(formatted.status).json({ error: formatted.message });
-  }
-});
-
-// 8. TTS Unary (Voice Notes & Single-Clip Synthesis via gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
+// 7. TTS Unary (Voice Notes & Single-Clip Synthesis via gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
 app.post('/api/tts', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -2340,7 +2282,6 @@ liveCallWss.on('connection', (clientWs, req) => {
 
   const pendingPayloads: Array<{
     audio?: string;
-    video?: string;
     language?: string;
     textPrompt?: string;
   }> = [];
@@ -2355,15 +2296,14 @@ liveCallWss.on('connection', (clientWs, req) => {
     const custom = activeSystemInstruction.trim();
     return [
       custom ||
-        `You are ${activeSoulName}, on a real-time live voice & video call with ${activeUserName}. Context: ${initialBackstory.slice(0, 600)}`,
-      `LIVE CALL RULES: Speak naturally like a real person on a voice/video call—warm, spontaneous, expressive, concise spoken turns, and respond smoothly when interrupted.`,
+        `You are ${activeSoulName}, on a real-time live voice call with ${activeUserName}. Context: ${initialBackstory.slice(0, 600)}`,
+      `LIVE CALL RULES: Speak naturally like a real person on a voice call—warm, spontaneous, expressive, concise spoken turns, and respond smoothly when interrupted.`,
       `Primary spoken language right now: ${lang}. Switch seamlessly if asked.`,
     ].join('\n');
   };
 
   const forwardPayloadToSession = (msg: {
     audio?: string;
-    video?: string;
     language?: string;
     textPrompt?: string;
   }) => {
@@ -2371,11 +2311,6 @@ liveCallWss.on('connection', (clientWs, req) => {
     if (msg.audio) {
       session.sendRealtimeInput({
         audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
-      });
-    }
-    if (msg.video) {
-      session.sendRealtimeInput({
-        video: { data: msg.video, mimeType: 'image/jpeg' },
       });
     }
     if (msg.language) {

@@ -1,20 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Camera,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
   Code2,
   Edit3,
   ExternalLink,
-  Film,
   GitBranch,
-  Globe,
   ImagePlus,
   Layers,
   Loader2,
-  MessageSquarePlus,
   Mic,
   MicOff,
   MoreVertical,
@@ -31,10 +27,8 @@ import {
   Square,
   Trash2,
   Upload,
-  Video,
   Volume2,
   VolumeX,
-  Wand2,
   X,
 } from 'lucide-react';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
@@ -90,7 +84,6 @@ import {
   resolveDirectTargetSouls,
 } from '../utils/groupOrchestrator';
 import {
-  choreographSelfieScene,
   embedTexts,
   fetchProactiveThoughtOrOutreach,
   fetchSoulReaction,
@@ -109,7 +102,6 @@ import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
 import { LivingPortraitStage } from './LivingPortraitStage';
 import { SoulAvatar } from './SoulAvatar';
-import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
 interface ChatViewProps {
   activeSoul: Soul | null;
@@ -152,7 +144,7 @@ interface ChatViewProps {
   onOpenInspectContext?: (soul: Soul) => void;
   onCreateNewSoul: () => void;
   onOpenCommunity: () => void;
-  onOpenCall: (withVideo: boolean) => void;
+  onOpenCall: () => void;
   onToggleInspector: () => void;
   onAutoConsolidate: (soul: Soul, recentMessages: ChatMessage[]) => void;
   onOutreachDispatched?: (soul: Soul, previewText: string, messageId: string) => void;
@@ -163,8 +155,6 @@ const REACTION_CHOICES = ['❤️', '😂', '😮', '🔥', '👍', '🥺'];
 const BUILTIN_SLASH_COMMANDS = [
   { command: '/ooc', label: 'OOC Scene Direction', hint: 'Inject high-priority scene cue' },
   { command: '/note', label: 'Save Shared Note', hint: 'Append directly to shared notes' },
-  { command: '/selfie', label: 'Snap AI Selfie', hint: 'Generate a studio selfie now' },
-  { command: '/video', label: 'Video Selfie Loop', hint: 'Record short 3D selfie loop' },
 ];
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -206,18 +196,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [attachOpen, setAttachOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
-  const [wandPromptOpen, setWandPromptOpen] = useState(false);
-  const [wandPrompt, setWandPrompt] = useState('');
-  const [coupleCapturePending, setCoupleCapturePending] = useState(false);
   const [thoughtBubble, setThoughtBubble] = useState<string | null>(null);
-  const [arMode, setArMode] = useState(false);
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
   const [streamingSpeaker, setStreamingSpeaker] = useState<Soul | null>(null);
   const [retryStatus, setRetryStatus] = useState<RetryStatusInfo | null>(null);
   const [queuedCount, setQueuedCount] = useState(0);
-  const [isCapturingSelfie, setIsCapturingSelfie] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
@@ -255,10 +240,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const coupleInputRef = useRef<HTMLInputElement | null>(null);
   const stagePortraitInputRef = useRef<HTMLInputElement | null>(null);
-  const threeRef = useRef<ThreeAvatarHandle | null>(null);
-  const studioCaptureRef = useRef<ThreeAvatarHandle | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const [uploadingStagePortrait, setUploadingStagePortrait] = useState(false);
 
@@ -276,7 +258,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
         avatarUrl: result.url,
         avatarConfig: {
           ...activeSoul.avatarConfig,
-          avatarMode: '2.5d',
           portraitUrl: result.url,
         },
       });
@@ -400,7 +381,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
     const ms = Math.max(1, activeSoul.proactive.frequencyMinutes) * 60000;
     const timer = window.setInterval(async () => {
-      if (isStreaming || isCapturingSelfie) return;
+      if (isStreaming) return;
       if (isWithinQuietHours(activeSoul.proactive.quietStart, activeSoul.proactive.quietEnd)) {
         return;
       }
@@ -417,10 +398,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
         });
 
         const roll = Math.random();
-        if (activeSoul.proactive.allowSelfies && roll < 0.25) {
-          await handleSelfieAction('autoselfie');
-          return;
-        }
 
         const res = await fetchProactiveThoughtOrOutreach({
           soulName: activeSoul.name,
@@ -434,7 +411,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         if (res.message) {
           let audioUrl: string | undefined;
-          if (activeSoul.proactive.allowVoiceNotes && roll >= 0.25 && roll < 0.5) {
+          if (activeSoul.proactive.allowVoiceNotes && roll < 0.4) {
             try {
               audioUrl = await synthesizeSoulVoice({
                 text: res.message,
@@ -474,10 +451,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     activeSoul?.proactive.frequencyMinutes,
     activeSoul?.proactive.quietStart,
     activeSoul?.proactive.quietEnd,
-    activeSoul?.proactive.allowSelfies,
     activeSoul?.proactive.allowVoiceNotes,
     isStreaming,
-    isCapturingSelfie,
   ]);
 
   useEffect(() => {
@@ -983,17 +958,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const currentTargetKey =
       target.type === 'soul' ? `soul:${target.soulId}` : `group:${target.groupId}`;
 
-    // Built-in Slash Commands (/selfie, /video, /note, /ooc)
-    if (rawText === '/selfie' && !activeGroup && activeSoul) {
-      setDraft('');
-      await handleSelfieAction('selfie');
-      return;
-    }
-    if (rawText === '/video' && !activeGroup && activeSoul) {
-      setDraft('');
-      await handleSelfieAction('video');
-      return;
-    }
+    // Built-in Slash Commands (/note, /ooc)
     if (rawText.startsWith('/note ') && activeSoul) {
       const noteText = rawText.slice(6).trim();
       if (noteText) {
@@ -1183,88 +1148,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } finally {
       setIsStreaming(false);
       setStreamingSpeaker(null);
-    }
-  };
-
-  const handleSelfieAction = async (
-    mode: 'selfie' | 'autoselfie' | 'wand' | 'couple' | 'video',
-    customWandPrompt?: string,
-    userPhotoUrl?: string
-  ) => {
-    if (!activeSoul || !target) return;
-    setAttachOpen(false);
-    setWandPromptOpen(false);
-    setIsCapturingSelfie(true);
-    setErrorMsg(null);
-    try {
-      const recentTranscript = messages
-        .slice(-4)
-        .map((m) => getActiveMessageText(m))
-        .join('\n');
-      const scene = await choreographSelfieScene({
-        soulName: activeSoul.name,
-        mode,
-        wandPrompt: customWandPrompt,
-        currentOutfit: activeSoul.avatarConfig.outfit,
-        currentRoom: activeSoul.avatarConfig.room,
-        recentTranscript,
-      });
-
-      onUpdateSoulPatch(activeSoul.id, {
-        avatarConfig: {
-          ...activeSoul.avatarConfig,
-          expression: scene.expression,
-          outfit: scene.outfit,
-          room: scene.room,
-        },
-      });
-
-      await new Promise((r) => setTimeout(r, 180));
-      const handle = threeRef.current || studioCaptureRef.current;
-      if (!handle) {
-        throw new Error('3D Selfie Studio is initializing—please try again.');
-      }
-
-      if (mode === 'video') {
-        const videoUrl = await handle.captureShortVideo({
-          durationMs: 2500,
-          pose: scene.pose,
-        });
-        const msgId = uid('msg');
-        const caption = scene.caption || 'Sent you a quick video!';
-        onAppendMessage(target, {
-          id: msgId,
-          role: 'soul',
-          speakerSoulId: activeSoul.id,
-          variants: [caption],
-          activeVariantIndex: 0,
-          createdAt: Date.now(),
-          videoUrl: videoUrl.startsWith('data:video') ? videoUrl : undefined,
-          imageUrl: videoUrl.startsWith('data:image') ? videoUrl : undefined,
-        });
-      } else {
-        const imageUrl = await handle.capturePhoto({
-          cameraAngle: scene.cameraAngle,
-          pose: scene.pose,
-          userPhotoUrl,
-        });
-        const msgId = uid('msg');
-        const caption = scene.caption || 'Just snapped this!';
-        onAppendMessage(target, {
-          id: msgId,
-          role: 'soul',
-          speakerSoulId: activeSoul.id,
-          variants: [caption],
-          activeVariantIndex: 0,
-          createdAt: Date.now(),
-          imageUrl,
-        });
-        if (mode === 'autoselfie') onOutreachDispatched?.(activeSoul, caption, msgId);
-      }
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    } finally {
-      setIsCapturingSelfie(false);
     }
   };
 
@@ -1494,33 +1377,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    const isCouple = coupleCapturePending;
-    if (!isCouple) {
-      void tryUploadSoulAsset('chat', file, file.name).then((remoteUrl) => {
-        if (remoteUrl) {
-          setPendingImageUrl(remoteUrl);
-          setAttachOpen(false);
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            setPendingImageUrl(reader.result);
-            setAttachOpen(false);
-          }
-        };
-        reader.readAsDataURL(file);
-      });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoupleCapturePending(false);
-        void handleSelfieAction('couple', undefined, reader.result);
+    void tryUploadSoulAsset('chat', file, file.name).then((remoteUrl) => {
+      if (remoteUrl) {
+        setPendingImageUrl(remoteUrl);
+        setAttachOpen(false);
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPendingImageUrl(reader.result);
+          setAttachOpen(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
   };
 
   const cycleDisplayPreset = () => {
@@ -1664,40 +1535,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <div className="relative flex flex-col h-full min-h-0 bg-[#FAF8F5] dark:bg-[#0E0E11] text-[#1A1715] dark:text-[#F2F2F5]">
-      {/* Immersive 2.5D Living Portrait or 3D + AR Background Stage */}
+      {/* Immersive 2.5D Living Portrait Background Stage */}
       {isImmersive && activeSoul && (
         <div className="absolute inset-0 z-0 pointer-events-none opacity-85">
-          {stageInfo.mode === '2.5d' && !arMode ? (
-            <LivingPortraitStage
-              name={activeSoul.name}
-              portraitSrc={stageInfo.portraitSrc}
-              fallbackSrc={stageInfo.starterPreset.imageSrc}
-              accentColor={stageInfo.accentColor}
-              eyeY={stageInfo.eyeY}
-              mouthY={stageInfo.mouthY}
-              interactive
-              speakingLevel={playingMsgId ? 0.35 : 0}
-              className="h-full w-full"
-            />
-          ) : (
-            <ThreeAvatarScene
-              ref={threeRef}
-              config={activeSoul.avatarConfig}
-              arMode={arMode}
-              interactive={false}
-              className="h-full w-full"
-            />
-          )}
-        </div>
-      )}
-
-      {/* Offscreen on-demand 3D Studio renderer for Selfies in Balanced/Focused mode */}
-      {!isImmersive && isCapturingSelfie && activeSoul && (
-        <div className="fixed -left-[9999px] top-0 h-[480px] w-[360px] pointer-events-none">
-          <ThreeAvatarScene
-            ref={studioCaptureRef}
-            config={activeSoul.avatarConfig}
-            interactive={false}
+          <LivingPortraitStage
+            name={activeSoul.name}
+            portraitSrc={stageInfo.portraitSrc}
+            fallbackSrc={stageInfo.starterPreset.imageSrc}
+            accentColor={stageInfo.accentColor}
+            eyeY={stageInfo.eyeY}
+            mouthY={stageInfo.mouthY}
+            interactive
+            speakingLevel={playingMsgId ? 0.35 : 0}
             className="h-full w-full"
           />
         </div>
@@ -1786,21 +1635,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenCall(false)}
+                onClick={() => onOpenCall()}
                 aria-label={`Voice call ${activeSoul.name}`}
-                title="Gemini Live Audio Call"
+                title="Gemini Live Voice Call"
                 className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Phone className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCall(true)}
-                aria-label={`Video call ${activeSoul.name}`}
-                title="Gemini Live 3D Video Call"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <Video className="w-4 h-4" />
               </button>
             </>
           )}
@@ -1836,29 +1676,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </button>
                       <HelpTip
                         title="Stage Presets"
-                        body="Balanced shows full sidebars; Focused hides sidebars with a 2.5D Living Portrait card; Immersive renders the full living portrait or 3D room behind chat."
+                        body="Balanced shows full sidebars; Focused hides sidebars with a 2.5D Living Portrait card; Immersive renders the full living portrait behind chat."
                         align="right"
                       />
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (settings.displayPreset !== 'immersive') {
-                          onUpdateSettings({ displayPreset: 'immersive' });
-                          setArMode(true);
-                        } else {
-                          setArMode((a) => !a);
-                        }
-                        setMenuOpen(false);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5"
-                    >
-                      <span className="flex items-center gap-2 font-medium">
-                        <Globe className="w-3.5 h-3.5 text-[#D94A56]" />
-                        {arMode && isImmersive ? 'Disable AR Stage' : 'Enable AR Stage'}
-                      </span>
-                    </button>
 
                     <div className="px-3 py-2 rounded-xl flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5">
                       <label className="flex items-center gap-2 cursor-pointer flex-1 font-medium">
@@ -1883,7 +1704,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </label>
                       <HelpTip
                         title="Act On Its Own"
-                        body="Allows this Soul to initiate check-in texts, voice notes, or selfies on its schedule outside Quiet Hours."
+                        body="Allows this Soul to initiate check-in texts or voice notes on its schedule outside Quiet Hours."
                         align="right"
                       />
                     </div>
@@ -1967,28 +1788,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {isFocused && activeSoul && (
         <div className="relative z-10 mx-auto mt-2 px-4 w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] py-2 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
-            {stageInfo.mode === '3d' ? (
-              <div className="h-14 w-14 rounded-xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#0E0E11] shrink-0">
-                <ThreeAvatarScene
-                  config={activeSoul.avatarConfig}
-                  interactive={false}
-                  className="h-full w-full"
-                />
-              </div>
-            ) : (
-              <LivingPortraitStage
-                name={activeSoul.name}
-                portraitSrc={stageInfo.portraitSrc}
-                fallbackSrc={stageInfo.starterPreset.imageSrc}
-                accentColor={stageInfo.accentColor}
-                eyeY={stageInfo.eyeY}
-                mouthY={stageInfo.mouthY}
-                interactive
-                compact
-                speakingLevel={playingMsgId ? 0.35 : 0}
-                className="h-14 w-14 rounded-xl border border-[#E6E1DA] dark:border-[#272730] shrink-0"
-              />
-            )}
+            <LivingPortraitStage
+              name={activeSoul.name}
+              portraitSrc={stageInfo.portraitSrc}
+              fallbackSrc={stageInfo.starterPreset.imageSrc}
+              accentColor={stageInfo.accentColor}
+              eyeY={stageInfo.eyeY}
+              mouthY={stageInfo.mouthY}
+              interactive
+              compact
+              speakingLevel={playingMsgId ? 0.35 : 0}
+              className="h-14 w-14 rounded-xl border border-[#E6E1DA] dark:border-[#272730] shrink-0"
+            />
             <div className="min-w-0">
               <div className="text-xs font-semibold truncate">
                 {activeSoul.name} · {stageInfo.isCustomPortrait ? 'Custom Portrait' : stageInfo.starterPreset.label}
@@ -2185,28 +1996,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
                     )}
 
-                    {/* Inline Media + Corner Selfie Wand Restyle Button */}
+                    {/* Inline Image Attachment */}
                     {msg.imageUrl && (
-                      <div className="relative mb-2 group/img">
+                      <div className="relative mb-2">
                         <img
                           src={msg.imageUrl}
                           alt="Chat attachment"
                           className="max-h-72 w-full rounded-xl object-cover"
                         />
-                        {!isUser && !activeGroup && activeSoul && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWandPrompt(`Restyle look in ${activeSoul.avatarConfig.room}`);
-                              setWandPromptOpen(true);
-                            }}
-                            title="Selfie Wand: Restyle or reshoot pose"
-                            aria-label="Restyle selfie with Selfie Wand"
-                            className="absolute top-2 right-2 p-1.5 rounded-lg bg-[#0E0E11]/85 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] hover:text-[#D94A56]"
-                          >
-                            <Wand2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
                     )}
 
@@ -2586,7 +2383,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           );
         })}
 
-        {(isStreaming || isCapturingSelfie) && (streamingSpeaker || fallbackSoul) && (
+        {isStreaming && (streamingSpeaker || fallbackSoul) && (
           <div className="flex gap-2.5 max-w-2xl mx-auto justify-start">
             <SoulAvatar
               name={(streamingSpeaker || fallbackSoul).name}
@@ -2594,11 +2391,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               size="sm"
             />
             <div className="rounded-2xl rounded-bl-sm px-4 py-2.5 bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#272730]">
-              {isCapturingSelfie ? (
-                <span className="text-xs text-[#6B635B] dark:text-[#9898A6]">
-                  Snapping 3D selfie in studio…
-                </span>
-              ) : streamingText ? (
+              {streamingText ? (
                 renderWhatsAppText(streamingText)
               ) : retryStatus ? (
                 <div className="flex items-center gap-2.5 text-xs">
@@ -2772,72 +2565,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {/* Consolidated "+" Quick Actions & Media Tray */}
         {attachOpen && (
           <div className="max-w-2xl mx-auto rounded-2xl border border-[#272730] bg-[#0E0E11] p-3 space-y-2.5 text-xs shadow-xl">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setCoupleCapturePending(false);
-                  photoInputRef.current?.click();
-                }}
-                className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
+                onClick={() => photoInputRef.current?.click()}
+                className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#F2F2F5] hover:border-[#D94A56] flex items-center gap-1.5"
               >
-                <ImagePlus className="w-4 h-4 text-[#D94A56]" />
+                <ImagePlus className="w-3.5 h-3.5 text-[#D94A56]" />
                 <span>Send Photo</span>
               </button>
 
-              {!activeGroup && activeSoul && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void handleSelfieAction('selfie')}
-                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-                  >
-                    <Camera className="w-4 h-4 text-[#D94A56]" />
-                    <span>AI Selfie</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSelfieAction('autoselfie')}
-                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#D94A56]" />
-                    <span>Autoselfie</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachOpen(false);
-                      setWandPromptOpen(true);
-                    }}
-                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-                  >
-                    <Wand2 className="w-4 h-4 text-[#D94A56]" />
-                    <span>Selfie Wand</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCoupleCapturePending(true);
-                      coupleInputRef.current?.click();
-                    }}
-                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-                  >
-                    <MessageSquarePlus className="w-4 h-4 text-[#D94A56]" />
-                    <span>Couple Selfie</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSelfieAction('video')}
-                    className="flex items-center gap-2 p-2 rounded-xl hover:bg-[#1C1C22]"
-                  >
-                    <Film className="w-4 h-4 text-[#D94A56]" />
-                    <span>Video Selfie</span>
-                  </button>
-                </>
-              )}
-            </div>
-
-            <div className="pt-2 border-t border-[#272730] flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -2891,41 +2628,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         )}
 
-        {wandPromptOpen && (
-          <div className="max-w-2xl mx-auto flex gap-2">
-            <input
-              type="text"
-              value={wandPrompt}
-              onChange={(e) => setWandPrompt(e.target.value)}
-              placeholder="Describe the selfie pose or mood (e.g. sipping espresso in the cafe)..."
-              className="flex-1 min-h-[40px] rounded-xl border border-[#272730] bg-[#0E0E11] px-3 text-xs text-[#F2F2F5]"
-            />
-            <button
-              type="button"
-              onClick={() => void handleSelfieAction('wand', wandPrompt)}
-              className="px-3.5 rounded-xl bg-[#D94A56] text-white text-xs font-semibold"
-            >
-              Snap
-            </button>
-            <button
-              type="button"
-              onClick={() => setWandPromptOpen(false)}
-              className="px-2 rounded-xl text-xs text-[#9898A6]"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-
         <input
           ref={photoInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handlePhotoAttach}
-          className="hidden"
-        />
-        <input
-          ref={coupleInputRef}
           type="file"
           accept="image/*"
           onChange={handlePhotoAttach}
@@ -2937,7 +2641,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <button
             type="button"
             onClick={() => setAttachOpen((o) => !o)}
-            aria-label="Open media, selfies, and quick actions"
+            aria-label="Open media and quick actions"
             className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[#6B635B] dark:text-[#9898A6] flex items-center justify-center hover:text-[#D94A56]"
           >
             <Plus className={`w-5 h-5 transition-transform ${attachOpen ? 'rotate-45' : ''}`} />

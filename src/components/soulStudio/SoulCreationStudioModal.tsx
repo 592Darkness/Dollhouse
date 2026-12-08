@@ -124,7 +124,7 @@ export const SoulCreationStudioModal: React.FC<SoulCreationStudioModalProps> = (
                   <div className="absolute top-5 right-5 z-10 flex items-center gap-2">
                     <HelpTip
                       title="Manual Studio"
-                      body="Direct authoring across all 5 studio sections: Identity, Psychology & Vices, Text Cadence & Raw System Prompt, 3D VRM & Live Voice, and Autonomy & Permissions."
+                      body="Direct authoring across all 5 studio sections: Identity, Psychology & Vices, Text Cadence & Raw System Prompt, 2.5D Portrait & Live Voice, and Autonomy & Permissions."
                     />
                     <span className="font-mono text-[11px] text-[#71717A]">MODE 01</span>
                   </div>

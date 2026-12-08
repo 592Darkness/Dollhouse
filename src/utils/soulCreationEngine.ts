@@ -135,7 +135,6 @@ export function createEmptySoulDraft(): SoulDraft {
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
-      allowSelfies: false,
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
@@ -370,9 +369,6 @@ export function normalizeGeneratedSoulPayload(
       expression: (VALID_EXPRESSIONS.has(expression)
         ? expression
         : 'neutral') as Soul['avatarConfig']['expression'],
-      ...(rawAvatar.avatarMode === '2.5d' || rawAvatar.avatarMode === '3d'
-        ? { avatarMode: rawAvatar.avatarMode }
-        : {}),
       ...(asCleanStr(rawAvatar.portraitUrl)
         ? { portraitUrl: asCleanStr(rawAvatar.portraitUrl) }
         : {}),

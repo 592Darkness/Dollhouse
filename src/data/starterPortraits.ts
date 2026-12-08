@@ -1,4 +1,4 @@
-import type { AvatarConfig, AvatarStageMode, Soul } from '../types/soul';
+import type { Soul } from '../types/soul';
 
 export const DEFAULT_EYE_Y = 0.38;
 export const DEFAULT_MOUTH_Y = 0.56;
@@ -710,18 +710,6 @@ export function matchStarterPortraitForSoul(
   return bestPreset;
 }
 
-export function resolveSoulAvatarMode(
-  avatarConfig?: Partial<AvatarConfig> | null
-): AvatarStageMode {
-  if (avatarConfig?.avatarMode === '2.5d' || avatarConfig?.avatarMode === '3d') {
-    return avatarConfig.avatarMode;
-  }
-  if (typeof avatarConfig?.vrmUrl === 'string' && avatarConfig.vrmUrl.trim().length > 0) {
-    return '3d';
-  }
-  return '2.5d';
-}
-
 export function clampPortraitCoord(
   value: number | undefined,
   fallback: number,
@@ -733,7 +721,6 @@ export function clampPortraitCoord(
 }
 
 export interface ResolvedSoulPortraitStage {
-  mode: AvatarStageMode;
   portraitSrc: string;
   isCustomPortrait: boolean;
   starterPreset: StarterPortraitPreset;
@@ -765,7 +752,6 @@ export function resolveSoulPortraitStage(
   );
 
   return {
-    mode: resolveSoulAvatarMode(soul?.avatarConfig),
     portraitSrc,
     isCustomPortrait,
     starterPreset,

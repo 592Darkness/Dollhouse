@@ -6,7 +6,6 @@ import {
   Clock,
   Download,
   Eye,
-  Hand,
   Loader2,
   Lock,
   MessageSquareText,
@@ -27,13 +26,9 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_SOUL_PERMISSIONS,
-  type AccessoryPreset,
   type EmojiRestraintLevel,
-  type ExpressionState,
   type JournalEntry,
   type MemoryItem,
-  type OutfitPreset,
-  type RoomPreset,
   type Soul,
   type TextCapitalizationStyle,
   type TextLengthPreference,
@@ -41,7 +36,6 @@ import {
   type TextSlangLevel,
   type VoiceName,
 } from '../../types/soul';
-import { tryUploadSoulAsset } from '../../services/supabaseStorageService';
 import {
   analyzeVoiceCloneSample,
   synthesizeSoulVoice,
@@ -62,13 +56,11 @@ import {
   resolveSoulPortraitStage,
 } from '../../data/starterPortraits';
 import { uploadOrCompressPortrait } from '../../utils/assetUpload';
-import { BUILTIN_VRM_PRESETS } from '../../utils/vrmAvatarHelpers';
 import { ConfirmModal } from '../ConfirmModal';
 import { HelpTip } from '../HelpTip';
 import { LivingPortraitStage } from '../LivingPortraitStage';
 import { PermissionsMatrixPanel } from '../PermissionsMatrixPanel';
 import { SoulAvatar } from '../SoulAvatar';
-import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from '../ThreeAvatarScene';
 import { MindMapSeedsEditor } from './MindMapSeedsEditor';
 import { VoiceAuditionSelector } from './VoiceAuditionSelector';
 
@@ -97,28 +89,8 @@ const SECTIONS: Array<{
   { id: 'identity', number: '01', label: 'Identity, Roots & Worldview', Icon: User },
   { id: 'psychology', number: '02', label: 'Psychology, Vices & Boundaries', Icon: Brain },
   { id: 'voice', number: '03', label: 'Voice, Cadence & System Prompt', Icon: MessageSquareText },
-  { id: 'visuals', number: '04', label: 'Visuals, 3D VRM & Live Voice', Icon: Eye },
+  { id: 'visuals', number: '04', label: 'Visuals, 2.5D Portrait & Live Voice', Icon: Eye },
   { id: 'autonomy', number: '05', label: 'Autonomy, Mind Map & Access', Icon: Network },
-];
-
-const OUTFITS: Array<{ id: OutfitPreset; label: string }> = [
-  { id: 'knit', label: 'Oatmeal Knit' },
-  { id: 'blazer', label: 'Tailored Blazer' },
-  { id: 'hoodie', label: 'Studio Hoodie' },
-  { id: 'linen', label: 'Sage Linen' },
-];
-
-const ACCESSORIES: Array<{ id: AccessoryPreset; label: string }> = [
-  { id: 'none', label: 'None' },
-  { id: 'glasses', label: 'Glasses' },
-  { id: 'headphones', label: 'Headphones' },
-];
-
-const ROOMS: Array<{ id: RoomPreset; label: string }> = [
-  { id: 'studio', label: 'Sound Studio' },
-  { id: 'cafe', label: 'Corner Cafe' },
-  { id: 'conservatory', label: 'Conservatory' },
-  { id: 'loft', label: 'Book Loft' },
 ];
 
 const CAP_OPTIONS: Array<{ value: TextCapitalizationStyle; label: string }> = [
@@ -201,8 +173,6 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   const [activeSection, setActiveSection] = useState<ManualSectionId>('identity');
   const [traitInput, setTraitInput] = useState('');
   const [interestInput, setInterestInput] = useState('');
-  const [vrmUrlInput, setVrmUrlInput] = useState(draft.avatarConfig?.vrmUrl || '');
-  const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
   const [isTestingVoice, setIsTestingVoice] = useState(false);
   const [voicePlayState, setVoicePlayState] = useState<'idle' | 'synthesizing' | 'buffering' | 'playing' | 'error'>('idle');
   const [voiceErrorMsg, setVoiceErrorMsg] = useState<string | null>(null);
@@ -212,13 +182,8 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
-  const vrmInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadedBlobRef = useRef<string | null>(null);
-  const studioThreeRef = useRef<ThreeAvatarHandle | null>(null);
-
   useEffect(() => {
     setForm(normalizeSoulDraft(draft));
-    setVrmUrlInput(draft.avatarConfig?.vrmUrl || '');
   }, [draft]);
 
   const psychology = form.psychology || EMPTY_PSYCHOLOGY_PROFILE;
@@ -265,7 +230,6 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
         avatarUrl: result.url,
         avatarConfig: {
           ...prev.avatarConfig,
-          avatarMode: '2.5d',
           portraitUrl: result.url,
           eyeY: prev.avatarConfig.eyeY ?? DEFAULT_EYE_Y,
           mouthY: prev.avatarConfig.mouthY ?? DEFAULT_MOUTH_Y,
@@ -277,33 +241,6 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       );
     } finally {
       setUploadingPortrait(false);
-    }
-  };
-
-  const handleVrmFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
-    if (uploadedBlobRef.current && uploadedBlobRef.current !== existingSoul?.avatarConfig.vrmUrl) {
-      URL.revokeObjectURL(uploadedBlobRef.current);
-    }
-    const blobUrl = URL.createObjectURL(file);
-    uploadedBlobRef.current = blobUrl;
-    setVrmUrlInput(blobUrl);
-    setForm((p) => ({
-      ...p,
-      avatarConfig: { ...p.avatarConfig, vrmUrl: blobUrl, avatarMode: '3d' },
-    }));
-
-    const remoteUrl = await tryUploadSoulAsset('vrm', file, file.name);
-    if (remoteUrl) {
-      URL.revokeObjectURL(blobUrl);
-      if (uploadedBlobRef.current === blobUrl) uploadedBlobRef.current = null;
-      setVrmUrlInput(remoteUrl);
-      setForm((p) => ({
-        ...p,
-        avatarConfig: { ...p.avatarConfig, vrmUrl: remoteUrl, avatarMode: '3d' },
-      }));
     }
   };
 
@@ -476,7 +413,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               />
             </div>
             <p className="text-[11px] text-[#71717A] truncate">
-              Identity · Psychology & Vices · Text Cadence · 3D VRM & Live Voice · Mind Map & Access
+              Identity · Psychology &amp; Vices · Text Cadence · 2.5D Portrait &amp; Live Voice · Mind Map &amp; Access
             </p>
           </div>
         </div>
@@ -1467,7 +1404,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
             </div>
           )}
 
-          {/* SECTION 4: Visuals, 3D VRM Avatar & Gemini Live Voice */}
+          {/* SECTION 4: Visuals, 2.5D Living Portrait & Gemini Live Voice */}
           {activeSection === 'visuals' && (
             <div className="space-y-5 max-w-4xl">
               {/* Portrait & Appearance */}
@@ -1543,7 +1480,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                     htmlFor="ms-appearance"
                     label="Physical Appearance & Aesthetic Notes"
                     helpTitle="Appearance Description"
-                    helpBody="Guides visual consistency across selfies, diaries, and narrative callbacks."
+                    helpBody="Guides visual consistency across diaries and narrative callbacks."
                   />
                   <textarea
                     id="ms-appearance"
@@ -1556,7 +1493,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
               </div>
 
-              {/* 2.5D Living Portrait & 3D VRM Avatar Studio */}
+              {/* 2.5D Living Portrait Studio */}
               {(() => {
                 const editorStage = resolveSoulPortraitStage(form as Soul);
                 return (
@@ -1565,52 +1502,12 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       <div className="flex items-center gap-2">
                         <Palette className="w-4 h-4 text-[#D94A56]" />
                         <h3 className="text-sm font-semibold text-white">
-                          {editorStage.mode === '2.5d'
-                            ? '2.5D Living Portrait Stage'
-                            : '3D VRM Rig & Procedural Stage'}
+                          2.5D Living Portrait Stage
                         </h3>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-1 p-1 rounded-xl border border-[#27272F] bg-[#09090B]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setForm((p) => ({
-                                ...p,
-                                avatarConfig: { ...p.avatarConfig, avatarMode: '2.5d' },
-                              }))
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                              editorStage.mode === '2.5d'
-                                ? 'bg-[#D94A56] text-white'
-                                : 'text-[#A1A1AA] hover:text-white'
-                            }`}
-                          >
-                            2.5D Living Portrait
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setForm((p) => ({
-                                ...p,
-                                avatarConfig: { ...p.avatarConfig, avatarMode: '3d' },
-                              }))
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                              editorStage.mode === '3d'
-                                ? 'bg-[#D94A56] text-white'
-                                : 'text-[#A1A1AA] hover:text-white'
-                            }`}
-                          >
-                            3D .vrm Model
-                          </button>
-                        </div>
                       </div>
                     </div>
 
-                    {editorStage.mode === '2.5d' ? (
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                         <div className="lg:col-span-5 space-y-3">
                           <div className="aspect-[4/5] w-full rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B]">
                             <LivingPortraitStage
@@ -1724,7 +1621,6 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                                       avatarUrl: '',
                                       avatarConfig: {
                                         ...p.avatarConfig,
-                                        avatarMode: '2.5d',
                                         portraitUrl: undefined,
                                         starterPortraitId: preset.id,
                                         eyeY: preset.eyeY,
@@ -1759,317 +1655,6 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                           </div>
                         </div>
                       </div>
-                    ) : (
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-                        <div className="space-y-3">
-                          <div className="h-72 rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B] relative">
-                      <ThreeAvatarScene
-                        ref={studioThreeRef}
-                        config={form.avatarConfig}
-                        moodCueText={form.mindMap?.emotionalTrajectory}
-                        interactive
-                        onVrmStatusChange={setVrmStatus}
-                        className="h-full w-full"
-                      />
-                      <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => studioThreeRef.current?.triggerGesture('wave')}
-                          className="px-2.5 py-1 rounded-lg bg-[#18181B]/90 border border-[#27272F] text-[#F4F4F5] hover:border-[#D94A56] text-[11px] font-medium flex items-center gap-1"
-                        >
-                          <Hand className="w-3 h-3 text-[#D94A56]" />
-                          Wave
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => studioThreeRef.current?.triggerGesture('nod')}
-                          className="px-2.5 py-1 rounded-lg bg-[#18181B]/90 border border-[#27272F] text-[#F4F4F5] hover:border-[#D94A56] text-[11px] font-medium"
-                        >
-                          Nod
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => studioThreeRef.current?.triggerGesture('tilt')}
-                          className="px-2.5 py-1 rounded-lg bg-[#18181B]/90 border border-[#27272F] text-[#F4F4F5] hover:border-[#D94A56] text-[11px] font-medium"
-                        >
-                          Tilt
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-[#27272F] bg-[#09090B] p-3 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[#E4E4EC]">.VRM Rig Loader</span>
-                        <span className="text-[11px] font-mono text-[#71717A]">
-                          {vrmStatus.state === 'loading'
-                            ? 'Loading VRM...'
-                            : vrmStatus.state === 'loaded'
-                              ? 'VRM Active'
-                              : vrmStatus.state === 'error'
-                                ? 'Procedural Fallback'
-                                : 'Procedural Bust'}
-                        </span>
-                      </div>
-
-                      <select
-                        aria-label="VRM character preset"
-                        value={
-                          BUILTIN_VRM_PRESETS.some((p) => p.url === (form.avatarConfig.vrmUrl || ''))
-                            ? form.avatarConfig.vrmUrl || ''
-                            : '__custom__'
-                        }
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '__custom__') return;
-                          setVrmUrlInput(val);
-                          setForm((p) => ({
-                            ...p,
-                            avatarConfig: { ...p.avatarConfig, vrmUrl: val || undefined },
-                          }));
-                        }}
-                        className="w-full min-h-[36px] rounded-lg border border-[#27272F] bg-[#18181B] px-2.5 text-xs text-[#F4F4F5]"
-                      >
-                        {BUILTIN_VRM_PRESETS.map((preset) => (
-                          <option key={preset.id} value={preset.url}>
-                            {preset.label}
-                          </option>
-                        ))}
-                        {!BUILTIN_VRM_PRESETS.some(
-                          (p) => p.url === (form.avatarConfig.vrmUrl || '')
-                        ) && <option value="__custom__">Custom Uploaded / URL .VRM</option>}
-                      </select>
-
-                      <div className="flex gap-1.5">
-                        <input
-                          type="url"
-                          value={vrmUrlInput}
-                          onChange={(e) => setVrmUrlInput(e.target.value)}
-                          placeholder="https://.../model.vrm"
-                          aria-label="Custom VRM URL"
-                          className="flex-1 min-h-[34px] rounded-lg border border-[#27272F] bg-[#18181B] px-2.5 text-[11px] text-[#F4F4F5]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((p) => ({
-                              ...p,
-                              avatarConfig: {
-                                ...p.avatarConfig,
-                                vrmUrl: vrmUrlInput.trim() || undefined,
-                              },
-                            }))
-                          }
-                          className="px-3 rounded-lg bg-[#D94A56] text-white text-[11px] font-semibold"
-                        >
-                          Load
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => vrmInputRef.current?.click()}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] flex items-center gap-1.5 text-[11px] font-medium text-[#E4E4EC]"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          Upload .vrm
-                        </button>
-                        {form.avatarConfig.vrmUrl && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                uploadedBlobRef.current &&
-                                uploadedBlobRef.current !== existingSoul?.avatarConfig.vrmUrl
-                              ) {
-                                URL.revokeObjectURL(uploadedBlobRef.current);
-                                uploadedBlobRef.current = null;
-                              }
-                              setVrmUrlInput('');
-                              setForm((p) => ({
-                                ...p,
-                                avatarConfig: { ...p.avatarConfig, vrmUrl: undefined },
-                              }));
-                            }}
-                            className="text-[11px] text-[#A1A1AA] hover:text-[#D94A56]"
-                          >
-                            Reset to Bust
-                          </button>
-                        )}
-                        <input
-                          ref={vrmInputRef}
-                          type="file"
-                          accept=".vrm"
-                          onChange={handleVrmFileUpload}
-                          className="hidden"
-                        />
-                      </div>
-                      {vrmStatus.message && vrmStatus.state === 'error' && (
-                        <p className="text-[10px] text-amber-400">{vrmStatus.message}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Wardrobe & Colors */}
-                  <div className="space-y-3.5">
-                    <div className="grid grid-cols-3 gap-2.5">
-                      <label className="text-xs space-y-1">
-                        <span className="block text-[#A1A1AA]">Hair</span>
-                        <input
-                          type="color"
-                          value={form.avatarConfig.hairColor}
-                          onChange={(e) =>
-                            setForm((p) => ({
-                              ...p,
-                              avatarConfig: { ...p.avatarConfig, hairColor: e.target.value },
-                            }))
-                          }
-                          className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
-                        />
-                      </label>
-                      <label className="text-xs space-y-1">
-                        <span className="block text-[#A1A1AA]">Skin</span>
-                        <input
-                          type="color"
-                          value={form.avatarConfig.skinTone}
-                          onChange={(e) =>
-                            setForm((p) => ({
-                              ...p,
-                              avatarConfig: { ...p.avatarConfig, skinTone: e.target.value },
-                            }))
-                          }
-                          className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
-                        />
-                      </label>
-                      <label className="text-xs space-y-1">
-                        <span className="block text-[#A1A1AA]">Eyes</span>
-                        <input
-                          type="color"
-                          value={form.avatarConfig.eyeColor}
-                          onChange={(e) =>
-                            setForm((p) => ({
-                              ...p,
-                              avatarConfig: { ...p.avatarConfig, eyeColor: e.target.value },
-                            }))
-                          }
-                          className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
-                        />
-                      </label>
-                    </div>
-
-                    <div>
-                      <span className="block text-xs text-[#A1A1AA] mb-1.5">Wardrobe Outfit</span>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {OUTFITS.map((o) => (
-                          <button
-                            key={o.id}
-                            type="button"
-                            onClick={() =>
-                              setForm((p) => ({
-                                ...p,
-                                avatarConfig: { ...p.avatarConfig, outfit: o.id },
-                              }))
-                            }
-                            className={`px-2.5 py-2 rounded-xl border text-xs font-medium ${
-                              form.avatarConfig.outfit === o.id
-                                ? 'border-[#D94A56] bg-[#D94A56]/12 text-[#F4A3AA]'
-                                : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA]'
-                            }`}
-                          >
-                            {o.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-xs text-[#A1A1AA] mb-1.5">Accessory</span>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {ACCESSORIES.map((a) => (
-                          <button
-                            key={a.id}
-                            type="button"
-                            onClick={() =>
-                              setForm((p) => ({
-                                ...p,
-                                avatarConfig: { ...p.avatarConfig, accessory: a.id },
-                              }))
-                            }
-                            className={`px-2 py-2 rounded-xl border text-xs font-medium ${
-                              form.avatarConfig.accessory === a.id
-                                ? 'border-[#D94A56] bg-[#D94A56]/12 text-[#F4A3AA]'
-                                : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA]'
-                            }`}
-                          >
-                            {a.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-xs text-[#A1A1AA] mb-1.5">3D Room Stage</span>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {ROOMS.map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() =>
-                              setForm((p) => ({
-                                ...p,
-                                avatarConfig: { ...p.avatarConfig, room: r.id },
-                              }))
-                            }
-                            className={`px-2.5 py-2 rounded-xl border text-xs font-medium ${
-                              form.avatarConfig.room === r.id
-                                ? 'border-[#D94A56] bg-[#D94A56]/12 text-[#F4A3AA]'
-                                : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA]'
-                            }`}
-                          >
-                            {r.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="ms-expr" className="block text-xs text-[#A1A1AA] mb-1.5">
-                        Blendshape / Expression Preview
-                      </label>
-                      <select
-                        id="ms-expr"
-                        value={form.avatarConfig.expression}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            avatarConfig: {
-                              ...p.avatarConfig,
-                              expression: e.target.value as ExpressionState,
-                            },
-                          }))
-                        }
-                        className={inputClass}
-                      >
-                        {(
-                          [
-                            'neutral',
-                            'happy',
-                            'curious',
-                            'thoughtful',
-                            'amused',
-                            'caring',
-                            'surprised',
-                          ] as ExpressionState[]
-                        ).map((expr) => (
-                          <option key={expr} value={expr}>
-                            {expr.charAt(0).toUpperCase() + expr.slice(1)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                    )}
                   </div>
                 );
               })()}

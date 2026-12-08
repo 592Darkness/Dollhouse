@@ -139,7 +139,7 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- 2. Souls (full personality, psychology, cadence, voice, VRM/3D config, proactive rules, permissions)
+-- 2. Souls (full personality, psychology, cadence, voice, 2.5D portrait config, proactive rules, permissions)
 create table if not exists public.souls (
   id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -629,7 +629,7 @@ $$;
 grant execute on function public.increment_community_soul_downloads(text) to anon, authenticated;
 grant execute on function public.increment_community_soul_likes(text) to anon, authenticated;
 
--- 16. Supabase Storage Bucket for Avatars, Journal Photos, Attachments & .vrm 3D Models
+-- 16. Supabase Storage Bucket for Avatars, Portraits, Journal Photos & Chat Attachments
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('soul-assets', 'soul-assets', true, 52428800)
 on conflict (id) do update
@@ -1559,7 +1559,7 @@ export async function syncFullBackupSnapshotToCloud(
 export async function uploadSoulAsset(
   client: SupabaseClient,
   userId: string,
-  folder: 'avatars' | 'portraits' | 'vrm' | 'journals' | 'chat',
+  folder: 'avatars' | 'portraits' | 'journals' | 'chat',
   file: File | Blob,
   fileNameHint?: string
 ): Promise<string> {
@@ -1686,7 +1686,7 @@ export async function trackCommunityLikeInSupabase(
 }
 
 export async function tryUploadSoulAsset(
-  folder: 'avatars' | 'portraits' | 'vrm' | 'journals' | 'chat',
+  folder: 'avatars' | 'portraits' | 'journals' | 'chat',
   file: File | Blob,
   fileNameHint?: string
 ): Promise<string | null> {

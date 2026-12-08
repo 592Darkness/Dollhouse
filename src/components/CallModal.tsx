@@ -1,34 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Camera,
   Globe,
-  Hand,
   Mic,
   MicOff,
-  Monitor,
   PhoneOff,
   RefreshCw,
-  Sparkles,
-  VideoOff,
   X,
 } from 'lucide-react';
 import type { Soul } from '../types/soul';
 import {
+  SpeechCadenceAnalyzer,
   base64Pcm16ToFloat32,
+  computeTimeDomainRms,
   createLiveMicWorkletUrl,
   float32ToPcm16Base64,
 } from '../utils/liveAudio';
 import { formatMindMapPromptBlock } from '../utils/mindMapEngine';
 import { classifyGeminiError, computeRetryDelayMs } from '../utils/retryEngine';
 import { resolveSoulPortraitStage } from '../data/starterPortraits';
-import { SpeechCadenceAnalyzer, computeTimeDomainRms } from '../utils/vrmAnimationController';
 import { LivingPortraitStage } from './LivingPortraitStage';
-import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
 interface CallModalProps {
   open: boolean;
-  initialVideo: boolean;
   soul: Soul;
   userName: string;
   onClose: () => void;
@@ -45,20 +39,16 @@ const LANGUAGES = [
 
 const LIVE_CONNECT_TIMEOUT_MS = 12000;
 
-export function CallModal({ open, initialVideo, soul, userName, onClose }: CallModalProps) {
+export function CallModal({ open, soul, userName, onClose }: CallModalProps) {
   const [status, setStatus] = useState<'connecting' | 'live' | 'reconnecting' | 'error'>('connecting');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [reconnectReason, setReconnectReason] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const [muted, setMuted] = useState(false);
-  const [cameraOn, setCameraOn] = useState(false);
-  const [screenOn, setScreenOn] = useState(false);
-  const [arMode, setArMode] = useState(false);
   const [language, setLanguage] = useState(soul.voiceLanguage || 'en-US');
   const [userCaption, setUserCaption] = useState('');
   const [soulCaption, setSoulCaption] = useState('');
-  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -66,15 +56,8 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
   languageRef.current = language;
 
   const speakingLevelRef = useRef(0);
-  const speakingStatsRef = useRef({ rms: 0, syllable: 0 });
-  const userSpeakingRef = useRef(false);
-  const userSpeakHoldUntilRef = useRef(0);
-  const threeRef = useRef<ThreeAvatarHandle | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
-  const videoStreamRef = useRef<MediaStream | null>(null);
-  const frameIntervalRef = useRef<number | null>(null);
   const queuedSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const nextStartTimeRef = useRef(0);
 
@@ -108,9 +91,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
     setUserCaption('');
     setSoulCaption('');
     speakingLevelRef.current = 0;
-    speakingStatsRef.current.rms = 0;
-    speakingStatsRef.current.syllable = 0;
-    userSpeakingRef.current = false;
 
     const stopQueuedPlayback = () => {
       for (const src of queuedSourcesRef.current) {
@@ -126,8 +106,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
       }
       speechAnalyzer.reset();
       speakingLevelRef.current = 0;
-      speakingStatsRef.current.rms = 0;
-      speakingStatsRef.current.syllable = 0;
     };
 
     const failCall = (msg: string) => {
@@ -348,12 +326,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
           const rawRms = computeTimeDomainRms(timeDomainBuf);
           const cadence = speechAnalyzer.update(rawRms, dt);
           speakingLevelRef.current = cadence.rms;
-          speakingStatsRef.current.rms = cadence.rms;
-          speakingStatsRef.current.syllable = cadence.syllable;
-
-          if (nowMs > userSpeakHoldUntilRef.current) {
-            userSpeakingRef.current = false;
-          }
 
           levelRaf = requestAnimationFrame(updateSpeakLevel);
         };
@@ -361,13 +333,7 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
 
         const sendAudioChunk = (samples: Float32Array) => {
           if (mutedRef.current) {
-            userSpeakingRef.current = false;
             return;
-          }
-          const micRms = computeTimeDomainRms(samples);
-          if (micRms > 0.06) {
-            userSpeakingRef.current = true;
-            userSpeakHoldUntilRef.current = performance.now() + 380;
           }
 
           const activeWs = wsRef.current;
@@ -426,12 +392,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
       window.clearTimeout(reconnectTimer);
       cancelAnimationFrame(levelRaf);
       stopQueuedPlayback();
-      if (frameIntervalRef.current) {
-        window.clearInterval(frameIntervalRef.current);
-        frameIntervalRef.current = null;
-      }
-      videoStreamRef.current?.getTracks().forEach((t) => t.stop());
-      videoStreamRef.current = null;
       micStream?.getTracks().forEach((t) => t.stop());
       workletNode?.disconnect();
       scriptNode?.disconnect();
@@ -449,56 +409,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
     };
   }, [open, soul.id, retryToken]);
 
-  const stopVideoSharing = () => {
-    if (frameIntervalRef.current) {
-      window.clearInterval(frameIntervalRef.current);
-      frameIntervalRef.current = null;
-    }
-    videoStreamRef.current?.getTracks().forEach((t) => t.stop());
-    videoStreamRef.current = null;
-    setCameraOn(false);
-    setScreenOn(false);
-  };
-
-  const startVideoStream = async (mode: 'camera' | 'screen') => {
-    stopVideoSharing();
-    try {
-      const stream =
-        mode === 'camera'
-          ? await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-          : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      videoStreamRef.current = stream;
-      if (mode === 'camera') setCameraOn(true);
-      else setScreenOn(true);
-
-      if (videoPreviewRef.current) {
-        videoPreviewRef.current.srcObject = stream;
-        videoPreviewRef.current.play().catch(() => {});
-      }
-
-      const offCanvas = document.createElement('canvas');
-      offCanvas.width = 480;
-      offCanvas.height = 360;
-      const ctx = offCanvas.getContext('2d');
-
-      // Send JPEG frames at 1 FPS max per Gemini Live constraints
-      frameIntervalRef.current = window.setInterval(() => {
-        const video = videoPreviewRef.current;
-        const ws = wsRef.current;
-        if (!video || !ctx || !ws || ws.readyState !== WebSocket.OPEN) return;
-        if (video.videoWidth === 0) return;
-        ctx.drawImage(video, 0, 0, offCanvas.width, offCanvas.height);
-        const dataUrl = offCanvas.toDataURL('image/jpeg', 0.65);
-        const base64 = dataUrl.split(',')[1];
-        if (base64) {
-          ws.send(JSON.stringify({ video: base64 }));
-        }
-      }, 1000);
-    } catch {
-      setErrorMsg(`Could not start ${mode} sharing.`);
-    }
-  };
-
   const handleLanguageChange = (nextLang: string) => {
     setLanguage(nextLang);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -508,11 +418,13 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
 
   if (!open) return null;
 
+  const stageInfo = resolveSoulPortraitStage(soul);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={initialVideo ? `Video Call with ${soul.name}` : `Voice Call with ${soul.name}`}
+      aria-label={`Voice Call with ${soul.name}`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6"
     >
       <div className="relative flex h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-800 bg-[#141211] text-stone-100 shadow-2xl">
@@ -520,7 +432,7 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
         <div className="flex items-center justify-between border-b border-stone-800/90 px-4 py-3 sm:px-6">
           <div>
             <h2 className="font-serif text-lg font-medium text-stone-100">
-              {initialVideo ? `Video Call · ${soul.name}` : `Voice Call · ${soul.name}`}
+              Voice Call · {soul.name}
             </h2>
             <p className="text-xs text-stone-400">
               {status === 'connecting'
@@ -559,39 +471,19 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
           </div>
         </div>
 
-        {/* 2.5D Living Portrait or 3D Animated Avatar + AR Stage */}
+        {/* 2.5D Living Portrait Stage */}
         <div className="relative flex-1 bg-[#1A1614]">
-          {(() => {
-            const stageInfo = resolveSoulPortraitStage(soul);
-            if (stageInfo.mode === '2.5d' && !arMode) {
-              return (
-                <LivingPortraitStage
-                  name={soul.name}
-                  portraitSrc={stageInfo.portraitSrc}
-                  fallbackSrc={stageInfo.starterPreset.imageSrc}
-                  accentColor={stageInfo.accentColor}
-                  eyeY={stageInfo.eyeY}
-                  mouthY={stageInfo.mouthY}
-                  interactive
-                  speakingLevelRef={speakingLevelRef}
-                  className="h-full w-full"
-                />
-              );
-            }
-            return (
-              <ThreeAvatarScene
-                ref={threeRef}
-                config={soul.avatarConfig}
-                speakingLevelRef={speakingLevelRef}
-                speakingStatsRef={speakingStatsRef}
-                userSpeakingRef={userSpeakingRef}
-                moodCueText={soulCaption || soul.mindMap.emotionalTrajectory}
-                arMode={arMode}
-                cameraAngle={initialVideo ? 'closeup' : 'front'}
-                className="h-full w-full"
-              />
-            );
-          })()}
+          <LivingPortraitStage
+            name={soul.name}
+            portraitSrc={stageInfo.portraitSrc}
+            fallbackSrc={stageInfo.starterPreset.imageSrc}
+            accentColor={stageInfo.accentColor}
+            eyeY={stageInfo.eyeY}
+            mouthY={stageInfo.mouthY}
+            interactive
+            speakingLevelRef={speakingLevelRef}
+            className="h-full w-full"
+          />
 
           {/* Connecting / Reconnecting / Error Overlay */}
           {(status === 'connecting' || status === 'reconnecting') && (
@@ -622,19 +514,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
             </div>
           )}
 
-          {/* Local Camera / Screen Share PiP */}
-          {(cameraOn || screenOn) && (
-            <div className="absolute right-4 top-4 z-20 overflow-hidden rounded-2xl border border-stone-700 bg-black shadow-lg">
-              <video
-                ref={videoPreviewRef}
-                autoPlay
-                muted
-                playsInline
-                className="h-28 w-36 object-cover"
-              />
-            </div>
-          )}
-
           {/* Live Transcripts */}
           <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex flex-col gap-1.5">
             {userCaption && (
@@ -650,7 +529,7 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
           </div>
         </div>
 
-        {/* Call Controls */}
+        {/* Audio-Only Call Controls */}
         <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-stone-800/90 bg-[#141211] px-4 py-3.5">
           <button
             type="button"
@@ -663,54 +542,6 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
           >
             {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             <span>{muted ? 'Unmute' : 'Mute'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (cameraOn ? stopVideoSharing() : void startVideoStream('camera'))}
-            className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
-              cameraOn
-                ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
-            }`}
-          >
-            {cameraOn ? <VideoOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
-            <span>{cameraOn ? 'Stop Cam' : 'Share Cam'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (screenOn ? stopVideoSharing() : void startVideoStream('screen'))}
-            className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
-              screenOn
-                ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
-            }`}
-          >
-            <Monitor className="h-4 w-4" />
-            <span>{screenOn ? 'Stop Screen' : 'Share Screen'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setArMode((a) => !a)}
-            className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
-              arMode
-                ? 'bg-[#D94A56] text-white'
-                : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
-            }`}
-          >
-            <Sparkles className="h-4 w-4" />
-            <span>AR Mode</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => threeRef.current?.triggerGesture('wave')}
-            className="flex min-h-[44px] items-center gap-2 rounded-2xl bg-stone-800 px-3.5 text-xs font-medium text-stone-200 hover:bg-stone-700"
-          >
-            <Hand className="h-4 w-4" />
-            <span>Wave</span>
           </button>
 
           <button

@@ -2,17 +2,16 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Brain,
   Camera,
-  Film,
   ImagePlus,
   Loader2,
   Lock,
+  Phone,
   Pin,
   Plus,
   Search,
   Sparkles,
   Trash2,
   User,
-  Video,
   X,
 } from 'lucide-react';
 import {
@@ -33,7 +32,6 @@ import { LivingPortraitStage } from './LivingPortraitStage';
 import { MindMapInspector } from './MindMapInspector';
 import { PermissionsMatrixPanel } from './PermissionsMatrixPanel';
 import { SoulAvatar } from './SoulAvatar';
-import { ThreeAvatarScene } from './ThreeAvatarScene';
 
 interface MemoryHubSidebarProps {
   soul: Soul | null;
@@ -53,7 +51,7 @@ interface MemoryHubSidebarProps {
   onInspectRawContext?: (soul: Soul) => void;
   onSelectPersona: (id: string) => void;
   onOpenAvatarStudio: () => void;
-  onOpenCall: (withVideo: boolean) => void;
+  onOpenCall: () => void;
   onOpenSoulEditor: (soul: Soul) => void;
   onCloseMobile?: () => void;
 }
@@ -103,7 +101,6 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
         avatarUrl: result.url,
         avatarConfig: {
           ...soul.avatarConfig,
-          avatarMode: '2.5d',
           portraitUrl: result.url,
         },
       });
@@ -170,7 +167,7 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
           <span className="font-display text-sm font-semibold">Soul Inspector</span>
           <HelpTip
             title="Soul Inspector"
-            body="View this Soul's cumulative 6-layer Mind Map, core traits, multi-tier memories, and 3D media gallery."
+            body="View this Soul's cumulative 6-layer Mind Map, core traits, multi-tier memories, and shared media gallery."
             align="right"
           />
         </div>
@@ -188,39 +185,28 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
 
       {!soul ? (
         <div className="flex-1 flex items-center justify-center p-6 text-center text-xs text-[#6B635B] dark:text-[#9898A6]">
-          Create or select a Soul to inspect their 6-layer Mind Map, memories, and 3D avatar.
+          Create or select a Soul to inspect their 6-layer Mind Map, memories, and living portrait.
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
           <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3.5 space-y-3">
-            {/* Live 2.5D Portrait or 3D Stage Card */}
+            {/* Live 2.5D Portrait Stage Card */}
             <div className="relative h-52 w-full rounded-xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#0B0B0F]">
-              {stageInfo.mode === '3d' ? (
-                <ThreeAvatarScene
-                  config={soul.avatarConfig}
-                  moodCueText={soul.mindMap?.emotionalTrajectory}
-                  interactive
-                  className="h-full w-full"
-                />
-              ) : (
-                <LivingPortraitStage
-                  name={soul.name}
-                  portraitSrc={stageInfo.portraitSrc}
-                  fallbackSrc={stageInfo.starterPreset.imageSrc}
-                  accentColor={stageInfo.accentColor}
-                  eyeY={stageInfo.eyeY}
-                  mouthY={stageInfo.mouthY}
-                  interactive
-                  className="h-full w-full"
-                />
-              )}
+              <LivingPortraitStage
+                name={soul.name}
+                portraitSrc={stageInfo.portraitSrc}
+                fallbackSrc={stageInfo.starterPreset.imageSrc}
+                accentColor={stageInfo.accentColor}
+                eyeY={stageInfo.eyeY}
+                mouthY={stageInfo.mouthY}
+                interactive
+                className="h-full w-full"
+              />
               <div className="absolute inset-x-2.5 bottom-2.5 z-10 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-[#F2F2F5] truncate">
-                  {stageInfo.mode === '3d'
-                    ? '3D VRM Stage'
-                    : stageInfo.isCustomPortrait
-                      ? 'Custom Portrait'
-                      : stageInfo.starterPreset.label}
+                  {stageInfo.isCustomPortrait
+                    ? 'Custom Portrait'
+                    : stageInfo.starterPreset.label}
                 </span>
                 <button
                   type="button"
@@ -519,8 +505,8 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
           <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold flex items-center gap-1.5">
-                <Film className="w-3.5 h-3.5 text-[#D94A56]" />
-                Media & 3D Studio
+                <Camera className="w-3.5 h-3.5 text-[#D94A56]" />
+                Portrait &amp; Voice Studio
               </span>
             </div>
 
@@ -530,22 +516,22 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
                 onClick={onOpenAvatarStudio}
                 className="min-h-[36px] px-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-[#16161B] hover:border-[#D94A56] font-semibold flex items-center justify-center gap-1.5"
               >
-                <Camera className="w-3.5 h-3.5 text-[#D94A56]" />
-                Avatar Studio
+                <ImagePlus className="w-3.5 h-3.5 text-[#D94A56]" />
+                Portrait Studio
               </button>
               <button
                 type="button"
-                onClick={() => onOpenCall(true)}
+                onClick={() => onOpenCall()}
                 className="min-h-[36px] px-2.5 rounded-xl bg-[#D94A56] text-white font-semibold flex items-center justify-center gap-1.5"
               >
-                <Video className="w-3.5 h-3.5" />
-                Live Video
+                <Phone className="w-3.5 h-3.5" />
+                Voice Call
               </button>
             </div>
 
             {galleryMedia.length === 0 ? (
               <p className="text-[11px] text-[#9898A6] text-center py-3">
-                Selfies, couple shots, video loops & journal photos appear here.
+                Shared chat photos &amp; journal images appear here.
               </p>
             ) : (
               <div className="grid grid-cols-3 gap-1.5">

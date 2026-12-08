@@ -86,3 +86,66 @@ export function base64Pcm16ToFloat32(base64: string): Float32Array {
   }
   return out;
 }
+
+function clamp01(val: number): number {
+  return Math.max(0, Math.min(1, val));
+}
+
+function damp(current: number, target: number, lambda: number, deltaSec: number): number {
+  return current + (target - current) * (1 - Math.exp(-lambda * deltaSec));
+}
+
+/**
+ * Computes normalized RMS energy [0..1] from time-domain audio PCM float samples [-1..1].
+ */
+export function computeTimeDomainRms(samples: ArrayLike<number>): number {
+  if (!samples || samples.length === 0) return 0;
+  let sumSq = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    sumSq += s * s;
+  }
+  const rms = Math.sqrt(sumSq / samples.length);
+  return clamp01(rms * 3.4);
+}
+
+/**
+ * Tracks speech loudness RMS and syllabic peak impulses for voice-reactive portrait animation.
+ */
+export class SpeechCadenceAnalyzer {
+  private prevRms = 0;
+  private smoothedRms = 0;
+  private syllableImpulse = 0;
+
+  update(rawRms: number, deltaSec: number): {
+    rms: number;
+    syllable: number;
+    isSpeaking: boolean;
+  } {
+    const clamped = clamp01(rawRms);
+    const dt = Math.max(0.001, Math.min(0.1, deltaSec));
+
+    this.smoothedRms = damp(this.smoothedRms, clamped, 14, dt);
+
+    const deltaUp = clamped - this.prevRms;
+    this.prevRms = clamped;
+    if (deltaUp > 0.06 && clamped > 0.12) {
+      this.syllableImpulse = Math.min(1, Math.max(this.syllableImpulse, deltaUp * 3.6 + 0.25));
+    } else {
+      this.syllableImpulse = damp(this.syllableImpulse, 0, 7.5, dt);
+    }
+
+    return {
+      rms: this.smoothedRms,
+      syllable: this.syllableImpulse,
+      isSpeaking: this.smoothedRms > 0.045,
+    };
+  }
+
+  reset(): void {
+    this.prevRms = 0;
+    this.smoothedRms = 0;
+    this.syllableImpulse = 0;
+  }
+}
+

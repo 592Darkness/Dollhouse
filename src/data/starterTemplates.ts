@@ -194,7 +194,6 @@ export function buildSoulFromTemplate(tpl: SoulTemplate): Omit<Soul, 'id' | 'cre
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
-      allowSelfies: false,
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,

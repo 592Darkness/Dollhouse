@@ -23,8 +23,6 @@ export type OutfitPreset = 'knit' | 'blazer' | 'hoodie' | 'linen';
 export type AccessoryPreset = 'none' | 'glasses' | 'headphones';
 export type RoomPreset = 'studio' | 'cafe' | 'conservatory' | 'loft';
 
-export type AvatarStageMode = '2.5d' | '3d';
-
 export interface AvatarConfig {
   hairColor: string;
   skinTone: string;
@@ -33,8 +31,6 @@ export interface AvatarConfig {
   accessory: AccessoryPreset;
   room: RoomPreset;
   expression: ExpressionState;
-  vrmUrl?: string;
-  avatarMode?: AvatarStageMode;
   portraitUrl?: string;
   starterPortraitId?: string;
   eyeY?: number;
@@ -55,7 +51,6 @@ export interface ProactiveConfig {
   sleepStart: string; // HH:MM
   wakeTime: string; // HH:MM
   allowVoiceNotes: boolean;
-  allowSelfies: boolean;
   allowCalls: boolean;
   autoDiaryEnabled: boolean;
   googleCalendarSync: boolean;
@@ -181,7 +176,7 @@ export interface Soul {
   vocalDelivery?: string;
   voiceLanguage: string;
   clonedVoiceProfile?: string;
-  // 3D Avatar & Room + Proactive settings
+  // 2.5D Living Portrait + Proactive settings
   avatarConfig: AvatarConfig;
   proactive: ProactiveConfig;
   permissions?: SoulServicePermissions;

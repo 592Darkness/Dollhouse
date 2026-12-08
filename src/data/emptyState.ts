@@ -28,12 +28,6 @@ export const INITIAL_SOUL_ENGINE_STATE: SoulEngineState = {
       prompt: 'Give me a genuine 2-line check-in on how your day is going right now.',
     },
     {
-      id: 'sc-selfie',
-      label: 'Send Selfie',
-      command: '/selfie',
-      prompt: 'Send a quick casual selfie and say what you are up to.',
-    },
-    {
       id: 'sc-summarize',
       label: 'Recap Us',
       command: '/recap',

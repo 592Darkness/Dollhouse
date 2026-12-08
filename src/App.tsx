@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AudioLines,
-  Box,
   Brain,
   Command,
   Download,
@@ -11,6 +10,7 @@ import {
   Plus,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserCheck,
   Users,
   WifiOff,
@@ -158,10 +158,7 @@ export default function App() {
     open: false,
     code: '',
   });
-  const [callState, setCallState] = useState<{ open: boolean; withVideo: boolean }>({
-    open: false,
-    withVideo: false,
-  });
+  const [callOpen, setCallOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [isConsolidating, setIsConsolidating] = useState(false);
   const [isGeneratingDiary, setIsGeneratingDiary] = useState(false);
@@ -572,11 +569,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAvatarStudioOpen(true)}
-              title="3D VRM Avatar Wardrobe & Room Studio"
-              aria-label="3D VRM Avatar Wardrobe & Room Studio"
+              title="2.5D Living Portrait Studio"
+              aria-label="2.5D Living Portrait Studio"
               className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
             >
-              <Box className="w-4 h-4" />
+              <Sparkles className="w-4 h-4" />
             </button>
 
             <button
@@ -717,7 +714,7 @@ export default function App() {
               onOpenInspectContext={(soul) => setInspectContextSoul(soul)}
               onCreateNewSoul={() => setEditorState({ open: true, soul: null })}
               onOpenCommunity={() => setCommunityOpen(true)}
-              onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
+              onOpenCall={() => setCallOpen(true)}
               onToggleInspector={() => setMobileInspectorOpen(true)}
               onAutoConsolidate={handleConsolidateForSoul}
               onOutreachDispatched={handleOutreachDispatched}
@@ -859,7 +856,7 @@ export default function App() {
               onInspectRawContext={(soul) => setInspectContextSoul(soul)}
               onSelectPersona={selectPersona}
               onOpenAvatarStudio={() => setAvatarStudioOpen(true)}
-              onOpenCall={(withVideo) => setCallState({ open: true, withVideo })}
+              onOpenCall={() => setCallOpen(true)}
               onOpenSoulEditor={(soul) => setEditorState({ open: true, soul })}
             />
           </aside>
@@ -933,9 +930,9 @@ export default function App() {
                 setMobileInspectorOpen(false);
                 setAvatarStudioOpen(true);
               }}
-              onOpenCall={(withVideo) => {
+              onOpenCall={() => {
                 setMobileInspectorOpen(false);
-                setCallState({ open: true, withVideo });
+                setCallOpen(true);
               }}
               onOpenSoulEditor={(soul) => {
                 setMobileInspectorOpen(false);
@@ -979,11 +976,10 @@ export default function App() {
 
       {activeSoul && (
         <CallModal
-          open={callState.open}
-          initialVideo={callState.withVideo}
+          open={callOpen}
           soul={activeSoul}
           userName={activePersona.name}
-          onClose={() => setCallState({ open: false, withVideo: false })}
+          onClose={() => setCallOpen(false)}
         />
       )}
 

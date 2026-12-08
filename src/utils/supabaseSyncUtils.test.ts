@@ -111,7 +111,8 @@ function makeTestSoul(overrides: Partial<Soul> = {}): Soul {
       accessory: 'none',
       room: 'studio',
       expression: 'neutral',
-      vrmUrl: 'https://cdn.example.com/aria.vrm',
+      portraitUrl: 'https://cdn.example.com/aria-portrait.webp',
+      eyeY: 0.39,
     },
     proactive: {
       actOnItsOwn: false,
@@ -122,7 +123,6 @@ function makeTestSoul(overrides: Partial<Soul> = {}): Soul {
       sleepStart: '23:30',
       wakeTime: '07:30',
       allowVoiceNotes: false,
-      allowSelfies: false,
       allowCalls: false,
       autoDiaryEnabled: true,
       googleCalendarSync: false,
@@ -151,7 +151,8 @@ test('serialize/deserialize round-trips Soul with full personality/settings, Mes
   assert.equal(soulBack.voiceName, 'Kore');
   assert.equal(soulBack.psychology?.attachmentStyle, 'Secure');
   assert.equal(soulBack.cadence?.humorStyle, 'Dry wit');
-  assert.equal(soulBack.avatarConfig.vrmUrl, 'https://cdn.example.com/aria.vrm');
+  assert.equal(soulBack.avatarConfig.portraitUrl, 'https://cdn.example.com/aria-portrait.webp');
+  assert.equal(soulBack.avatarConfig.eyeY, 0.39);
 
   const msg = {
     id: 'msg-1',

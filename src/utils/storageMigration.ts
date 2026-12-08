@@ -121,7 +121,7 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
     avatarConfig: (() => {
       const rawCfg =
         s.avatarConfig && typeof s.avatarConfig === 'object'
-          ? (s.avatarConfig as Partial<Soul['avatarConfig']>)
+          ? (s.avatarConfig as Record<string, unknown>)
           : {};
       const eyeY =
         typeof rawCfg.eyeY === 'number' && Number.isFinite(rawCfg.eyeY)
@@ -131,20 +131,14 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
         typeof rawCfg.mouthY === 'number' && Number.isFinite(rawCfg.mouthY)
           ? Math.min(0.82, Math.max(0.38, rawCfg.mouthY))
           : undefined;
-      const avatarMode =
-        rawCfg.avatarMode === '2.5d' || rawCfg.avatarMode === '3d'
-          ? rawCfg.avatarMode
-          : undefined;
       return {
-        hairColor: '#3A2821',
-        skinTone: '#DFB699',
-        eyeColor: '#4A3728',
-        outfit: 'knit',
-        accessory: 'none',
-        room: 'studio',
-        expression: 'neutral',
-        ...rawCfg,
-        ...(avatarMode ? { avatarMode } : {}),
+        hairColor: typeof rawCfg.hairColor === 'string' ? rawCfg.hairColor : '#3A2821',
+        skinTone: typeof rawCfg.skinTone === 'string' ? rawCfg.skinTone : '#DFB699',
+        eyeColor: typeof rawCfg.eyeColor === 'string' ? rawCfg.eyeColor : '#4A3728',
+        outfit: (typeof rawCfg.outfit === 'string' ? rawCfg.outfit : 'knit') as Soul['avatarConfig']['outfit'],
+        accessory: (typeof rawCfg.accessory === 'string' ? rawCfg.accessory : 'none') as Soul['avatarConfig']['accessory'],
+        room: (typeof rawCfg.room === 'string' ? rawCfg.room : 'studio') as Soul['avatarConfig']['room'],
+        expression: (typeof rawCfg.expression === 'string' ? rawCfg.expression : 'neutral') as Soul['avatarConfig']['expression'],
         ...(typeof rawCfg.portraitUrl === 'string' && rawCfg.portraitUrl
           ? { portraitUrl: rawCfg.portraitUrl }
           : {}),
@@ -155,23 +149,32 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
         ...(mouthY !== undefined ? { mouthY } : {}),
       };
     })(),
-    proactive: {
-      actOnItsOwn: false,
-      directive: 'Send occasional brief, thoughtful check-ins based on recent topics.',
-      frequencyMinutes: 0,
-      quietStart: '23:00',
-      quietEnd: '07:30',
-      sleepStart: '23:30',
-      wakeTime: '07:30',
-      allowVoiceNotes: false,
-      allowSelfies: false,
-      allowCalls: false,
-      autoDiaryEnabled: true,
-      googleCalendarSync: false,
-      ...(s.proactive && typeof s.proactive === 'object'
-        ? (s.proactive as Partial<Soul['proactive']>)
-        : {}),
-    },
+    proactive: (() => {
+      const rawPro =
+        s.proactive && typeof s.proactive === 'object'
+          ? (s.proactive as Record<string, unknown>)
+          : {};
+      return {
+        actOnItsOwn: Boolean(rawPro.actOnItsOwn),
+        directive:
+          typeof rawPro.directive === 'string' && rawPro.directive
+            ? rawPro.directive
+            : 'Send occasional brief, thoughtful check-ins based on recent topics.',
+        frequencyMinutes:
+          typeof rawPro.frequencyMinutes === 'number' && Number.isFinite(rawPro.frequencyMinutes)
+            ? rawPro.frequencyMinutes
+            : 0,
+        quietStart: typeof rawPro.quietStart === 'string' ? rawPro.quietStart : '23:00',
+        quietEnd: typeof rawPro.quietEnd === 'string' ? rawPro.quietEnd : '07:30',
+        sleepStart: typeof rawPro.sleepStart === 'string' ? rawPro.sleepStart : '23:30',
+        wakeTime: typeof rawPro.wakeTime === 'string' ? rawPro.wakeTime : '07:30',
+        allowVoiceNotes: Boolean(rawPro.allowVoiceNotes),
+        allowCalls: Boolean(rawPro.allowCalls),
+        autoDiaryEnabled:
+          typeof rawPro.autoDiaryEnabled === 'boolean' ? rawPro.autoDiaryEnabled : true,
+        googleCalendarSync: Boolean(rawPro.googleCalendarSync),
+      };
+    })(),
     permissions: {
       ...DEFAULT_SOUL_PERMISSIONS,
       ...(s.permissions && typeof s.permissions === 'object'

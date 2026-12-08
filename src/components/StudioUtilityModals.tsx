@@ -1,12 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
   Bell,
-  Box,
   Command,
   Database,
   Download,
   Globe,
-  Hand,
   ImagePlus,
   Loader2,
   Moon,
@@ -21,14 +19,9 @@ import {
   X,
 } from 'lucide-react';
 import type {
-  AccessoryPreset,
   AppSettings,
-  AvatarStageMode,
   ChatShortcut,
-  ExpressionState,
   GeminiModelId,
-  OutfitPreset,
-  RoomPreset,
   Soul,
   SoulEngineState,
   ThinkingMode,
@@ -46,14 +39,11 @@ import {
   getNotificationPermissionState,
   requestBrowserNotificationPermission,
 } from '../utils/notifications';
-import { BUILTIN_VRM_PRESETS } from '../utils/vrmAvatarHelpers';
-import { tryUploadSoulAsset } from '../services/supabaseStorageService';
 import { HelpTip } from './HelpTip';
 import { LivingPortraitStage } from './LivingPortraitStage';
-import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from './ThreeAvatarScene';
 
 // ============================================================================
-// 1. 2.5D Living Portrait & 3D VRM Avatar Studio Drawer
+// 1. 2.5D Living Portrait Studio Drawer
 // ============================================================================
 export const AvatarStudioModal: React.FC<{
   open: boolean;
@@ -61,13 +51,7 @@ export const AvatarStudioModal: React.FC<{
   onUpdateSoulPatch: (soulId: string, patch: Partial<Soul>) => void;
   onClose: () => void;
 }> = ({ open, soul, onUpdateSoulPatch, onClose }) => {
-  const vrmFileRef = useRef<HTMLInputElement | null>(null);
   const portraitFileRef = useRef<HTMLInputElement | null>(null);
-  const prevBlobRef = useRef<string | null>(null);
-  const studioThreeRef = useRef<ThreeAvatarHandle | null>(null);
-  const [vrmInput, setVrmInput] = useState(soul?.avatarConfig.vrmUrl || '');
-  const [arPreview, setArPreview] = useState(false);
-  const [vrmStatus, setVrmStatus] = useState<VrmStatusInfo>({ state: 'idle' });
   const [uploadingPortrait, setUploadingPortrait] = useState(false);
   const [portraitError, setPortraitError] = useState<string | null>(null);
   const [showAlignGuides, setShowAlignGuides] = useState(false);
@@ -75,7 +59,6 @@ export const AvatarStudioModal: React.FC<{
   if (!open || !soul) return null;
 
   const stageInfo = resolveSoulPortraitStage(soul);
-  const activeMode: AvatarStageMode = stageInfo.mode;
 
   const updateCfg = (patch: Partial<Soul['avatarConfig']>) => {
     onUpdateSoulPatch(soul.id, {
@@ -95,7 +78,6 @@ export const AvatarStudioModal: React.FC<{
         avatarUrl: result.url,
         avatarConfig: {
           ...soul.avatarConfig,
-          avatarMode: '2.5d',
           portraitUrl: result.url,
           eyeY: soul.avatarConfig.eyeY ?? DEFAULT_EYE_Y,
           mouthY: soul.avatarConfig.mouthY ?? DEFAULT_MOUTH_Y,
@@ -118,7 +100,6 @@ export const AvatarStudioModal: React.FC<{
       avatarUrl: '',
       avatarConfig: {
         ...soul.avatarConfig,
-        avatarMode: '2.5d',
         portraitUrl: undefined,
         starterPortraitId: preset.id,
         eyeY: preset.eyeY,
@@ -127,104 +108,40 @@ export const AvatarStudioModal: React.FC<{
     });
   };
 
-  const handleVrmUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
-    if (prevBlobRef.current && prevBlobRef.current !== soul.avatarConfig.vrmUrl) {
-      URL.revokeObjectURL(prevBlobRef.current);
-    }
-    const blobUrl = URL.createObjectURL(file);
-    prevBlobRef.current = blobUrl;
-    setVrmInput(blobUrl);
-    updateCfg({ vrmUrl: blobUrl, avatarMode: '3d' });
-
-    const remoteUrl = await tryUploadSoulAsset('vrm', file, file.name);
-    if (remoteUrl) {
-      URL.revokeObjectURL(blobUrl);
-      if (prevBlobRef.current === blobUrl) prevBlobRef.current = null;
-      setVrmInput(remoteUrl);
-      updateCfg({ vrmUrl: remoteUrl, avatarMode: '3d' });
-    }
-  };
-
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Avatar & Portrait Studio"
+      aria-label="Portrait Studio"
       className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl border border-[#272730] bg-[#16161B] text-[#F2F2F5] flex flex-col overflow-hidden shadow-2xl">
         <div className="px-5 py-4 border-b border-[#272730] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-xl bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center">
-              {activeMode === '2.5d' ? (
-                <Sparkles className="w-4 h-4" />
-              ) : (
-                <Box className="w-4 h-4" />
-              )}
+              <Sparkles className="w-4 h-4" />
             </div>
             <div>
               <h2 className="font-display text-base font-semibold">
-                Avatar Studio · {soul.name}
+                Portrait Studio · {soul.name}
               </h2>
               <p className="text-xs text-[#9898A6]">
-                {activeMode === '2.5d'
-                  ? '2.5D Semi-Realistic Living Portrait with gaze parallax & 24 kHz voice reactivity'
-                  : '3D .vrm character rig, stylized wardrobe, room stage & AR'}
+                2.5D Semi-Realistic Living Portrait with gaze parallax &amp; 24 kHz voice reactivity
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Mode Switcher */}
-            <div
-              role="tablist"
-              aria-label="Avatar rendering mode"
-              className="flex items-center gap-1 p-1 rounded-xl border border-[#272730] bg-[#0E0E11]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === '2.5d'}
-                onClick={() => updateCfg({ avatarMode: '2.5d' })}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeMode === '2.5d'
-                    ? 'bg-[#D94A56] text-white shadow-sm'
-                    : 'text-[#9898A6] hover:text-[#F2F2F5]'
-                }`}
-              >
-                2.5D Living Portrait
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === '3d'}
-                onClick={() => updateCfg({ avatarMode: '3d' })}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeMode === '3d'
-                    ? 'bg-[#D94A56] text-white shadow-sm'
-                    : 'text-[#9898A6] hover:text-[#F2F2F5]'
-                }`}
-              >
-                3D .vrm Model
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Avatar Studio"
-              className="p-2 rounded-xl text-[#9898A6] hover:text-[#F2F2F5]"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Portrait Studio"
+            className="p-2 rounded-xl text-[#9898A6] hover:text-[#F2F2F5]"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {activeMode === '2.5d' ? (
-          <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
             {/* Left Stage Column */}
             <div className="md:col-span-5 space-y-3.5">
               <div className="aspect-[4/5] w-full rounded-2xl border border-[#272730] bg-[#09090d] overflow-hidden relative">
@@ -441,259 +358,6 @@ export const AvatarStudioModal: React.FC<{
               </div>
             </div>
           </div>
-        ) : (
-          <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="space-y-3">
-              <div className="h-80 rounded-2xl border border-[#272730] bg-[#09090d] overflow-hidden relative">
-                <ThreeAvatarScene
-                  ref={studioThreeRef}
-                  config={soul.avatarConfig}
-                  moodCueText={soul.mindMap?.emotionalTrajectory}
-                  arMode={arPreview}
-                  interactive
-                  onVrmStatusChange={setVrmStatus}
-                  className="h-full w-full"
-                />
-                <button
-                  type="button"
-                  onClick={() => setArPreview((a) => !a)}
-                  className={`absolute top-3 right-3 z-20 px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                    arPreview ? 'bg-[#D94A56] text-white' : 'bg-[#16161B] text-[#F2F2F5] border border-[#272730]'
-                  }`}
-                >
-                  {arPreview ? 'AR Camera On' : 'Preview AR Mode'}
-                </button>
-                <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => studioThreeRef.current?.triggerGesture('wave')}
-                    className="px-3 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium flex items-center gap-1 shadow"
-                  >
-                    <Hand className="w-3 h-3 text-[#D94A56]" />
-                    Wave
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => studioThreeRef.current?.triggerGesture('nod')}
-                    className="px-3 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shadow"
-                  >
-                    Nod
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => studioThreeRef.current?.triggerGesture('tilt')}
-                    className="px-3 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shadow"
-                  >
-                    Tilt
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">3D Model (.VRM / Stylized Bust)</span>
-                  <span className="text-[11px] text-[#9898A6]">
-                    {vrmStatus.state === 'loading'
-                      ? 'Loading...'
-                      : vrmStatus.state === 'loaded'
-                        ? 'VRM Active'
-                        : vrmStatus.state === 'error'
-                          ? 'Fallback Bust'
-                          : 'Stylized Bust'}
-                  </span>
-                </div>
-                <select
-                  aria-label="Preset VRM model"
-                  value={
-                    BUILTIN_VRM_PRESETS.some((p) => p.url === (soul.avatarConfig.vrmUrl || ''))
-                      ? soul.avatarConfig.vrmUrl || ''
-                      : '__custom__'
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === '__custom__') return;
-                    setVrmInput(val);
-                    updateCfg({ vrmUrl: val || undefined, avatarMode: '3d' });
-                  }}
-                  className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#16161B] px-2.5 text-xs text-[#F2F2F5]"
-                >
-                  {BUILTIN_VRM_PRESETS.map((preset) => (
-                    <option key={preset.id} value={preset.url}>
-                      {preset.label}
-                    </option>
-                  ))}
-                  {!BUILTIN_VRM_PRESETS.some((p) => p.url === (soul.avatarConfig.vrmUrl || '')) && (
-                    <option value="__custom__">Custom Uploaded / URL .VRM</option>
-                  )}
-                </select>
-                <div className="flex gap-1.5">
-                  <input
-                    type="url"
-                    value={vrmInput}
-                    onChange={(e) => setVrmInput(e.target.value)}
-                    placeholder="https://.../avatar.vrm"
-                    className="flex-1 min-h-[36px] rounded-lg border border-[#272730] bg-[#16161B] px-2.5 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => updateCfg({ vrmUrl: vrmInput.trim() || undefined, avatarMode: '3d' })}
-                    className="px-3 rounded-lg bg-[#D94A56] text-white font-semibold"
-                  >
-                    Apply
-                  </button>
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <button
-                    type="button"
-                    onClick={() => vrmFileRef.current?.click()}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#1C1C22] hover:border-[#D94A56] flex items-center gap-1.5"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Upload .vrm file
-                  </button>
-                  {soul.avatarConfig.vrmUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (prevBlobRef.current && prevBlobRef.current !== soul.avatarConfig.vrmUrl) {
-                          URL.revokeObjectURL(prevBlobRef.current);
-                          prevBlobRef.current = null;
-                        }
-                        setVrmInput('');
-                        updateCfg({ vrmUrl: undefined });
-                      }}
-                      className="text-[11px] text-[#9898A6] hover:text-[#D94A56]"
-                    >
-                      Use Stylized Bust
-                    </button>
-                  )}
-                </div>
-                {vrmStatus.message && vrmStatus.state === 'error' && (
-                  <p className="text-[10px] text-amber-400">{vrmStatus.message}</p>
-                )}
-                <input
-                  ref={vrmFileRef}
-                  type="file"
-                  accept=".vrm"
-                  onChange={handleVrmUpload}
-                  className="hidden"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-4 text-xs">
-              <div className="grid grid-cols-3 gap-2">
-                <label className="space-y-1">
-                  <span className="block font-medium text-[#9898A6]">Hair</span>
-                  <input
-                    type="color"
-                    value={soul.avatarConfig.hairColor}
-                    onChange={(e) => updateCfg({ hairColor: e.target.value })}
-                    className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="block font-medium text-[#9898A6]">Skin</span>
-                  <input
-                    type="color"
-                    value={soul.avatarConfig.skinTone}
-                    onChange={(e) => updateCfg({ skinTone: e.target.value })}
-                    className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="block font-medium text-[#9898A6]">Eyes</span>
-                  <input
-                    type="color"
-                    value={soul.avatarConfig.eyeColor}
-                    onChange={(e) => updateCfg({ eyeColor: e.target.value })}
-                    className="h-9 w-full rounded-lg cursor-pointer bg-transparent"
-                  />
-                </label>
-              </div>
-
-              <div>
-                <span className="block font-medium text-[#9898A6] mb-1.5">Wardrobe Outfit</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['knit', 'blazer', 'hoodie', 'linen'] as OutfitPreset[]).map((o) => (
-                    <button
-                      key={o}
-                      type="button"
-                      onClick={() => updateCfg({ outfit: o })}
-                      className={`min-h-[38px] rounded-xl border capitalize font-medium ${
-                        soul.avatarConfig.outfit === o
-                          ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
-                          : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
-                      }`}
-                    >
-                      {o}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <span className="block font-medium text-[#9898A6] mb-1.5">Room Atmosphere</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['studio', 'cafe', 'conservatory', 'loft'] as RoomPreset[]).map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => updateCfg({ room: r })}
-                      className={`min-h-[38px] rounded-xl border capitalize font-medium ${
-                        soul.avatarConfig.room === r
-                          ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
-                          : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <span className="block font-medium text-[#9898A6] mb-1.5">Accessory</span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['none', 'glasses', 'headphones'] as AccessoryPreset[]).map((a) => (
-                    <button
-                      key={a}
-                      type="button"
-                      onClick={() => updateCfg({ accessory: a })}
-                      className={`min-h-[38px] rounded-xl border capitalize font-medium ${
-                        soul.avatarConfig.accessory === a
-                          ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F2F2F5]'
-                          : 'border-[#272730] bg-[#0E0E11] text-[#9898A6]'
-                      }`}
-                    >
-                      {a}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="studio-expr" className="block font-medium text-[#9898A6] mb-1.5">
-                  Live Expression Blendshape
-                </label>
-                <select
-                  id="studio-expr"
-                  value={soul.avatarConfig.expression}
-                  onChange={(e) => updateCfg({ expression: e.target.value as ExpressionState })}
-                  className="w-full min-h-[40px] rounded-xl border border-[#272730] bg-[#0E0E11] px-3 text-xs text-[#F2F2F5]"
-                >
-                  {(['neutral', 'happy', 'curious', 'thoughtful', 'amused', 'caring', 'surprised'] as ExpressionState[]).map(
-                    (expr) => (
-                      <option key={expr} value={expr}>
-                        {expr}
-                      </option>
-                    )
-                  )}
-                </select>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -718,8 +382,6 @@ export const ShortcutsCheatSheetModal: React.FC<{
   const builtInCommands = [
     { cmd: '/ooc <direction>', desc: 'Inject a high-priority Out-of-Character scene cue' },
     { cmd: '/note <text>', desc: 'Append directly to shared companion notes' },
-    { cmd: '/selfie', desc: 'Snap an in-context 3D studio selfie' },
-    { cmd: '/video', desc: 'Capture a short animated 3D video loop' },
   ];
 
   const handleSubmit = (e: React.FormEvent) => {

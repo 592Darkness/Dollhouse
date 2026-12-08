@@ -615,11 +615,10 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1 pt-1">
+                    <div className="grid grid-cols-2 gap-1 pt-1">
                       {(
                         [
                           ['allowVoiceNotes', 'Voice'],
-                          ['allowSelfies', 'Selfie'],
                           ['allowCalls', 'Calls'],
                         ] as const
                       ).map(([field, label]) => (

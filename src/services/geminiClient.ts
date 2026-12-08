@@ -4,8 +4,6 @@ import type {
   MemoryCategory,
   MemoryTier,
   MindMapState,
-  OutfitPreset,
-  RoomPreset,
   Soul,
   ThinkingMode,
   VoiceName,
@@ -342,35 +340,6 @@ export async function fetchProactiveThoughtOrOutreach(params: {
     },
     'Proactive check-in failed.',
     { signal, onRetryStatus }
-  );
-}
-
-export async function choreographSelfieScene(params: {
-  soulName: string;
-  mode: 'selfie' | 'autoselfie' | 'wand' | 'couple' | 'video';
-  wandPrompt?: string;
-  currentOutfit: OutfitPreset;
-  currentRoom: RoomPreset;
-  recentTranscript: string;
-  signal?: AbortSignal;
-}): Promise<{
-  caption: string;
-  expression: ExpressionState;
-  outfit: OutfitPreset;
-  room: RoomPreset;
-  cameraAngle: 'front' | 'three-quarter' | 'closeup';
-  pose: 'wave' | 'nod' | 'tilt' | 'smile';
-}> {
-  const { signal, ...body } = params;
-  return fetchJsonWithRetry(
-    '/api/soul/selfie-scene',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    },
-    'Could not compose selfie.',
-    { signal }
   );
 }
 

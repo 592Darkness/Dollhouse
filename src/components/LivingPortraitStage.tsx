@@ -119,14 +119,16 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
   };
 
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const imageVersionRef = useRef(0);
   const [imgReady, setImgReady] = useState(false);
 
   // Target & damped pointer/gyro parallax coordinates in [-1..1]
   const targetParallaxRef = useRef({ x: 0, y: 0 });
   const currentParallaxRef = useRef({ x: 0, y: 0 });
   const gyroBaselineRef = useRef<{ beta: number; gamma: number } | null>(null);
+  const lastInputAtRef = useRef(0);
 
-  // Preload portrait image with graceful fallback
+  // Preload & decode portrait image with graceful fallback (preserving crossOrigin = "anonymous")
   useEffect(() => {
     let active = true;
     setImgReady(false);
@@ -141,10 +143,23 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       const img = new Image();
       img.decoding = 'async';
       img.crossOrigin = 'anonymous';
-      img.onload = () => {
+
+      const commitDecodedImage = async () => {
+        if (typeof img.decode === 'function') {
+          try {
+            await img.decode();
+          } catch {
+            // Fall back cleanly if decode() rejects on an already-loaded SVG/data URI
+          }
+        }
         if (!active) return;
         imgRef.current = img;
+        imageVersionRef.current += 1;
         setImgReady(true);
+      };
+
+      img.onload = () => {
+        void commitDecodedImage();
       };
       img.onerror = () => {
         if (!active) return;
@@ -175,15 +190,21 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       if (rect.width <= 0 || rect.height <= 0) return;
 
       // Support stage-wide pointer tracking even when canvas is behind UI
-      const nx = ((ev.clientX - (rect.left + rect.width * 0.5)) / Math.max(rect.width * 0.5, 180));
-      const ny = ((ev.clientY - (rect.top + rect.height * 0.5)) / Math.max(rect.height * 0.5, 180));
-      targetParallaxRef.current = {
-        x: Math.max(-1, Math.min(1, nx)),
-        y: Math.max(-1, Math.min(1, ny)),
-      };
+      const nx = (ev.clientX - (rect.left + rect.width * 0.5)) / Math.max(rect.width * 0.5, 180);
+      const ny = (ev.clientY - (rect.top + rect.height * 0.5)) / Math.max(rect.height * 0.5, 180);
+      const clampedX = Math.max(-1, Math.min(1, nx));
+      const clampedY = Math.max(-1, Math.min(1, ny));
+      if (
+        Math.abs(clampedX - targetParallaxRef.current.x) > 0.002 ||
+        Math.abs(clampedY - targetParallaxRef.current.y) > 0.002
+      ) {
+        lastInputAtRef.current = performance.now();
+      }
+      targetParallaxRef.current = { x: clampedX, y: clampedY };
     };
 
     const handlePointerLeave = () => {
+      lastInputAtRef.current = performance.now();
       targetParallaxRef.current = { x: 0, y: 0 };
     };
 
@@ -194,10 +215,16 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       }
       const dGamma = ev.gamma - gyroBaselineRef.current.gamma;
       const dBeta = ev.beta - gyroBaselineRef.current.beta;
-      targetParallaxRef.current = {
-        x: Math.max(-1, Math.min(1, dGamma / 22)),
-        y: Math.max(-1, Math.min(1, dBeta / 22)),
-      };
+      const clampedX = Math.max(-1, Math.min(1, dGamma / 22));
+      const clampedY = Math.max(-1, Math.min(1, dBeta / 22));
+      // Ignore tiny stationary gyro sensor jitter so idle stays throttled at 30fps
+      if (
+        Math.abs(clampedX - targetParallaxRef.current.x) > 0.005 ||
+        Math.abs(clampedY - targetParallaxRef.current.y) > 0.005
+      ) {
+        lastInputAtRef.current = performance.now();
+      }
+      targetParallaxRef.current = { x: clampedX, y: clampedY };
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -224,23 +251,152 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
     };
   }, [interactive]);
 
-  // 60fps HTML5 Canvas Render Loop
+  // Adaptive 30fps-idle / 60fps-active HTML5 Canvas Render Loop with offscreen layer cache
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
+    const MAX_STAGE_DPR = 1.5;
+    const IDLE_FRAME_INTERVAL_MS = 32; // ~30fps on 60Hz/120Hz displays without skipping vsyncs
+    const INPUT_ACTIVE_HOLD_MS = 600;
+
+    let disposed = false;
     let rafId = 0;
     let width = Math.max(1, container.clientWidth);
     let height = Math.max(1, container.clientHeight);
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, MAX_STAGE_DPR);
+
+    interface OffscreenLayers {
+      key: string;
+      bgPad: number;
+      fgPad: number;
+      cover: CoverRect;
+      backdropCanvas: HTMLCanvasElement;
+      vignetteCanvas: HTMLCanvasElement;
+      foregroundCanvas: HTMLCanvasElement;
+      scrimCanvas: HTMLCanvasElement | null;
+    }
+
+    let cachedLayers: OffscreenLayers | null = null;
+
+    const releaseOffscreenLayers = () => {
+      if (!cachedLayers) return;
+      cachedLayers.backdropCanvas.width = 0;
+      cachedLayers.backdropCanvas.height = 0;
+      cachedLayers.vignetteCanvas.width = 0;
+      cachedLayers.vignetteCanvas.height = 0;
+      cachedLayers.foregroundCanvas.width = 0;
+      cachedLayers.foregroundCanvas.height = 0;
+      if (cachedLayers.scrimCanvas) {
+        cachedLayers.scrimCanvas.width = 0;
+        cachedLayers.scrimCanvas.height = 0;
+      }
+      cachedLayers = null;
+    };
+
+    const buildOffscreenLayers = (
+      img: HTMLImageElement,
+      compactMode: boolean,
+      key: string
+    ): OffscreenLayers => {
+      const parallaxSpan = compactMode ? 5 : 11;
+      const bgPad = Math.ceil(parallaxSpan * 0.6 + 24);
+      const fgPad = Math.ceil(parallaxSpan + 24);
+      const cover = computeCoverRect(img.naturalWidth, img.naturalHeight, width, height);
+
+      // 1. Pre-rendered blurred/darkened 2.5D backdrop layer
+      const bgW = width + bgPad * 2;
+      const bgH = height + bgPad * 2;
+      const backdropCanvas = document.createElement('canvas');
+      backdropCanvas.width = Math.max(1, Math.round(bgW * dpr));
+      backdropCanvas.height = Math.max(1, Math.round(bgH * dpr));
+      const bgCtx = backdropCanvas.getContext('2d');
+      if (bgCtx) {
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        bgCtx.imageSmoothingEnabled = true;
+        bgCtx.imageSmoothingQuality = 'high';
+        if ('filter' in bgCtx && !compactMode) {
+          bgCtx.filter = 'blur(14px) brightness(0.55) saturate(1.12)';
+        } else {
+          bgCtx.globalAlpha = 0.55;
+        }
+        bgCtx.drawImage(img, cover.dx + bgPad, cover.dy + bgPad, cover.dw, cover.dh);
+      }
+
+      // 2. Pre-rendered atmospheric darkening vignette
+      const vignetteCanvas = document.createElement('canvas');
+      vignetteCanvas.width = Math.max(1, Math.round(width * dpr));
+      vignetteCanvas.height = Math.max(1, Math.round(height * dpr));
+      const vigCtx = vignetteCanvas.getContext('2d');
+      if (vigCtx) {
+        vigCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const bgVignette = vigCtx.createRadialGradient(
+          width * 0.5,
+          height * 0.42,
+          Math.min(width, height) * 0.16,
+          width * 0.5,
+          height * 0.5,
+          Math.max(width, height) * 0.78
+        );
+        bgVignette.addColorStop(0, 'rgba(10, 10, 14, 0.08)');
+        bgVignette.addColorStop(1, 'rgba(6, 6, 10, 0.62)');
+        vigCtx.fillStyle = bgVignette;
+        vigCtx.fillRect(0, 0, width, height);
+      }
+
+      // 3. Pre-rendered crisp foreground base portrait framing layer (with parallax/sway bleed)
+      const fgW = width + fgPad * 2;
+      const fgH = height + fgPad * 2;
+      const foregroundCanvas = document.createElement('canvas');
+      foregroundCanvas.width = Math.max(1, Math.round(fgW * dpr));
+      foregroundCanvas.height = Math.max(1, Math.round(fgH * dpr));
+      const fgCtx = foregroundCanvas.getContext('2d');
+      if (fgCtx) {
+        fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        fgCtx.imageSmoothingEnabled = true;
+        fgCtx.imageSmoothingQuality = 'high';
+        fgCtx.drawImage(img, cover.dx + fgPad, cover.dy + fgPad, cover.dw, cover.dh);
+      }
+
+      // 4. Pre-rendered bottom legibility scrim
+      let scrimCanvas: HTMLCanvasElement | null = null;
+      if (!compactMode) {
+        scrimCanvas = document.createElement('canvas');
+        scrimCanvas.width = Math.max(1, Math.round(width * dpr));
+        scrimCanvas.height = Math.max(1, Math.round(height * dpr));
+        const scrimCtx = scrimCanvas.getContext('2d');
+        if (scrimCtx) {
+          scrimCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const bottomScrim = scrimCtx.createLinearGradient(0, height * 0.68, 0, height);
+          bottomScrim.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          bottomScrim.addColorStop(1, 'rgba(8, 8, 12, 0.62)');
+          scrimCtx.fillStyle = bottomScrim;
+          scrimCtx.fillRect(0, height * 0.68, width, height * 0.32);
+        }
+      }
+
+      releaseOffscreenLayers();
+      const next: OffscreenLayers = {
+        key,
+        bgPad,
+        fgPad,
+        cover,
+        backdropCanvas,
+        vignetteCanvas,
+        foregroundCanvas,
+        scrimCanvas,
+      };
+      cachedLayers = next;
+      return next;
+    };
 
     const resizeCanvas = () => {
       if (!container || !canvas) return;
       const rect = container.getBoundingClientRect();
       width = Math.max(1, Math.round(rect.width || container.clientWidth));
       height = Math.max(1, Math.round(rect.height || container.clientHeight));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, MAX_STAGE_DPR);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -259,19 +415,59 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
         ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
         : false;
 
-    const startTime = performance.now();
+    let startTime = performance.now();
+    let lastRenderAt = 0;
+    let hiddenAt = 0;
     let nextBlinkAt = startTime + 2200 + Math.random() * 2400;
     let blinkStartAt = -1;
     const BLINK_DURATION_MS = 140;
     let smoothedSpeech = 0;
 
     const renderFrame = (now: number) => {
+      if (disposed || document.hidden) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(renderFrame);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
 
       const cfg = propsRef.current;
       const img = imgRef.current;
+
+      // 24 kHz Web Audio RMS / Live Call RMS
+      const externalRefRms = cfg.speakingLevelRef ? cfg.speakingLevelRef.current : 0;
+      const queueRms = streamingAudioQueue.getSpeakingLevel();
+      const targetRms = Math.min(
+        1,
+        Math.max(0, externalRefRms, queueRms, cfg.speakingLevel || 0)
+      );
+
+      const parallaxSettling =
+        Math.abs(targetParallaxRef.current.x - currentParallaxRef.current.x) > 0.004 ||
+        Math.abs(targetParallaxRef.current.y - currentParallaxRef.current.y) > 0.004;
+      const inputActive = now - lastInputAtRef.current < INPUT_ACTIVE_HOLD_MS || parallaxSettling;
+      const audioActive = targetRms > 0.01 || smoothedSpeech > 0.01;
+      const unlock60fps = !reducedMotion && (audioActive || inputActive);
+
+      const currentLayerKey =
+        img && img.complete && img.naturalWidth > 0
+          ? `${imageVersionRef.current}|${width}|${height}|${dpr}|${cfg.compact ? 1 : 0}`
+          : '';
+      const needsLayerRebuild = Boolean(currentLayerKey && cachedLayers?.key !== currentLayerKey);
+
+      if (
+        !unlock60fps &&
+        !needsLayerRebuild &&
+        lastRenderAt > 0 &&
+        now - lastRenderAt < IDLE_FRAME_INTERVAL_MS
+      ) {
+        return;
+      }
+
+      const dtMs = lastRenderAt > 0 ? Math.min(100, Math.max(1, now - lastRenderAt)) : 16.667;
+      lastRenderAt = now;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -283,15 +479,22 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       ctx.fillStyle = '#0B0B0F';
       ctx.fillRect(0, 0, width, height);
 
-      if (!img || !img.complete || img.naturalWidth === 0) {
+      if (!img || !img.complete || img.naturalWidth === 0 || !currentLayerKey) {
         ctx.restore();
         return;
       }
 
-      const elapsedSec = (now - startTime) * 0.001;
+      const layers =
+        cachedLayers && cachedLayers.key === currentLayerKey
+          ? cachedLayers
+          : buildOffscreenLayers(img, cfg.compact, currentLayerKey);
 
-      // Smooth pointer/gyro parallax damping
-      const lerpFactor = reducedMotion ? 0.04 : 0.09;
+      const elapsedSec = (now - startTime) * 0.001;
+      const frameScale = dtMs / 16.667;
+
+      // Frame-rate-independent pointer/gyro parallax damping (identical to 0.09/frame at 60fps)
+      const baseLerp = reducedMotion ? 0.04 : 0.09;
+      const lerpFactor = 1 - Math.pow(1 - baseLerp, frameScale);
       currentParallaxRef.current.x +=
         (targetParallaxRef.current.x - currentParallaxRef.current.x) * lerpFactor;
       currentParallaxRef.current.y +=
@@ -308,14 +511,9 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
         : (Math.sin(elapsedSec * 0.48) * 0.45 + Math.cos(elapsedSec * 0.31) * 0.15) *
           (Math.PI / 180);
 
-      // 24 kHz Web Audio RMS / Live Call RMS
-      const externalRefRms = cfg.speakingLevelRef ? cfg.speakingLevelRef.current : 0;
-      const queueRms = streamingAudioQueue.getSpeakingLevel();
-      const targetRms = Math.min(
-        1,
-        Math.max(0, externalRefRms, queueRms, cfg.speakingLevel || 0)
-      );
-      smoothedSpeech += (targetRms - smoothedSpeech) * (targetRms > smoothedSpeech ? 0.42 : 0.22);
+      const speechAlpha = targetRms > smoothedSpeech ? 0.42 : 0.22;
+      const speechLerp = 1 - Math.pow(1 - speechAlpha, frameScale);
+      smoothedSpeech += (targetRms - smoothedSpeech) * speechLerp;
 
       // Randomized 3.5-6.5s natural 140ms blink scheduler
       if (now >= nextBlinkAt && blinkStartAt < 0) {
@@ -333,11 +531,12 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
         }
       }
 
-      const cover = computeCoverRect(img.naturalWidth, img.naturalHeight, width, height);
+      const { cover, bgPad, fgPad, backdropCanvas, vignetteCanvas, foregroundCanvas, scrimCanvas } =
+        layers;
       const parallaxSpan = cfg.compact ? 5 : 11;
 
       // ======================================================================
-      // Layer 1: Blurred, darkened 2.5D atmospheric backdrop (scale 1.08)
+      // Layer 1: Pre-rendered blurred, darkened 2.5D atmospheric backdrop (scale 1.08)
       // ======================================================================
       ctx.save();
       ctx.translate(
@@ -346,27 +545,11 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       );
       ctx.scale(1.08, 1.08);
       ctx.translate(-width * 0.5, -height * 0.5);
-      if ('filter' in ctx && !cfg.compact) {
-        ctx.filter = 'blur(14px) brightness(0.55) saturate(1.12)';
-      } else {
-        ctx.globalAlpha = 0.55;
-      }
-      ctx.drawImage(img, cover.dx, cover.dy, cover.dw, cover.dh);
+      ctx.drawImage(backdropCanvas, -bgPad, -bgPad, width + bgPad * 2, height + bgPad * 2);
       ctx.restore();
 
-      // Atmospheric darkening scrim
-      const bgVignette = ctx.createRadialGradient(
-        width * 0.5,
-        height * 0.42,
-        Math.min(width, height) * 0.16,
-        width * 0.5,
-        height * 0.5,
-        Math.max(width, height) * 0.78
-      );
-      bgVignette.addColorStop(0, 'rgba(10, 10, 14, 0.08)');
-      bgVignette.addColorStop(1, 'rgba(6, 6, 10, 0.62)');
-      ctx.fillStyle = bgVignette;
-      ctx.fillRect(0, 0, width, height);
+      // Pre-rendered atmospheric darkening vignette
+      ctx.drawImage(vignetteCanvas, 0, 0, width, height);
 
       // ======================================================================
       // Layer 2: Voice-reactive crimson / ambient rim-light aura
@@ -392,7 +575,7 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       }
 
       // ======================================================================
-      // Layer 3: Crisp Foreground Portrait (scale 1.03 + breathing + micro-sway)
+      // Layer 3: Pre-rendered Foreground Portrait (scale 1.03 + breathing + micro-sway)
       // ======================================================================
       ctx.save();
       const pivotX = width * 0.5 + px * parallaxSpan;
@@ -402,8 +585,7 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
       ctx.scale(1.03, 1.03);
       ctx.translate(-width * 0.5, -height * 0.78);
 
-      // Soft portrait framing shadow
-      ctx.drawImage(img, cover.dx, cover.dy, cover.dw, cover.dh);
+      ctx.drawImage(foregroundCanvas, -fgPad, -fgPad, width + fgPad * 2, height + fgPad * 2);
 
       // Coordinates mapped in foreground portrait image space
       const eyeAnchorX = cover.dx + cover.dw * 0.5;
@@ -446,9 +628,15 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
           jawRy * 2.4
         );
 
-        // Displace lower lip & chin softly downward
+        // Displace lower lip & chin softly downward from pre-rendered portrait buffer
         ctx.globalAlpha = 0.86;
-        ctx.drawImage(img, cover.dx, cover.dy + jawDropPx, cover.dw, cover.dh);
+        ctx.drawImage(
+          foregroundCanvas,
+          -fgPad,
+          -fgPad + jawDropPx,
+          width + fgPad * 2,
+          height + fgPad * 2
+        );
         ctx.restore();
       }
 
@@ -550,23 +738,53 @@ export const LivingPortraitStage: React.FC<LivingPortraitStageProps> = ({
 
       ctx.restore();
 
-      // Subtle bottom scrim for clean legibility under stage overlays
-      if (!cfg.compact) {
-        const bottomScrim = ctx.createLinearGradient(0, height * 0.68, 0, height);
-        bottomScrim.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        bottomScrim.addColorStop(1, 'rgba(8, 8, 12, 0.62)');
-        ctx.fillStyle = bottomScrim;
-        ctx.fillRect(0, height * 0.68, width, height * 0.32);
+      // Pre-rendered bottom scrim for clean legibility under stage overlays
+      if (scrimCanvas) {
+        ctx.drawImage(scrimCanvas, 0, 0, width, height);
       }
 
       ctx.restore();
     };
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    const startLoop = () => {
+      if (disposed || document.hidden || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        hiddenAt = performance.now();
+        stopLoop();
+      } else {
+        const resumeNow = performance.now();
+        if (hiddenAt > 0) {
+          startTime += resumeNow - hiddenAt;
+          hiddenAt = 0;
+        }
+        lastRenderAt = 0;
+        blinkStartAt = -1;
+        nextBlinkAt = resumeNow + 2400 + Math.random() * 2600;
+        resizeCanvas();
+        startLoop();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    startLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       observer?.disconnect();
+      releaseOffscreenLayers();
     };
   }, []);
 

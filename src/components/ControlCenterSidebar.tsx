@@ -25,6 +25,7 @@ import type {
   Soul,
 } from '../types/soul';
 import { buildTimeAwarenessContext } from '../utils/memoryEngine';
+import { resolveSoulPortraitStage } from '../data/starterPortraits';
 import type { PendingCalendarAction } from './ConfirmCalendarModal';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { HelpTip } from './HelpTip';
@@ -262,7 +263,11 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                         : 'hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
                     }`}
                   >
-                    <SoulAvatar name={soul.name} src={soul.avatarUrl} size="sm" />
+                    <SoulAvatar
+                      name={soul.name}
+                      src={resolveSoulPortraitStage(soul).portraitSrc}
+                      size="sm"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-semibold truncate">{soul.name}</div>
                       <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">

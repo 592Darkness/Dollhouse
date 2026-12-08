@@ -15,12 +15,11 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  GEMINI_VOICES,
   VIBE_FILTERS,
   VOCAL_DELIVERY_PRESETS,
   filterVoicesByVibe,
   getVoiceMeta,
-  isCoreLiveVoice,
+  normalizeCoreVoice,
   type VoiceName,
   type VoiceVibeFilter,
 } from '../../constants/geminiVoices';
@@ -46,11 +45,11 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
   onChangeSpokenLanguage,
   compact = false,
 }) => {
-  const [activeFilter, setActiveFilter] = useState<VoiceVibeFilter>('All (30)');
+  const [activeFilter, setActiveFilter] = useState<VoiceVibeFilter>('All (8)');
   const [searchQuery, setSearchQuery] = useState('');
   const [customTestLine, setCustomTestLine] = useState('');
 
-  const { isPlaying, isLoading, toggleVoice, stop, auditionError } = useVoiceAudition();
+  const { isPlaying, isLoading, toggleVoice, clearError, auditionError } = useVoiceAudition();
 
   const filteredVoices = useMemo(() => {
     return filterVoicesByVibe(activeFilter, searchQuery);
@@ -93,15 +92,15 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold text-white">
-                  Gemini HD Voice Catalog (30 Official Prebuilt Voices)
+                  Gemini Core Voice Catalog (8 Native Voices)
                 </h3>
                 <HelpTip
-                  title="30 Official Gemini HD Voices"
-                  body="Unlock all 30 prebuilt Gemini voices across 5 distinct vibes. 1-click preview calls real-time Gemini TTS, and Gemini Live automatically protects extended voices with core Live twin fallbacks."
+                  title="8 Core Native Gemini Voices"
+                  body="All 8 core Gemini voices work natively across real-time streaming chat TTS, voice notes, previews, and Live calls—so your chosen voice always sounds consistent."
                 />
               </div>
               <p className="text-xs text-[#A1A1AA]">
-                Current Voice: <span className="text-white font-semibold">{activeMeta.name}</span> ({activeMeta.tone}) · Live Twin: <span className="text-[#F4A3AA]">{activeMeta.coreFallback}</span>
+                Current Voice: <span className="text-white font-semibold">{activeMeta.name}</span> ({activeMeta.tone}) · Native TTS &amp; Live Voice
               </p>
             </div>
           </div>
@@ -150,7 +149,7 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
               </button>
               <button
                 type="button"
-                onClick={stop}
+                onClick={clearError}
                 className="text-[11px] underline text-red-200 hover:text-white"
               >
                 Dismiss
@@ -185,19 +184,18 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search 30 voices..."
+              placeholder="Search 8 voices..."
               className="w-full pl-8 pr-3 py-1 rounded-xl border border-[#27272F] bg-[#09090B] text-xs text-white placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
             />
           </div>
         </div>
 
-        {/* 30-Voice Grid */}
+        {/* Core 8 Voice Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[380px] overflow-y-auto pr-1 pt-1">
           {filteredVoices.map((v) => {
-            const isSelected = selectedVoice === v.id;
+            const isSelected = normalizeCoreVoice(selectedVoice) === v.id;
             const playing = isPlaying(v.id);
             const loading = isLoading(v.id);
-            const isCore = isCoreLiveVoice(v.id);
 
             return (
               <div
@@ -283,7 +281,7 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                     "{v.sampleLine}"
                   </span>
                   <span className="shrink-0 font-mono text-[9px] px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272F]">
-                    {isCore ? 'Live Native' : `Twin: ${v.coreFallback}`}
+                    Native Core
                   </span>
                 </div>
               </div>

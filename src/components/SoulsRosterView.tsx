@@ -29,6 +29,7 @@ import {
   parseImportedCard,
   renderExportPngBlob,
 } from '../utils/cardFormat';
+import { resolveSoulPortraitStage } from '../data/starterPortraits';
 import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
 import { SoulAvatar } from './SoulAvatar';
@@ -285,7 +286,11 @@ export const SoulsRosterView: React.FC<SoulsRosterViewProps> = ({
                   className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-4 flex flex-col justify-between gap-4"
                 >
                   <div className="flex items-start gap-3.5">
-                    <SoulAvatar name={soul.name} src={soul.avatarUrl} size="lg" />
+                    <SoulAvatar
+                      name={soul.name}
+                      src={resolveSoulPortraitStage(soul).portraitSrc}
+                      size="lg"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <h3 className="font-display text-lg font-semibold truncate">{soul.name}</h3>

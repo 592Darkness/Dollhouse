@@ -110,8 +110,10 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
         text: sampleText,
         voiceName: targetSoul.voiceName,
         voiceStyle: targetSoul.voiceStyle,
+        vocalDelivery: targetSoul.vocalDelivery || targetSoul.voiceStyle,
         emotive: true,
         clonedVoiceProfile: targetSoul.clonedVoiceProfile,
+        voiceLanguage: targetSoul.voiceLanguage,
       });
       setPreviewAudioUrl(url);
       setAudioStage('buffering');
@@ -335,9 +337,32 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
           )}
 
           {statusMsg && (
-            <div className="rounded-xl border border-[#D94A56]/35 bg-[#D94A56]/10 px-3 py-2 text-[#F2F2F5] flex items-center gap-2">
-              <Volume2 className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
-              <span>{statusMsg}</span>
+            <div
+              role="alert"
+              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                audioStage === 'error'
+                  ? 'border-red-500/40 bg-red-950/35 text-red-200'
+                  : 'border-[#D94A56]/35 bg-[#D94A56]/10 text-[#F2F2F5]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {audioStage === 'error' ? (
+                  <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
+                )}
+                <span className="truncate">{statusMsg}</span>
+              </div>
+              {audioStage === 'error' && (
+                <button
+                  type="button"
+                  onClick={handlePreviewVoice}
+                  className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-100 text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Retry
+                </button>
+              )}
             </div>
           )}
         </div>

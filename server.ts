@@ -25,9 +25,11 @@ import {
 } from './src/utils/ssrfGuard';
 import {
   ALL_VOICE_IDS,
+  CORE_LIVE_VOICES,
   getLiveFallbackVoice,
   getVoiceMeta,
   isValidVoiceId,
+  normalizeCoreVoice,
 } from './src/constants/geminiVoices';
 
 dotenv.config();
@@ -47,10 +49,15 @@ const VALID_VOICES = ALL_VOICE_IDS;
 function ensureWavBuffer(
   base64Data: string,
   sampleRate = 24000
-): { buffer: Buffer; mimeType: string } {
+): { buffer: Buffer; rawPcmBase64: string; mimeType: string } {
   const rawBuf = Buffer.from(base64Data, 'base64');
-  if (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
-    return { buffer: rawBuf, mimeType: 'audio/wav' };
+  if (rawBuf.length >= 44 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    const pcmBuf = rawBuf.subarray(44);
+    return {
+      buffer: rawBuf,
+      rawPcmBase64: pcmBuf.toString('base64'),
+      mimeType: 'audio/wav',
+    };
   }
   const header = Buffer.alloc(44);
   const dataLen = rawBuf.length;
@@ -68,7 +75,38 @@ function ensureWavBuffer(
   header.write('data', 36);
   header.writeUInt32LE(dataLen, 40);
 
-  return { buffer: Buffer.concat([header, rawBuf]), mimeType: 'audio/wav' };
+  return {
+    buffer: Buffer.concat([header, rawBuf]),
+    rawPcmBase64: base64Data,
+    mimeType: 'audio/wav',
+  };
+}
+
+function stripWavHeaderIfPresent(base64Data: string): string {
+  const buf = Buffer.from(base64Data, 'base64');
+  if (buf.length > 44 && buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return buf.subarray(44).toString('base64');
+  }
+  return base64Data;
+}
+
+function buildTtsStylePrompt(params: {
+  voiceStyle?: string;
+  vocalDelivery?: string;
+  clonedVoiceProfile?: string;
+  voiceLanguage?: string;
+}): string {
+  const parts = [
+    params.vocalDelivery?.trim(),
+    params.voiceStyle?.trim(),
+    params.clonedVoiceProfile?.trim(),
+    params.voiceLanguage && params.voiceLanguage !== 'en-US'
+      ? `Spoken language: ${params.voiceLanguage}`
+      : '',
+  ].filter(Boolean);
+  // Deduplicate identical strings (e.g. when vocalDelivery === voiceStyle)
+  const unique = Array.from(new Set(parts));
+  return unique.join('. ');
 }
 
 const ai = new GoogleGenAI({
@@ -863,7 +901,7 @@ Return valid JSON choosing expression from ["happy","curious","thoughtful","amus
   }
 });
 
-// 8. TTS (Emotive Voice Notes + Custom Voice Design via gemini-3.8-flash-tts, Fast Playback via gemini-3.8-flash-lite-tts)
+// 8. TTS Unary (Voice Notes & Single-Clip Synthesis via gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
 app.post('/api/tts', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -873,13 +911,22 @@ app.post('/api/tts', async (req, res) => {
       return;
     }
 
-    const { text, voiceName, voiceStyle, vocalDelivery, emotive, clonedVoiceProfile } = req.body as {
+    const {
+      text,
+      voiceName,
+      voiceStyle,
+      vocalDelivery,
+      emotive,
+      clonedVoiceProfile,
+      voiceLanguage,
+    } = req.body as {
       text?: string;
       voiceName?: string;
       voiceStyle?: string;
       vocalDelivery?: string;
       emotive?: boolean;
       clonedVoiceProfile?: string;
+      voiceLanguage?: string;
     };
 
     if (!text || !text.trim()) {
@@ -887,15 +934,19 @@ app.post('/api/tts', async (req, res) => {
       return;
     }
 
-    const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1200);
-    // Exact requested voiceName locking with fallback to Kore if invalid
-    const chosenVoice = isValidVoiceId(voiceName) ? voiceName! : 'Kore';
+    const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1800);
+    const chosenVoice = normalizeCoreVoice(voiceName);
+    const combinedStyle = buildTtsStylePrompt({
+      voiceStyle,
+      vocalDelivery,
+      clonedVoiceProfile,
+      voiceLanguage,
+    });
 
-    // Valid Gemini API TTS model: gemini-2.5-flash-preview-tts
-    const candidateModels = ['gemini-2.5-flash-preview-tts'];
-
-    // Concise prompt so synthesis completes in 1-2 seconds
-    const promptText = `Speak naturally in a ${vocalDelivery || 'conversational'} tone: ${spokenText}`;
+    const useExpressive = Boolean(emotive || clonedVoiceProfile?.trim());
+    const candidateModels = useExpressive
+      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
+      : ['gemini-3.8-flash-lite-tts'];
 
     const ac = new AbortController();
     res.on('close', () => {
@@ -908,8 +959,10 @@ app.post('/api/tts', async (req, res) => {
     for (const model of candidateModels) {
       if (ac.signal.aborted) break;
       try {
-        const timeoutSignal = AbortSignal.timeout(8000);
-        const requestSignal = AbortSignal.any ? AbortSignal.any([ac.signal, timeoutSignal]) : timeoutSignal;
+        const timeoutSignal = AbortSignal.timeout(25000);
+        const requestSignal = AbortSignal.any
+          ? AbortSignal.any([ac.signal, timeoutSignal])
+          : timeoutSignal;
 
         response = await withAutoRetry(
           () =>
@@ -920,7 +973,10 @@ app.post('/api/tts', async (req, res) => {
                   role: 'user',
                   parts: [
                     {
-                      text: promptText,
+                      text: spokenText,
+                      ...(combinedStyle
+                        ? { speechMetadata: { style: combinedStyle } }
+                        : {}),
                     },
                   ],
                 },
@@ -934,7 +990,7 @@ app.post('/api/tts', async (req, res) => {
                 },
               },
             }),
-          { signal: requestSignal, maxRetries: 0 }
+          { signal: requestSignal, maxRetries: 1 }
         );
 
         if (response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data) {
@@ -942,19 +998,19 @@ app.post('/api/tts', async (req, res) => {
         }
       } catch (mErr) {
         lastErr = mErr;
+        if (ac.signal.aborted) break;
         const msg = mErr instanceof Error ? mErr.message : String(mErr);
         if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
-          res.status(429).json({ error: 'Gemini TTS quota exceeded (limit 10 requests/day). Falling back to browser speech.' });
+          res.status(429).json({
+            error: 'Gemini TTS rate limit reached. Wait a moment and tap Retry.',
+          });
           return;
         }
-        if (/404|NOT_FOUND|not found|unsupported|invalid model/i.test(msg)) {
-          continue;
+        if (/PERMISSION_DENIED|API_KEY_INVALID|403/i.test(msg)) {
+          const formatted = formatApiError(mErr);
+          res.status(formatted.status).json({ error: formatted.message });
+          return;
         }
-        if (isAbortError(mErr) || ac.signal.aborted || /timeout|timed out/i.test(msg)) {
-          lastErr = mErr;
-          continue;
-        }
-        continue;
       }
     }
 
@@ -966,23 +1022,26 @@ app.post('/api/tts', async (req, res) => {
     if (!base64Audio) {
       const msg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
       if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
-        res.status(429).json({ error: 'Gemini TTS quota exceeded (limit 10 requests/day). Falling back to browser speech.' });
+        res.status(429).json({
+          error: 'Gemini TTS rate limit reached. Wait a moment and tap Retry.',
+        });
         return;
       }
       console.warn(`[API/TTS] No audio produced. finishReason=${finishReason}, lastErr=`, lastErr);
       const isTimeout = /timeout|timed out|abort/i.test(msg);
       res.status(isTimeout ? 504 : 502).json({
-        error: `TTS generation failed (finishReason=${finishReason || 'unknown'}): ${msg || 'No audio data was produced.'}`,
+        error: msg || `TTS generation failed (finishReason=${finishReason || 'unknown'}).`,
       });
       return;
     }
 
-    const { buffer: wavBuffer } = ensureWavBuffer(base64Audio, 24000);
+    const { buffer: wavBuffer, rawPcmBase64 } = ensureWavBuffer(base64Audio, 24000);
     res.json({
       audioBase64: wavBuffer.toString('base64'),
-      rawPcmBase64: base64Audio,
+      rawPcmBase64,
       mimeType: 'audio/wav',
       sampleRate: 24000,
+      voiceName: chosenVoice,
     });
   } catch (err) {
     const formatted = formatApiError(err);
@@ -990,7 +1049,162 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
-// 8b. Real-time Voice Audition Preview (gemini-2.5-flash-preview-tts with prebuiltVoiceConfig & withAutoRetry)
+// 8a. Streaming TTS (Low-latency 24kHz PCM chunk streaming over SSE via gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts)
+app.post('/api/tts/stream', async (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+
+  const abortController = new AbortController();
+  let clientClosed = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      abortController.abort();
+    }
+  });
+
+  const sendEvent = (payload: Record<string, unknown>) => {
+    if (!clientClosed && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      sendEvent({
+        error: 'GEMINI_API_KEY is missing. Please configure it in Settings > Secrets.',
+      });
+      res.end();
+      return;
+    }
+
+    const {
+      text,
+      voiceName,
+      voiceStyle,
+      vocalDelivery,
+      emotive,
+      clonedVoiceProfile,
+      voiceLanguage,
+    } = req.body as {
+      text?: string;
+      voiceName?: string;
+      voiceStyle?: string;
+      vocalDelivery?: string;
+      emotive?: boolean;
+      clonedVoiceProfile?: string;
+      voiceLanguage?: string;
+    };
+
+    if (!text || !text.trim()) {
+      sendEvent({ error: 'Text is required for voice synthesis.' });
+      res.end();
+      return;
+    }
+
+    const spokenText = text.replace(/\s+/g, ' ').trim().slice(0, 1800);
+    const chosenVoice = normalizeCoreVoice(voiceName);
+    const combinedStyle = buildTtsStylePrompt({
+      voiceStyle,
+      vocalDelivery,
+      clonedVoiceProfile,
+      voiceLanguage,
+    });
+
+    const useExpressive = Boolean(emotive || clonedVoiceProfile?.trim());
+    const candidateModels = useExpressive
+      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
+      : ['gemini-3.8-flash-lite-tts'];
+
+    let emittedChunks = 0;
+    let lastErr: unknown = null;
+
+    for (const model of candidateModels) {
+      if (clientClosed || abortController.signal.aborted || emittedChunks > 0) break;
+      try {
+        const stream = await ttsAi.models.generateContentStream({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: spokenText,
+                  ...(combinedStyle
+                    ? { speechMetadata: { style: combinedStyle } }
+                    : {}),
+                },
+              ],
+            },
+          ],
+          config: {
+            abortSignal: abortController.signal,
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: chosenVoice },
+              },
+            },
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (clientClosed || abortController.signal.aborted) break;
+          const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+          for (const part of parts) {
+            const rawData = part?.inlineData?.data;
+            if (rawData) {
+              const pcmBase64 = stripWavHeaderIfPresent(rawData);
+              if (pcmBase64) {
+                emittedChunks += 1;
+                sendEvent({
+                  pcmBase64,
+                  sampleRate: 24000,
+                  voiceName: chosenVoice,
+                });
+              }
+            }
+          }
+        }
+      } catch (mErr) {
+        lastErr = mErr;
+        if (isAbortError(mErr) || clientClosed || abortController.signal.aborted) {
+          break;
+        }
+        const msg = mErr instanceof Error ? mErr.message : String(mErr);
+        if (/PERMISSION_DENIED|API_KEY_INVALID|403|429|RESOURCE_EXHAUSTED/i.test(msg)) {
+          break;
+        }
+      }
+    }
+
+    if (clientClosed || abortController.signal.aborted) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    if (emittedChunks === 0) {
+      const formatted = lastErr
+        ? formatApiError(lastErr)
+        : { status: 502, message: 'No audio chunks were produced by Gemini TTS.' };
+      sendEvent({ error: formatted.message });
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    sendEvent({ done: true, voiceName: chosenVoice, chunks: emittedChunks });
+    if (!res.writableEnded) res.end();
+  } catch (err) {
+    if (!isAbortError(err) && !clientClosed) {
+      const formatted = formatApiError(err);
+      sendEvent({ error: formatted.message });
+    }
+    if (!res.writableEnded) res.end();
+  }
+});
+
+// 8b. Real-time Voice Audition Preview (gemini-3.8-flash-lite-tts with prebuiltVoiceConfig & speechMetadata)
 app.post('/api/voice-preview', async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -1007,68 +1221,57 @@ app.post('/api/voice-preview', async (req, res) => {
       voiceStyle?: string;
     };
 
-    const chosenVoice = isValidVoiceId(voiceName) ? voiceName! : 'Kore';
-    const spokenText = ((text && text.trim()) || 'Hey there, listening to my voice preview.').slice(0, 400);
-    const combinedStyle = [vocalDelivery, voiceStyle].filter(Boolean).join('. ');
+    const chosenVoice = normalizeCoreVoice(voiceName);
+    const spokenText = (
+      (text && text.trim()) ||
+      getVoiceMeta(chosenVoice).sampleLine
+    ).slice(0, 400);
+    const combinedStyle = buildTtsStylePrompt({ vocalDelivery, voiceStyle });
 
     const ac = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) ac.abort();
     });
 
-    const generatePreview = async (modelName: string) => {
-      return withAutoRetry(
-        () =>
-          ttsAi.models.generateContent({
-            model: modelName,
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: spokenText,
-                    speechMetadata: {
-                      style: combinedStyle || 'Warm, natural, expressive voice',
-                    },
+    const response = await withAutoRetry(
+      () =>
+        ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: spokenText,
+                  speechMetadata: {
+                    style: combinedStyle || 'Warm, natural, expressive voice',
                   },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: chosenVoice },
                 },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: chosenVoice },
               },
             },
-          }),
-        { signal: ac.signal }
-      );
-    };
-
-    let response;
-    try {
-      response = await generatePreview('gemini-2.5-flash-preview-tts');
-    } catch (primaryErr) {
-      const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-      if (/not found|404|unsupported model/i.test(msg)) {
-        response = await generatePreview('gemini-3.8-flash-lite-tts');
-      } else {
-        throw primaryErr;
-      }
-    }
+          },
+        }),
+      { signal: ac.signal, maxRetries: 1 }
+    );
 
     const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!base64Audio) {
-      res.status(500).json({ error: 'No audio data was generated.' });
+      res.status(502).json({ error: 'No audio data was generated by Gemini TTS.' });
       return;
     }
 
-    const { buffer: wavBuffer } = ensureWavBuffer(base64Audio, 24000);
+    const { buffer: wavBuffer, rawPcmBase64 } = ensureWavBuffer(base64Audio, 24000);
     res.json({
       audioBase64: wavBuffer.toString('base64'),
-      rawPcmBase64: base64Audio,
+      rawPcmBase64,
       mimeType: 'audio/wav',
       sampleRate: 24000,
       voiceName: chosenVoice,
@@ -1138,7 +1341,7 @@ app.post('/api/voice-clone-analyze', async (req, res) => {
     );
 
     const parsed = JSON.parse((profileRes.text || '{}').trim());
-    if (!VALID_VOICES.has(parsed.voiceName)) parsed.voiceName = 'Kore';
+    parsed.voiceName = normalizeCoreVoice(parsed.voiceName);
     res.json(parsed);
   } catch (err) {
     const formatted = formatApiError(err);
@@ -1285,7 +1488,14 @@ IMPORTANT: They text strictly like a real human on WhatsApp/iMessage—NEVER use
       { signal: ac.signal }
     );
 
-    res.json(JSON.parse((response.text || '{}').trim()));
+    const parsed = parseStructuredJsonObject(response);
+    if (!parsed || typeof parsed.name !== 'string' || !parsed.name.trim()) {
+      res.status(502).json({
+        error: 'Soul Architect returned an empty response. Please try again.',
+      });
+      return;
+    }
+    res.json(parsed);
   } catch (err) {
     const formatted = formatApiError(err);
     res.status(formatted.status).json({ error: formatted.message });
@@ -1425,18 +1635,12 @@ const FULL_SOUL_RESPONSE_SCHEMA = {
   },
   required: [
     'name',
-    'aliases',
-    'agePresence',
     'tagline',
     'pronouns',
     'relationship',
     'category',
     'appearance',
     'backstory',
-    'worldview',
-    'astrologySign',
-    'temperament',
-    'shadowTraits',
     'keyMemories',
     'responseDirective',
     'exampleMessage',
@@ -1456,46 +1660,94 @@ const FULL_SOUL_RESPONSE_SCHEMA = {
   ],
 };
 
-async function generateStructuredSoulWithRetry(contents: string, signal: AbortSignal) {
-  const callModel = (model: string, thinkingLevel: ThinkingLevel) =>
-    ai.models.generateContent({
+function stripJsonCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced?.[1]) return fenced[1].trim();
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
+function parseStructuredJsonObject(response: {
+  text?: string;
+  candidates?: Array<{
+    finishReason?: unknown;
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+  }>;
+  promptFeedback?: { blockReason?: unknown };
+}): Record<string, unknown> | null {
+  const raw = extractResponseText(response);
+  if (!raw || !raw.trim()) return null;
+  try {
+    const cleaned = stripJsonCodeFences(raw);
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function generateStructuredSoulWithRetry(
+  contents: string,
+  signal: AbortSignal
+): Promise<Record<string, unknown>> {
+  const callModel = async (
+    model: string,
+    thinkingLevel: ThinkingLevel,
+    withSchema: boolean
+  ): Promise<Record<string, unknown>> => {
+    const response = await ai.models.generateContent({
       model,
-      contents,
+      contents: withSchema
+        ? contents
+        : `${contents}\n\nReturn a single valid JSON object containing all requested Soul fields (including "name", "tagline", "backstory", "greeting", "exampleMessage", "systemPromptOverride", "voiceName", "traits", "interests", "psychology", "cadence", "avatarConfig", "proactive", and "mindMap").`,
       config: {
         abortSignal: signal,
         thinkingConfig: { thinkingLevel },
         responseMimeType: 'application/json',
-        responseSchema: FULL_SOUL_RESPONSE_SCHEMA,
+        ...(withSchema ? { responseSchema: FULL_SOUL_RESPONSE_SCHEMA } : {}),
       },
     });
 
-  try {
-    return await callModel('gemini-4-hydrogen', ThinkingLevel.LOW);
-  } catch (err) {
-    if (isAbortError(err) || signal.aborted) {
-      throw err;
+    const parsed = parseStructuredJsonObject(response);
+    if (!parsed || typeof parsed.name !== 'string' || !parsed.name.trim()) {
+      const reason =
+        response.candidates?.[0]?.finishReason ||
+        response.promptFeedback?.blockReason ||
+        'empty_output';
+      throw new Error(`Model ${model} returned empty or incomplete Soul JSON (${String(reason)}).`);
     }
-    const status =
-      err && typeof err === 'object'
-        ? Number(
-            (err as { status?: unknown; statusCode?: unknown }).status ??
-              (err as { statusCode?: unknown }).statusCode ??
-              0
-          )
-        : 0;
-    const msg = err instanceof Error ? err.message : String(err);
-    const shouldFallback =
-      status === 429 ||
-      status === 404 ||
-      /not found|404|unsupported model|RESOURCE_EXHAUSTED|429|rate limit|quota/i.test(msg);
+    return parsed;
+  };
 
-    if (shouldFallback) {
+  try {
+    return await callModel('gemini-4-hydrogen', ThinkingLevel.LOW, true);
+  } catch (primaryErr) {
+    if (isAbortError(primaryErr) || signal.aborted || isAuthError(primaryErr)) {
+      throw primaryErr;
+    }
+
+    try {
       return await withAutoRetry(
-        () => callModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL),
-        { signal, maxRetries: 2 }
+        () => callModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL, true),
+        { signal, maxRetries: 1 }
+      );
+    } catch (fallbackErr) {
+      if (isAbortError(fallbackErr) || signal.aborted || isAuthError(fallbackErr)) {
+        throw fallbackErr;
+      }
+      return await withAutoRetry(
+        () => callModel(DEFAULT_CHAT_MODEL, ThinkingLevel.MINIMAL, false),
+        { signal, maxRetries: 1 }
       );
     }
-    throw err;
   }
 }
 
@@ -1547,7 +1799,7 @@ STRICT OUTPUT REQUIREMENTS:
 1. Build a deeply coherent, lived-in person with believable contradictions (public mask vs. private shadow, vices vs. standards, attachment style vs. boundaries).
 2. NO asterisks (*actions*), NO roleplay prose, NO AI assistant phrasing ("How can I help?") in greeting, exampleMessage, or systemPromptOverride. They text like a real person on WhatsApp/iMessage.
 3. Valid enum values ONLY:
-   - voiceName: any official Gemini voice from the 30-voice catalog (e.g. "Sulafat" | "Algieba" | "Despina" | "Vindemiatrix" | "Enceladus" | "Aoede" | "Leda" | "Zephyr" | "Puck" | "Fenrir" | "Kore" | "Charon" | "Orus")
+   - voiceName: strictly one of the 8 core Gemini voices ("Aoede" | "Charon" | "Fenrir" | "Kore" | "Leda" | "Orus" | "Puck" | "Zephyr")
    - cadence.capitalization: "natural" | "lowercase" | "expressive_caps" | "proper"
    - cadence.punctuation: "casual_minimal" | "standard" | "ellipses_dashes" | "sharp_periods"
    - cadence.slangLevel: "none" | "subtle" | "moderate" | "heavy"
@@ -1562,8 +1814,8 @@ STRICT OUTPUT REQUIREMENTS:
    - dynamism: number between 0.35 and 0.95
 4. systemPromptOverride must weave their worldview, attachment wiring, vices, triggers, non-negotiable boundaries, and texting cadence into a seamless, non-robotic first-person behavioral blueprint (never a bulleted robot checklist).`;
 
-    const response = await generateStructuredSoulWithRetry(promptText, ac.signal);
-    res.json(JSON.parse((response.text || '{}').trim()));
+    const soulPayload = await generateStructuredSoulWithRetry(promptText, ac.signal);
+    res.json(soulPayload);
   } catch (err) {
     if (isAbortError(err)) {
       if (!res.writableEnded) res.end();
@@ -1622,10 +1874,10 @@ SYNTHESIS INSTRUCTIONS:
 3. Write a deeply cohesive, non-robotic systemPromptOverride that tells the model how to inhabit this human cleanly in real-time texts without sounding clinical or scripted.
 4. ZERO asterisks (*actions*) or roleplay formatting in greeting, exampleMessage, or systemPromptOverride.
 5. Pre-seed the 6-layer mindMap (coreBeliefs, emotionalTrajectory, activeGoals, relationshipDynamic, openThreads, learnedFacts) directly from their interview answers.
-6. Strictly use valid enum strings for voiceName (from the 30 official Gemini voices, e.g. "Sulafat"|"Despina"|"Enceladus"|"Zephyr"|"Kore"|"Charon"|"Fenrir"), cadence fields, and avatarConfig fields + valid hex colors and HH:MM quiet/sleep times.`;
+6. Strictly use valid enum strings for voiceName (strictly one of the 8 core voices: "Aoede"|"Charon"|"Fenrir"|"Kore"|"Leda"|"Orus"|"Puck"|"Zephyr"), cadence fields, and avatarConfig fields + valid hex colors and HH:MM quiet/sleep times.`;
 
-    const response = await generateStructuredSoulWithRetry(promptText, ac.signal);
-    res.json(JSON.parse((response.text || '{}').trim()));
+    const soulPayload = await generateStructuredSoulWithRetry(promptText, ac.signal);
+    res.json(soulPayload);
   } catch (err) {
     if (isAbortError(err)) {
       if (!res.writableEnded) res.end();
@@ -2224,44 +2476,11 @@ liveCallWss.on('connection', (clientWs, req) => {
       ]);
     };
 
-    const targetVoice = activeVoiceName;
-    const fallbackTwin = getLiveFallbackVoice(targetVoice);
-
-    const tryConnectWithFallback = async (model: string): Promise<Awaited<ReturnType<typeof liveAi.live.connect>>> => {
-      try {
-        return await connectWithModelAndVoice(model, targetVoice);
-      } catch (voiceErr) {
-        const msg = voiceErr instanceof Error ? voiceErr.message : String(voiceErr);
-        // Smart Compatibility Guard: If Live WebSocket rejects extended voice name, retry with mapped core Live twin
-        if (targetVoice !== fallbackTwin) {
-          console.warn(`[GeminiLive Guard] Voice "${targetVoice}" failed handshake (${msg}). Retrying with core twin "${fallbackTwin}"...`);
-          if (!closed && clientWs.readyState === WebSocket.OPEN) {
-            clientWs.send(
-              JSON.stringify({
-                notice: `Voice "${targetVoice}" retrying with core Live twin "${fallbackTwin}".`,
-                voiceFallback: fallbackTwin,
-                originalVoice: targetVoice,
-              })
-            );
-          }
-          activeVoiceName = fallbackTwin;
-          return await connectWithModelAndVoice(model, fallbackTwin);
-        }
-        throw voiceErr;
-      }
-    };
+    const targetVoice = normalizeCoreVoice(activeVoiceName);
+    activeVoiceName = targetVoice;
 
     try {
-      try {
-        session = await tryConnectWithFallback('gemini-4-live');
-      } catch (primaryErr) {
-        const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-        if (/not found|404|unsupported model/i.test(msg)) {
-          session = await tryConnectWithFallback('gemini-3.8-live');
-        } else {
-          throw primaryErr;
-        }
-      }
+      session = await connectWithModelAndVoice('gemini-4-live', targetVoice);
 
       if (closed) {
         try {
@@ -2320,7 +2539,7 @@ liveCallWss.on('connection', (clientWs, req) => {
         clearTimeout(initFallbackTimer);
         if (msg.soulName) activeSoulName = msg.soulName;
         if (msg.userName) activeUserName = msg.userName;
-        if (msg.voiceName && VALID_VOICES.has(msg.voiceName)) activeVoiceName = msg.voiceName;
+        if (msg.voiceName) activeVoiceName = normalizeCoreVoice(msg.voiceName);
         if (msg.language) activeLanguage = msg.language;
         if (msg.systemInstruction) activeSystemInstruction = msg.systemInstruction;
         void startUpstreamLiveSession();

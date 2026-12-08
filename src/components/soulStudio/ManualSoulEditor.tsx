@@ -55,9 +55,17 @@ import {
   normalizeSoulDraft,
   type SoulDraft,
 } from '../../utils/soulCreationEngine';
+import {
+  DEFAULT_EYE_Y,
+  DEFAULT_MOUTH_Y,
+  STARTER_PORTRAITS,
+  resolveSoulPortraitStage,
+} from '../../data/starterPortraits';
+import { uploadOrCompressPortrait } from '../../utils/assetUpload';
 import { BUILTIN_VRM_PRESETS } from '../../utils/vrmAvatarHelpers';
 import { ConfirmModal } from '../ConfirmModal';
 import { HelpTip } from '../HelpTip';
+import { LivingPortraitStage } from '../LivingPortraitStage';
 import { PermissionsMatrixPanel } from '../PermissionsMatrixPanel';
 import { SoulAvatar } from '../SoulAvatar';
 import { ThreeAvatarScene, type ThreeAvatarHandle, type VrmStatusInfo } from '../ThreeAvatarScene';
@@ -239,22 +247,37 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
     }));
   };
 
+  const [uploadingPortrait, setUploadingPortrait] = useState(false);
+  const [showPortraitGuides, setShowPortraitGuides] = useState(false);
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    const remoteUrl = await tryUploadSoulAsset('avatars', file, file.name);
-    if (remoteUrl) {
-      setForm((prev) => ({ ...prev, avatarUrl: remoteUrl }));
-      return;
+    setUploadingPortrait(true);
+    setErrorMsg(null);
+    try {
+      const result = await uploadOrCompressPortrait(file, {
+        soulId: existingSoul?.id,
+      });
+      setForm((prev) => ({
+        ...prev,
+        avatarUrl: result.url,
+        avatarConfig: {
+          ...prev.avatarConfig,
+          avatarMode: '2.5d',
+          portraitUrl: result.url,
+          eyeY: prev.avatarConfig.eyeY ?? DEFAULT_EYE_Y,
+          mouthY: prev.avatarConfig.mouthY ?? DEFAULT_MOUTH_Y,
+        },
+      }));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to upload portrait image.'
+      );
+    } finally {
+      setUploadingPortrait(false);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setForm((prev) => ({ ...prev, avatarUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleVrmFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -269,7 +292,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
     setVrmUrlInput(blobUrl);
     setForm((p) => ({
       ...p,
-      avatarConfig: { ...p.avatarConfig, vrmUrl: blobUrl },
+      avatarConfig: { ...p.avatarConfig, vrmUrl: blobUrl, avatarMode: '3d' },
     }));
 
     const remoteUrl = await tryUploadSoulAsset('vrm', file, file.name);
@@ -279,7 +302,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       setVrmUrlInput(remoteUrl);
       setForm((p) => ({
         ...p,
-        avatarConfig: { ...p.avatarConfig, vrmUrl: remoteUrl },
+        avatarConfig: { ...p.avatarConfig, vrmUrl: remoteUrl, avatarMode: '3d' },
       }));
     }
   };
@@ -334,8 +357,10 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
         text: sample,
         voiceName: form.voiceName,
         voiceStyle: form.voiceStyle,
+        vocalDelivery: form.vocalDelivery || form.voiceStyle,
         emotive: true,
         clonedVoiceProfile: form.clonedVoiceProfile,
+        voiceLanguage: form.voiceLanguage,
       });
       setVoicePlayState('buffering');
       const audio = new Audio(audioUrl);
@@ -1456,15 +1481,23 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <SoulAvatar name={form.name || 'Soul'} src={form.avatarUrl} size="lg" />
+                  <SoulAvatar
+                    name={form.name || 'Soul'}
+                    src={resolveSoulPortraitStage(form as Soul).portraitSrc}
+                    size="lg"
+                  />
                   <div className="flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Upload Portrait</span>
+                        {uploadingPortrait ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{uploadingPortrait ? 'Processing…' : 'Upload Portrait'}</span>
                         <input
                           type="file"
-                          accept="image/*"
+                          accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                           onChange={handleImageUpload}
                           className="hidden"
                         />
@@ -1472,7 +1505,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       {form.avatarUrl && (
                         <button
                           type="button"
-                          onClick={() => setForm((p) => ({ ...p, avatarUrl: '' }))}
+                          onClick={() =>
+                            setForm((p) => ({
+                              ...p,
+                              avatarUrl: '',
+                              avatarConfig: { ...p.avatarConfig, portraitUrl: undefined },
+                            }))
+                          }
                           className="text-xs text-[#71717A] hover:text-[#D94A56]"
                         >
                           Clear Portrait
@@ -1482,7 +1521,16 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                     <input
                       type="url"
                       value={form.avatarUrl.startsWith('data:') ? '' : form.avatarUrl}
-                      onChange={(e) => setForm((p) => ({ ...p, avatarUrl: e.target.value }))}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          avatarUrl: e.target.value,
+                          avatarConfig: {
+                            ...p.avatarConfig,
+                            portraitUrl: e.target.value.trim() || undefined,
+                          },
+                        }))
+                      }
                       placeholder="Or paste portrait image URL"
                       aria-label="Portrait image URL"
                       className={inputClass}
@@ -1508,22 +1556,213 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
               </div>
 
-              {/* 3D VRM Avatar Studio */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Palette className="w-4 h-4 text-[#D94A56]" />
-                    <h3 className="text-sm font-semibold text-white">3D VRM Rig &amp; Procedural Stage</h3>
-                  </div>
-                  <HelpTip
-                    title="3D VRM Avatar Loader"
-                    body="Upload a local .vrm character file, paste a VRM URL, or customize the built-in procedural 3D studio avatar."
-                  />
-                </div>
+              {/* 2.5D Living Portrait & 3D VRM Avatar Studio */}
+              {(() => {
+                const editorStage = resolveSoulPortraitStage(form as Soul);
+                return (
+                  <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Palette className="w-4 h-4 text-[#D94A56]" />
+                        <h3 className="text-sm font-semibold text-white">
+                          {editorStage.mode === '2.5d'
+                            ? '2.5D Living Portrait Stage'
+                            : '3D VRM Rig & Procedural Stage'}
+                        </h3>
+                      </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-                  <div className="space-y-3">
-                    <div className="h-72 rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B] relative">
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1 p-1 rounded-xl border border-[#27272F] bg-[#09090B]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((p) => ({
+                                ...p,
+                                avatarConfig: { ...p.avatarConfig, avatarMode: '2.5d' },
+                              }))
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                              editorStage.mode === '2.5d'
+                                ? 'bg-[#D94A56] text-white'
+                                : 'text-[#A1A1AA] hover:text-white'
+                            }`}
+                          >
+                            2.5D Living Portrait
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((p) => ({
+                                ...p,
+                                avatarConfig: { ...p.avatarConfig, avatarMode: '3d' },
+                              }))
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                              editorStage.mode === '3d'
+                                ? 'bg-[#D94A56] text-white'
+                                : 'text-[#A1A1AA] hover:text-white'
+                            }`}
+                          >
+                            3D .vrm Model
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {editorStage.mode === '2.5d' ? (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                        <div className="lg:col-span-5 space-y-3">
+                          <div className="aspect-[4/5] w-full rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B]">
+                            <LivingPortraitStage
+                              name={form.name || 'Soul'}
+                              portraitSrc={editorStage.portraitSrc}
+                              fallbackSrc={editorStage.starterPreset.imageSrc}
+                              accentColor={editorStage.accentColor}
+                              eyeY={editorStage.eyeY}
+                              mouthY={editorStage.mouthY}
+                              interactive
+                              showGuides={showPortraitGuides}
+                              className="h-full w-full"
+                            />
+                          </div>
+
+                          <div
+                            className="rounded-xl border border-[#27272F] bg-[#09090B] p-3 space-y-2.5 text-xs"
+                            onPointerEnter={() => setShowPortraitGuides(true)}
+                            onPointerLeave={() => setShowPortraitGuides(false)}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold text-[#E4E4EC]">
+                                Eye &amp; Mouth Alignment
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setForm((p) => ({
+                                    ...p,
+                                    avatarConfig: {
+                                      ...p.avatarConfig,
+                                      eyeY: editorStage.starterPreset.eyeY,
+                                      mouthY: editorStage.starterPreset.mouthY,
+                                    },
+                                  }))
+                                }
+                                className="text-[11px] text-[#D94A56] hover:underline"
+                              >
+                                Reset
+                              </button>
+                            </div>
+                            <label className="block space-y-1">
+                              <div className="flex justify-between text-[11px] text-[#A1A1AA]">
+                                <span>Eye Blink (eyeY)</span>
+                                <span className="font-mono-tabular text-white">
+                                  {Math.round(editorStage.eyeY * 100)}%
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0.22}
+                                max={0.56}
+                                step={0.01}
+                                value={editorStage.eyeY}
+                                onChange={(e) =>
+                                  setForm((p) => ({
+                                    ...p,
+                                    avatarConfig: {
+                                      ...p.avatarConfig,
+                                      eyeY: parseFloat(e.target.value),
+                                    },
+                                  }))
+                                }
+                                className="w-full accent-[#D94A56]"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <div className="flex justify-between text-[11px] text-[#A1A1AA]">
+                                <span>Mouth Speech (mouthY)</span>
+                                <span className="font-mono-tabular text-white">
+                                  {Math.round(editorStage.mouthY * 100)}%
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0.42}
+                                max={0.76}
+                                step={0.01}
+                                value={editorStage.mouthY}
+                                onChange={(e) =>
+                                  setForm((p) => ({
+                                    ...p,
+                                    avatarConfig: {
+                                      ...p.avatarConfig,
+                                      mouthY: parseFloat(e.target.value),
+                                    },
+                                  }))
+                                }
+                                className="w-full accent-[#D94A56]"
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        <div className="lg:col-span-7 space-y-2.5">
+                          <div className="text-xs text-[#A1A1AA]">
+                            Starter Portrait Vault (or upload a custom portrait above)
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            {STARTER_PORTRAITS.map((preset) => {
+                              const selected =
+                                !editorStage.isCustomPortrait &&
+                                editorStage.starterPreset.id === preset.id;
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((p) => ({
+                                      ...p,
+                                      avatarUrl: '',
+                                      avatarConfig: {
+                                        ...p.avatarConfig,
+                                        avatarMode: '2.5d',
+                                        portraitUrl: undefined,
+                                        starterPortraitId: preset.id,
+                                        eyeY: preset.eyeY,
+                                        mouthY: preset.mouthY,
+                                      },
+                                    }))
+                                  }
+                                  className={`text-left rounded-xl overflow-hidden border bg-[#09090B] transition-colors ${
+                                    selected
+                                      ? 'border-[#D94A56] ring-1 ring-[#D94A56]/60'
+                                      : 'border-[#27272F] hover:border-[#525263]'
+                                  }`}
+                                >
+                                  <div className="aspect-[4/5] w-full overflow-hidden">
+                                    <img
+                                      src={preset.imageSrc}
+                                      alt={preset.label}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </div>
+                                  <div className="p-2">
+                                    <div className="text-[11px] font-semibold text-white truncate">
+                                      {preset.label}
+                                    </div>
+                                    <div className="text-[10px] text-[#71717A] truncate">
+                                      {preset.vibe}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                        <div className="space-y-3">
+                          <div className="h-72 rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B] relative">
                       <ThreeAvatarScene
                         ref={studioThreeRef}
                         config={form.avatarConfig}
@@ -1830,7 +2069,10 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                     </div>
                   </div>
                 </div>
-              </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <VoiceAuditionSelector
                 selectedVoice={form.voiceName}

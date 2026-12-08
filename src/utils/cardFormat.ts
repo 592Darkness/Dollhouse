@@ -296,6 +296,20 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
   const room = cleanStr(rawAvatar.room);
   const expression = cleanStr(rawAvatar.expression);
   const vrmUrl = cleanStr(rawAvatar.vrmUrl ?? pick('vrmUrl'));
+  const portraitUrl = cleanStr(rawAvatar.portraitUrl);
+  const starterPortraitId = cleanStr(rawAvatar.starterPortraitId);
+  const avatarMode =
+    rawAvatar.avatarMode === '2.5d' || rawAvatar.avatarMode === '3d'
+      ? rawAvatar.avatarMode
+      : undefined;
+  const eyeY =
+    typeof rawAvatar.eyeY === 'number' && Number.isFinite(rawAvatar.eyeY)
+      ? Math.min(0.65, Math.max(0.18, rawAvatar.eyeY))
+      : undefined;
+  const mouthY =
+    typeof rawAvatar.mouthY === 'number' && Number.isFinite(rawAvatar.mouthY)
+      ? Math.min(0.82, Math.max(0.38, rawAvatar.mouthY))
+      : undefined;
 
   const rawProactive = asObj(pick('proactive'));
   const sleepStart = cleanStr(rawProactive.sleepStart, '00:00');
@@ -372,6 +386,11 @@ export function parseImportedCard(rawJson: string): ParsedImportedCardPayload {
         ? expression
         : 'happy') as ExpressionState,
       ...(vrmUrl ? { vrmUrl } : {}),
+      ...(avatarMode ? { avatarMode } : {}),
+      ...(portraitUrl ? { portraitUrl } : {}),
+      ...(starterPortraitId ? { starterPortraitId } : {}),
+      ...(eyeY !== undefined ? { eyeY } : {}),
+      ...(mouthY !== undefined ? { mouthY } : {}),
     },
     proactive: {
       actOnItsOwn: Boolean(rawProactive.actOnItsOwn),

@@ -381,6 +381,7 @@ export async function synthesizeSoulVoice(params: {
   vocalDelivery?: string;
   emotive?: boolean;
   clonedVoiceProfile?: string;
+  voiceLanguage?: string;
   signal?: AbortSignal;
 }): Promise<string> {
   const { signal, ...body } = params;
@@ -395,6 +396,88 @@ export async function synthesizeSoulVoice(params: {
     { signal }
   );
   return `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
+}
+
+export async function streamSoulVoice(params: {
+  text: string;
+  voiceName: string;
+  voiceStyle: string;
+  vocalDelivery?: string;
+  emotive?: boolean;
+  clonedVoiceProfile?: string;
+  voiceLanguage?: string;
+  signal?: AbortSignal;
+  onChunk: (pcmBase64: string, sampleRate: number) => void;
+}): Promise<void> {
+  const { signal, onChunk, ...body } = params;
+  const response = await fetch('/api/tts/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok || !response.body) {
+    let errText = `Voice stream failed (${response.status})`;
+    try {
+      const json = (await response.json()) as { error?: string };
+      if (json.error) errText = json.error;
+    } catch {
+      // ignore non-json error body
+    }
+    throw new FatalApiError(errText, response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let receivedAudio = false;
+
+  const processBlock = (block: string) => {
+    const dataLine = block
+      .split(/\r?\n/)
+      .find((line) => line.startsWith('data: '));
+    if (!dataLine) return;
+
+    const payload = JSON.parse(dataLine.slice(6)) as {
+      pcmBase64?: string;
+      sampleRate?: number;
+      done?: boolean;
+      error?: string;
+    };
+
+    if (payload.error) {
+      throw new FatalApiError(payload.error);
+    }
+
+    if (payload.pcmBase64) {
+      receivedAudio = true;
+      onChunk(payload.pcmBase64, payload.sampleRate || 24000);
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const block of buffer.split(/\r?\n\r?\n/)) {
+          if (block.trim()) processBlock(block);
+        }
+      }
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split(/\r?\n\r?\n/);
+    buffer = blocks.pop() ?? '';
+    for (const block of blocks) {
+      if (block.trim()) processBlock(block);
+    }
+  }
+
+  if (!receivedAudio && !signal?.aborted) {
+    throw new FatalApiError('No audio chunks were returned by Gemini TTS.');
+  }
 }
 
 export interface VoicePreviewResult {

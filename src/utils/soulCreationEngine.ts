@@ -16,7 +16,7 @@ import {
   type TextSlangLevel,
   type VoiceName,
 } from '../types/soul';
-import { isValidVoiceId } from '../constants/geminiVoices';
+import { isValidVoiceId, normalizeCoreVoice } from '../constants/geminiVoices';
 import { createEmptyMindMap, normalizeMindMap } from './mindMapEngine';
 
 export type SoulDraft = Omit<Soul, 'id' | 'createdAt' | 'updatedAt'> & { id?: string };
@@ -256,8 +256,10 @@ export function normalizeGeneratedSoulPayload(
     signatureMannerisms: asCleanStr(rawCadence.signatureMannerisms),
   };
 
-  const rawVoice = asCleanStr(raw.voiceName) as VoiceName;
-  const voiceName: VoiceName = isValidVoiceId(rawVoice) ? rawVoice : 'Kore';
+  const rawVoice = asCleanStr(raw.voiceName);
+  const voiceName: VoiceName = isValidVoiceId(rawVoice)
+    ? normalizeCoreVoice(rawVoice)
+    : normalizeCoreVoice(rawVoice);
 
   const rawAvatar =
     raw.avatarConfig && typeof raw.avatarConfig === 'object'
@@ -368,6 +370,21 @@ export function normalizeGeneratedSoulPayload(
       expression: (VALID_EXPRESSIONS.has(expression)
         ? expression
         : 'neutral') as Soul['avatarConfig']['expression'],
+      ...(rawAvatar.avatarMode === '2.5d' || rawAvatar.avatarMode === '3d'
+        ? { avatarMode: rawAvatar.avatarMode }
+        : {}),
+      ...(asCleanStr(rawAvatar.portraitUrl)
+        ? { portraitUrl: asCleanStr(rawAvatar.portraitUrl) }
+        : {}),
+      ...(asCleanStr(rawAvatar.starterPortraitId)
+        ? { starterPortraitId: asCleanStr(rawAvatar.starterPortraitId) }
+        : {}),
+      ...(typeof rawAvatar.eyeY === 'number' && Number.isFinite(rawAvatar.eyeY)
+        ? { eyeY: Math.min(0.65, Math.max(0.18, rawAvatar.eyeY)) }
+        : {}),
+      ...(typeof rawAvatar.mouthY === 'number' && Number.isFinite(rawAvatar.mouthY)
+        ? { mouthY: Math.min(0.82, Math.max(0.38, rawAvatar.mouthY)) }
+        : {}),
     },
     proactive: {
       ...base.proactive,

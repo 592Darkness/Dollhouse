@@ -23,6 +23,8 @@ export type OutfitPreset = 'knit' | 'blazer' | 'hoodie' | 'linen';
 export type AccessoryPreset = 'none' | 'glasses' | 'headphones';
 export type RoomPreset = 'studio' | 'cafe' | 'conservatory' | 'loft';
 
+export type AvatarStageMode = '2.5d' | '3d';
+
 export interface AvatarConfig {
   hairColor: string;
   skinTone: string;
@@ -32,6 +34,11 @@ export interface AvatarConfig {
   room: RoomPreset;
   expression: ExpressionState;
   vrmUrl?: string;
+  avatarMode?: AvatarStageMode;
+  portraitUrl?: string;
+  starterPortraitId?: string;
+  eyeY?: number;
+  mouthY?: number;
 }
 
 export interface SoulTrait {

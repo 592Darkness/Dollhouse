@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface SoulAvatarProps {
   name: string;
@@ -44,6 +44,10 @@ export const SoulAvatar: React.FC<SoulAvatarProps> = ({
   className = '',
 }) => {
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
 
   if (!src || imgError) {
     return (

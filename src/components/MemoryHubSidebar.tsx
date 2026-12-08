@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Brain,
   Camera,
   Film,
+  ImagePlus,
+  Loader2,
   Lock,
   Pin,
   Plus,
@@ -24,10 +26,14 @@ import {
   type SoulServicePermissions,
   type UserPersona,
 } from '../types/soul';
+import { resolveSoulPortraitStage } from '../data/starterPortraits';
+import { uploadOrCompressPortrait } from '../utils/assetUpload';
 import { HelpTip } from './HelpTip';
+import { LivingPortraitStage } from './LivingPortraitStage';
 import { MindMapInspector } from './MindMapInspector';
 import { PermissionsMatrixPanel } from './PermissionsMatrixPanel';
 import { SoulAvatar } from './SoulAvatar';
+import { ThreeAvatarScene } from './ThreeAvatarScene';
 
 interface MemoryHubSidebarProps {
   soul: Soul | null;
@@ -79,6 +85,36 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
   const [newMemText, setNewMemText] = useState('');
   const [newMemTier, setNewMemTier] = useState<MemoryTier>('long');
   const [newMemCat, setNewMemCat] = useState<MemoryCategory>('fact');
+  const [uploadingPortrait, setUploadingPortrait] = useState(false);
+  const [portraitUploadError, setPortraitUploadError] = useState<string | null>(null);
+  const drawerPortraitInputRef = useRef<HTMLInputElement | null>(null);
+
+  const stageInfo = useMemo(() => resolveSoulPortraitStage(soul), [soul]);
+
+  const handleDrawerPortraitUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !soul) return;
+    e.target.value = '';
+    setPortraitUploadError(null);
+    setUploadingPortrait(true);
+    try {
+      const result = await uploadOrCompressPortrait(file, { soulId: soul.id });
+      onUpdateSoulPatch(soul.id, {
+        avatarUrl: result.url,
+        avatarConfig: {
+          ...soul.avatarConfig,
+          avatarMode: '2.5d',
+          portraitUrl: result.url,
+        },
+      });
+    } catch (err) {
+      setPortraitUploadError(
+        err instanceof Error ? err.message : 'Could not upload portrait.'
+      );
+    } finally {
+      setUploadingPortrait(false);
+    }
+  };
 
   const soulMemories = useMemo(() => {
     if (!soul) return [];
@@ -157,8 +193,65 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
       ) : (
         <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
           <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3.5 space-y-3">
+            {/* Live 2.5D Portrait or 3D Stage Card */}
+            <div className="relative h-52 w-full rounded-xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#0B0B0F]">
+              {stageInfo.mode === '3d' ? (
+                <ThreeAvatarScene
+                  config={soul.avatarConfig}
+                  moodCueText={soul.mindMap?.emotionalTrajectory}
+                  interactive
+                  className="h-full w-full"
+                />
+              ) : (
+                <LivingPortraitStage
+                  name={soul.name}
+                  portraitSrc={stageInfo.portraitSrc}
+                  fallbackSrc={stageInfo.starterPreset.imageSrc}
+                  accentColor={stageInfo.accentColor}
+                  eyeY={stageInfo.eyeY}
+                  mouthY={stageInfo.mouthY}
+                  interactive
+                  className="h-full w-full"
+                />
+              )}
+              <div className="absolute inset-x-2.5 bottom-2.5 z-10 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-[#F2F2F5] truncate">
+                  {stageInfo.mode === '3d'
+                    ? '3D VRM Stage'
+                    : stageInfo.isCustomPortrait
+                      ? 'Custom Portrait'
+                      : stageInfo.starterPreset.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => drawerPortraitInputRef.current?.click()}
+                  disabled={uploadingPortrait}
+                  className="px-2.5 py-1 rounded-lg bg-[#16161B]/90 border border-[#272730] hover:border-[#D94A56] text-[11px] font-semibold text-[#F2F2F5] flex items-center gap-1 shrink-0"
+                >
+                  {uploadingPortrait ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-3 h-3 text-[#D94A56]" />
+                  )}
+                  <span>{uploadingPortrait ? 'Saving…' : 'Upload'}</span>
+                </button>
+                <input
+                  ref={drawerPortraitInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                  onChange={handleDrawerPortraitUpload}
+                  className="hidden"
+                />
+              </div>
+            </div>
+            {portraitUploadError && (
+              <p role="alert" className="text-[11px] text-red-400">
+                {portraitUploadError}
+              </p>
+            )}
+
             <div className="flex items-start gap-3">
-              <SoulAvatar name={soul.name} src={soul.avatarUrl} size="md" />
+              <SoulAvatar name={soul.name} src={stageInfo.portraitSrc} size="md" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
                   <h3 className="font-display text-sm font-semibold truncate">{soul.name}</h3>
@@ -167,7 +260,7 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
                     onClick={() => onOpenSoulEditor(soul)}
                     className="text-[11px] font-semibold text-[#D94A56] hover:underline shrink-0"
                   >
-                    Studio
+                    Edit Soul
                   </button>
                 </div>
                 <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
@@ -438,7 +531,7 @@ export const MemoryHubSidebar: React.FC<MemoryHubSidebarProps> = ({
                 className="min-h-[36px] px-2.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-[#16161B] hover:border-[#D94A56] font-semibold flex items-center justify-center gap-1.5"
               >
                 <Camera className="w-3.5 h-3.5 text-[#D94A56]" />
-                3D Studio
+                Avatar Studio
               </button>
               <button
                 type="button"

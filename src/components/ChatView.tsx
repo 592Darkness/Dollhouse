@@ -102,10 +102,12 @@ import {
   type RetryStatusInfo,
 } from '../services/geminiClient';
 import { uid } from '../hooks/useSoulEngineStore';
+import { resolveSoulPortraitStage } from '../data/starterPortraits';
+import { uploadOrCompressPortrait } from '../utils/assetUpload';
 import { ActionProposalCard } from './ActionProposalCard';
 import { ConfirmModal } from './ConfirmModal';
 import { HelpTip } from './HelpTip';
-import { Live2DSprite } from './Live2DSprite';
+import { LivingPortraitStage } from './LivingPortraitStage';
 import { SoulAvatar } from './SoulAvatar';
 import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
@@ -254,9 +256,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const coupleInputRef = useRef<HTMLInputElement | null>(null);
+  const stagePortraitInputRef = useRef<HTMLInputElement | null>(null);
   const threeRef = useRef<ThreeAvatarHandle | null>(null);
   const studioCaptureRef = useRef<ThreeAvatarHandle | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const [uploadingStagePortrait, setUploadingStagePortrait] = useState(false);
+
+  const stageInfo = useMemo(() => resolveSoulPortraitStage(activeSoul), [activeSoul]);
+
+  const handleStagePortraitUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeSoul) return;
+    e.target.value = '';
+    setUploadingStagePortrait(true);
+    setErrorMsg(null);
+    try {
+      const result = await uploadOrCompressPortrait(file, { soulId: activeSoul.id });
+      onUpdateSoulPatch(activeSoul.id, {
+        avatarUrl: result.url,
+        avatarConfig: {
+          ...activeSoul.avatarConfig,
+          avatarMode: '2.5d',
+          portraitUrl: result.url,
+        },
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Could not upload portrait image.'
+      );
+    } finally {
+      setUploadingStagePortrait(false);
+    }
+  };
 
   const target = useMemo(() => {
     if (activeGroup) return { type: 'group', groupId: activeGroup.id } as const;
@@ -409,8 +440,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 text: res.message,
                 voiceName: activeSoul.voiceName,
                 voiceStyle: activeSoul.voiceStyle,
+                vocalDelivery: activeSoul.vocalDelivery || activeSoul.voiceStyle,
                 emotive: true,
                 clonedVoiceProfile: activeSoul.clonedVoiceProfile,
+                voiceLanguage: activeSoul.voiceLanguage,
               });
             } catch {
               // fallback cleanly to text
@@ -665,9 +698,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         streamingAudioQueue.startSession({
           voiceName: speaker.voiceName,
           voiceStyle: speaker.voiceStyle,
-          vocalDelivery: speaker.voiceStyle,
+          vocalDelivery: speaker.vocalDelivery || speaker.voiceStyle,
           emotive: Boolean(speaker.clonedVoiceProfile),
           clonedVoiceProfile: speaker.clonedVoiceProfile,
+          voiceLanguage: speaker.voiceLanguage,
         });
       }
 
@@ -1256,8 +1290,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         text,
         voiceName: activeSoul.voiceName,
         voiceStyle: activeSoul.voiceStyle,
+        vocalDelivery: activeSoul.vocalDelivery || activeSoul.voiceStyle,
         emotive: true,
         clonedVoiceProfile: activeSoul.clonedVoiceProfile,
+        voiceLanguage: activeSoul.voiceLanguage,
       });
       onAppendMessage(target, {
         id: uid('msg'),
@@ -1346,13 +1382,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return;
     }
 
-    // Play using sentence-chunked streaming queue with LRU cache and dual prefetch
+    // Play using real-time PCM streaming queue with exact Soul voice settings
     streamingAudioQueue.playFullText(text, {
       voiceName: speaker.voiceName,
       voiceStyle: speaker.voiceStyle,
-      vocalDelivery: speaker.voiceStyle,
+      vocalDelivery: speaker.vocalDelivery || speaker.voiceStyle,
       emotive: Boolean(speaker.clonedVoiceProfile),
       clonedVoiceProfile: speaker.clonedVoiceProfile,
+      voiceLanguage: speaker.voiceLanguage,
     });
   };
 
@@ -1627,16 +1664,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <div className="relative flex flex-col h-full min-h-0 bg-[#FAF8F5] dark:bg-[#0E0E11] text-[#1A1715] dark:text-[#F2F2F5]">
-      {/* Immersive 3D + AR Background Stage */}
+      {/* Immersive 2.5D Living Portrait or 3D + AR Background Stage */}
       {isImmersive && activeSoul && (
         <div className="absolute inset-0 z-0 pointer-events-none opacity-85">
-          <ThreeAvatarScene
-            ref={threeRef}
-            config={activeSoul.avatarConfig}
-            arMode={arMode}
-            interactive={false}
-            className="h-full w-full"
-          />
+          {stageInfo.mode === '2.5d' && !arMode ? (
+            <LivingPortraitStage
+              name={activeSoul.name}
+              portraitSrc={stageInfo.portraitSrc}
+              fallbackSrc={stageInfo.starterPreset.imageSrc}
+              accentColor={stageInfo.accentColor}
+              eyeY={stageInfo.eyeY}
+              mouthY={stageInfo.mouthY}
+              interactive
+              speakingLevel={playingMsgId ? 0.35 : 0}
+              className="h-full w-full"
+            />
+          ) : (
+            <ThreeAvatarScene
+              ref={threeRef}
+              config={activeSoul.avatarConfig}
+              arMode={arMode}
+              interactive={false}
+              className="h-full w-full"
+            />
+          )}
         </div>
       )}
 
@@ -1670,7 +1721,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ))}
               </div>
             ) : activeSoul ? (
-              <SoulAvatar name={activeSoul.name} src={activeSoul.avatarUrl} size="sm" />
+              <SoulAvatar name={activeSoul.name} src={stageInfo.portraitSrc} size="sm" />
             ) : null}
 
             <div className="min-w-0">
@@ -1785,7 +1836,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </button>
                       <HelpTip
                         title="Stage Presets"
-                        body="Balanced shows full sidebars; Focused hides sidebars with a Live2D badge; Immersive renders the full 3D room behind chat."
+                        body="Balanced shows full sidebars; Focused hides sidebars with a 2.5D Living Portrait card; Immersive renders the full living portrait or 3D room behind chat."
                         align="right"
                       />
                     </div>
@@ -1912,33 +1963,72 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       </div>
 
-      {/* Focused Live2D Corner Stage */}
+      {/* Focused 2.5D Living Portrait Stage Card */}
       {isFocused && activeSoul && (
         <div className="relative z-10 mx-auto mt-2 px-4 w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] py-2 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
-            <Live2DSprite
-              name={activeSoul.name}
-              config={activeSoul.avatarConfig}
-              speakingLevel={playingMsgId ? 0.5 : 0}
-              className="h-14 w-12 shrink-0"
-            />
+            {stageInfo.mode === '3d' ? (
+              <div className="h-14 w-14 rounded-xl overflow-hidden border border-[#E6E1DA] dark:border-[#272730] bg-[#0E0E11] shrink-0">
+                <ThreeAvatarScene
+                  config={activeSoul.avatarConfig}
+                  interactive={false}
+                  className="h-full w-full"
+                />
+              </div>
+            ) : (
+              <LivingPortraitStage
+                name={activeSoul.name}
+                portraitSrc={stageInfo.portraitSrc}
+                fallbackSrc={stageInfo.starterPreset.imageSrc}
+                accentColor={stageInfo.accentColor}
+                eyeY={stageInfo.eyeY}
+                mouthY={stageInfo.mouthY}
+                interactive
+                compact
+                speakingLevel={playingMsgId ? 0.35 : 0}
+                className="h-14 w-14 rounded-xl border border-[#E6E1DA] dark:border-[#272730] shrink-0"
+              />
+            )}
             <div className="min-w-0">
               <div className="text-xs font-semibold truncate">
-                {activeSoul.name} · {activeSoul.avatarConfig.expression}
+                {activeSoul.name} · {stageInfo.isCustomPortrait ? 'Custom Portrait' : stageInfo.starterPreset.label}
               </div>
               <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
                 {activeSoul.mindMap.activeGoals[0] || activeSoul.tagline}
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => handleProactive('outreach')}
-            disabled={isStreaming}
-            className="px-3 py-1.5 rounded-xl bg-[#D94A56]/15 text-[#D94A56] text-xs font-semibold shrink-0"
-          >
-            Ping Check-In
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => stagePortraitInputRef.current?.click()}
+              disabled={uploadingStagePortrait}
+              title="Upload custom portrait"
+              className="px-2.5 py-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] hover:border-[#D94A56] text-xs font-medium flex items-center gap-1.5"
+            >
+              {uploadingStagePortrait ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ImagePlus className="w-3.5 h-3.5 text-[#D94A56]" />
+              )}
+              <span className="hidden sm:inline">Portrait</span>
+            </button>
+            <input
+              ref={stagePortraitInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+              onChange={handleStagePortraitUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => handleProactive('outreach')}
+              disabled={isStreaming}
+              className="px-3 py-1.5 rounded-xl bg-[#D94A56]/15 text-[#D94A56] text-xs font-semibold shrink-0"
+            >
+              Ping Check-In
+            </button>
+          </div>
         </div>
       )}
 
@@ -2363,17 +2453,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               )}
                               {msgAudioStates[msg.id].state === 'error' && (
                                 <span
+                                  role="alert"
                                   className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-950/60 border border-red-500/40 text-red-300 text-[11px]"
                                   title={msgAudioStates[msg.id].error || 'Audio generation failed'}
                                 >
                                   <AlertCircle className="w-3 h-3 text-red-400 shrink-0" />
-                                  <span className="truncate max-w-[100px] sm:max-w-[140px]">
-                                    {msgAudioStates[msg.id].error ? 'Audio failed' : 'Failed'}
+                                  <span className="truncate max-w-[180px] sm:max-w-[260px]">
+                                    {msgAudioStates[msg.id].error || 'Voice failed'}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleSpeak(msg)}
-                                    className="text-red-200 hover:text-white underline font-semibold flex items-center gap-0.5 ml-0.5 cursor-pointer"
+                                    className="text-red-100 hover:text-white bg-red-500/20 hover:bg-red-500/35 px-1.5 py-0.5 rounded font-semibold flex items-center gap-0.5 ml-0.5 cursor-pointer shrink-0 transition-colors"
                                   >
                                     <RotateCcw className="w-2.5 h-2.5" />
                                     Retry

@@ -27,6 +27,7 @@ export function useVoiceAudition() {
       options?: { text?: string; vocalDelivery?: string; voiceStyle?: string }
     ) => voiceAuditionPlayer.play(voiceId, options),
     stop: () => voiceAuditionPlayer.stop(),
+    clearError: () => voiceAuditionPlayer.clearError(),
     toggleVoice: (
       voiceId: string,
       options?: { text?: string; vocalDelivery?: string; voiceStyle?: string }

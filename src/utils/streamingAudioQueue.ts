@@ -1,11 +1,14 @@
 /**
- * Streaming sentence audio queue with parallel prefetching, LRU caching,
- * single-instance audio reuse for mobile compatibility, pre-sanitized sentence splitting,
- * 8s fetch timeouts with 1 automatic retry, and synchronous audio unlocking on user gestures.
+ * Streaming PCM audio queue powered by Gemini 3.8 TTS SSE chunk streaming and
+ * Web Audio gapless AudioBufferSourceNode scheduling.
+ *
+ * - Plays incoming 24kHz PCM chunks immediately as they generate (zero full-sentence buffering wait).
+ * - Preserves exact selected Soul voiceName, voiceStyle, vocalDelivery, emotive/cloned profile, and language.
+ * - Zero Chrome / Web Speech API fallback: errors surface directly via status callback for inline Retry.
  */
 
-import { synthesizeSoulVoice } from '../services/geminiClient';
-import { audioLruCache } from './audioLruCache';
+import { streamSoulVoice } from '../services/geminiClient';
+import { base64Pcm16ToFloat32 } from './liveAudio';
 import { sanitizeSpokenText, splitIntoSpokenSentences } from './spokenTextSanitizer';
 
 export type StreamingQueueState = 'idle' | 'synthesizing' | 'buffering' | 'playing' | 'error';
@@ -16,6 +19,7 @@ export interface StreamingQueueVoiceConfig {
   vocalDelivery?: string;
   emotive?: boolean;
   clonedVoiceProfile?: string;
+  voiceLanguage?: string;
 }
 
 export interface StreamingQueueStatusInfo {
@@ -26,27 +30,82 @@ export interface StreamingQueueStatusInfo {
   errorMessage?: string;
 }
 
+interface CachedSentencePcm {
+  samples: Float32Array;
+  sampleRate: number;
+}
+
+class PcmLruCache {
+  private readonly maxEntries = 60;
+  private readonly map = new Map<string, CachedSentencePcm>();
+
+  public buildKey(cfg: StreamingQueueVoiceConfig, cleanText: string): string {
+    return [
+      cfg.voiceName.trim().toLowerCase(),
+      (cfg.vocalDelivery || cfg.voiceStyle || '').trim().toLowerCase(),
+      (cfg.clonedVoiceProfile || '').trim().toLowerCase(),
+      (cfg.voiceLanguage || 'en-US').trim().toLowerCase(),
+      cleanText.trim(),
+    ].join('|');
+  }
+
+  public get(key: string): CachedSentencePcm | undefined {
+    const val = this.map.get(key);
+    if (!val) return undefined;
+    this.map.delete(key);
+    this.map.set(key, val);
+    return val;
+  }
+
+  public set(key: string, val: CachedSentencePcm): void {
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    } else if (this.map.size >= this.maxEntries) {
+      const oldest = this.map.keys().next().value;
+      if (oldest) this.map.delete(oldest);
+    }
+    this.map.set(key, val);
+  }
+}
+
+const pcmLruCache = new PcmLruCache();
+
+function concatFloat32Arrays(chunks: Float32Array[]): Float32Array {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+  return merged;
+}
+
 export class StreamingAudioQueue {
   private voiceConfig: StreamingQueueVoiceConfig | null = null;
   private state: StreamingQueueState = 'idle';
 
-  // State arrays for current session
   private sentences: string[] = [];
-  private audioUrls: Array<string | null> = [];
-  private fetchControllers: Array<AbortController | null> = [];
-  private fetchPromises: Array<Promise<string | null> | null> = [];
+  private nextSentenceToStream = 0;
+  private currentPlayIndex = 0;
 
   private rawStreamBuffer = '';
   private lastProcessedCleanPos = 0;
   private isStreamFinalized = false;
 
-  private currentPlayIndex = 0;
-  private sharedAudio: HTMLAudioElement | null = null;
-  private activeAudio: HTMLAudioElement | null = null;
-  private interSentenceTimer: number | null = null;
+  private audioCtx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private analyserNode: AnalyserNode | null = null;
+  private analyserTimeData: Uint8Array<ArrayBuffer> | null = null;
+  private smoothedSpeakingRms = 0;
+  private nextStartTime = 0;
+  private activeSources = new Set<AudioBufferSourceNode>();
 
-  private onStatusChangeCallback: ((info: StreamingQueueStatusInfo) => void) | null = null;
+  private pumpRunning = false;
+  private streamFailed = false;
   private sessionAbortController: AbortController = new AbortController();
+  private onStatusChangeCallback: ((info: StreamingQueueStatusInfo) => void) | null = null;
 
   constructor(onStatusChange?: (info: StreamingQueueStatusInfo) => void) {
     if (onStatusChange) {
@@ -58,16 +117,88 @@ export class StreamingAudioQueue {
     this.onStatusChangeCallback = cb;
   }
 
+  private getAudioContext(): AudioContext {
+    if (!this.audioCtx || this.audioCtx.state === 'closed') {
+      const AudioContextClass =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      try {
+        this.audioCtx = new AudioContextClass({ sampleRate: 24000 });
+      } catch {
+        this.audioCtx = new AudioContextClass();
+      }
+      this.masterGain = null;
+      this.analyserNode = null;
+      this.analyserTimeData = null;
+    }
+    return this.audioCtx;
+  }
+
+  private getOutputChain(ctx: AudioContext): GainNode {
+    if (!this.masterGain || !this.analyserNode || this.masterGain.context !== ctx) {
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
+      gain.connect(analyser);
+      analyser.connect(ctx.destination);
+      this.masterGain = gain;
+      this.analyserNode = analyser;
+      this.analyserTimeData = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+    }
+    return this.masterGain;
+  }
+
   /**
-   * Synchronously unlocks the shared audio element on a user gesture (tap/click)
-   * so mobile Chrome permits subsequent audio playback after async fetches complete.
+   * Returns real-time smoothed RMS amplitude (0..1) from the 24 kHz Web Audio TTS pipeline.
+   */
+  public getSpeakingLevel(): number {
+    if (
+      !this.analyserNode ||
+      !this.analyserTimeData ||
+      !this.audioCtx ||
+      this.audioCtx.state !== 'running' ||
+      (this.state !== 'playing' && this.activeSources.size === 0)
+    ) {
+      this.smoothedSpeakingRms *= 0.72;
+      if (this.smoothedSpeakingRms < 0.005) this.smoothedSpeakingRms = 0;
+      return this.smoothedSpeakingRms;
+    }
+
+    this.analyserNode.getByteTimeDomainData(this.analyserTimeData);
+    let sumSq = 0;
+    const len = this.analyserTimeData.length;
+    for (let i = 0; i < len; i += 1) {
+      const centered = (this.analyserTimeData[i] - 128) / 128;
+      sumSq += centered * centered;
+    }
+    const rawRms = Math.sqrt(sumSq / len);
+    const normalized = Math.min(1, Math.max(0, (rawRms - 0.012) * 5.4));
+    const coeff = normalized > this.smoothedSpeakingRms ? 0.42 : 0.2;
+    this.smoothedSpeakingRms += (normalized - this.smoothedSpeakingRms) * coeff;
+    return this.smoothedSpeakingRms;
+  }
+
+  /**
+   * Synchronously unlocks Web Audio on a user gesture (tap/click) so mobile & desktop
+   * browsers permit gapless PCM playback as soon as the first stream chunk arrives.
    */
   public unlockAudio(): void {
-    if (!this.sharedAudio) {
-      this.sharedAudio = new Audio();
+    if (typeof window === 'undefined') return;
+    try {
+      const ctx = this.getAudioContext();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      const silent = ctx.createBuffer(1, 1, 24000);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore unlock errors when AudioContext isn't available (e.g. tests)
     }
-    this.sharedAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
-    this.sharedAudio.play().catch(() => {});
   }
 
   private notifyStatus(extraError?: string): void {
@@ -81,35 +212,26 @@ export class StreamingAudioQueue {
     });
   }
 
-  /**
-   * Starts a new streaming session with the specified voice configuration.
-   */
   public startSession(voiceConfig: StreamingQueueVoiceConfig): void {
     this.stop();
     this.voiceConfig = voiceConfig;
     this.sessionAbortController = new AbortController();
     this.state = 'synthesizing';
     this.sentences = [];
-    this.audioUrls = [];
-    this.fetchControllers = [];
-    this.fetchPromises = [];
+    this.nextSentenceToStream = 0;
+    this.currentPlayIndex = 0;
     this.rawStreamBuffer = '';
     this.lastProcessedCleanPos = 0;
     this.isStreamFinalized = false;
-    this.currentPlayIndex = 0;
+    this.streamFailed = false;
     this.notifyStatus();
   }
 
-  /**
-   * Ingests partial text chunks from a live streaming reply, stripping URLs and markdown
-   * before detecting sentence boundaries.
-   */
   public onStreamChunk(partialText: string): void {
-    if (this.sessionAbortController.signal.aborted) return;
+    if (this.sessionAbortController.signal.aborted || this.streamFailed) return;
     this.rawStreamBuffer = partialText;
 
     const cleanBuffer = sanitizeSpokenText(this.rawStreamBuffer);
-
     const boundaryRegex = /[.!?]\s+|\n+/g;
     boundaryRegex.lastIndex = this.lastProcessedCleanPos;
 
@@ -131,11 +253,8 @@ export class StreamingAudioQueue {
     }
   }
 
-  /**
-   * Finalizes streaming text, capturing any remaining trailing text as the last sentence.
-   */
   public onStreamEnd(finalText?: string): void {
-    if (this.sessionAbortController.signal.aborted) return;
+    if (this.sessionAbortController.signal.aborted || this.streamFailed) return;
     this.isStreamFinalized = true;
 
     const fullText = finalText !== undefined ? finalText : this.rawStreamBuffer;
@@ -153,13 +272,10 @@ export class StreamingAudioQueue {
     if (this.sentences.length === 0) {
       this.stop();
     } else {
-      this.triggerPrefetch();
+      void this.ensurePumpRunning();
     }
   }
 
-  /**
-   * Starts immediate playback of full text (for manual message replay).
-   */
   public playFullText(text: string, voiceConfig: StreamingQueueVoiceConfig): void {
     this.unlockAudio();
     this.startSession(voiceConfig);
@@ -170,303 +286,203 @@ export class StreamingAudioQueue {
     }
 
     for (const sent of parsedSentences) {
-      this.addSentence(sent);
+      const clean = sanitizeSpokenText(sent);
+      if (clean && clean.length >= 2) {
+        this.sentences.push(clean);
+      }
     }
     this.isStreamFinalized = true;
-    this.triggerPrefetch();
+
+    if (this.sentences.length === 0) {
+      this.stop();
+      return;
+    }
+
+    void this.ensurePumpRunning();
   }
 
   private addSentence(rawSentence: string): void {
     const clean = sanitizeSpokenText(rawSentence);
     if (!clean || clean.length < 2) return;
-
-    const index = this.sentences.length;
     this.sentences.push(clean);
-    this.audioUrls.push(null);
-    this.fetchControllers.push(null);
-    this.fetchPromises.push(null);
-
-    this.prefetchSentence(index);
-
-    if (index === 0 && this.state !== 'playing') {
-      void this.playSentence(0);
-    }
+    void this.ensurePumpRunning();
   }
 
-  private triggerPrefetch(): void {
-    const prefetchLimit = Math.min(this.sentences.length, this.currentPlayIndex + 3);
-    for (let i = this.currentPlayIndex; i < prefetchLimit; i++) {
-      this.prefetchSentence(i);
-    }
-  }
+  private schedulePcmSamples(
+    samples: Float32Array,
+    sampleRate: number,
+    sentenceIndex: number
+  ): void {
+    if (this.sessionAbortController.signal.aborted || samples.length === 0) return;
 
-  /**
-   * Prefetches audio for a specific sentence index using LRU cache or /api/tts with 8s timeout and 1 automatic retry.
-   */
-  private prefetchSentence(index: number): Promise<string | null> {
-    if (index >= this.sentences.length) return Promise.resolve(null);
-    if (this.audioUrls[index]) return Promise.resolve(this.audioUrls[index]);
-    if (this.fetchPromises[index]) return this.fetchPromises[index]!;
-
-    const text = this.sentences[index];
-    if (!this.voiceConfig || !text) return Promise.resolve(null);
-
-    const cacheKey = audioLruCache.buildKey(
-      this.voiceConfig.voiceName,
-      this.voiceConfig.vocalDelivery || this.voiceConfig.voiceStyle,
-      text
-    );
-
-    const cachedUrl = audioLruCache.get(cacheKey);
-    if (cachedUrl) {
-      this.audioUrls[index] = cachedUrl;
-      return Promise.resolve(cachedUrl);
+    const ctx = this.getAudioContext();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
     }
 
-    const controller = new AbortController();
-    this.fetchControllers[index] = controller;
+    const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+    buffer.getChannelData(0).set(samples);
 
-    const timeoutSignal = AbortSignal.timeout(8000);
-    timeoutSignal.addEventListener('abort', () => {
-      if (!controller.signal.aborted) {
-        controller.abort();
-      }
-    });
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.getOutputChain(ctx));
 
-    const promise = (async () => {
-      let attempts = 0;
-      while (attempts < 2) {
-        attempts++;
-        try {
-          const audioUrl = await synthesizeSoulVoice({
-            text,
-            voiceName: this.voiceConfig!.voiceName,
-            voiceStyle: this.voiceConfig!.voiceStyle,
-            vocalDelivery: this.voiceConfig!.vocalDelivery,
-            emotive: this.voiceConfig!.emotive,
-            clonedVoiceProfile: this.voiceConfig!.clonedVoiceProfile,
-            signal: controller.signal,
-          });
+    const now = ctx.currentTime;
+    if (this.nextStartTime < now + 0.015) {
+      this.nextStartTime = now + 0.025;
+    }
+    const scheduledAt = this.nextStartTime;
+    this.nextStartTime += buffer.duration;
 
-          if (this.sessionAbortController.signal.aborted || controller.signal.aborted) {
-            return null;
-          }
+    this.activeSources.add(source);
 
-          audioLruCache.set(cacheKey, audioUrl);
-          this.audioUrls[index] = audioUrl;
-          return audioUrl;
-        } catch (err) {
-          if (controller.signal.aborted || this.sessionAbortController.signal.aborted) {
-            return null;
-          }
-          if (attempts >= 2) {
-            console.warn(`[StreamingAudioQueue] TTS failed for sentence ${index} after retry:`, err);
-            return null;
-          }
-          await new Promise((res) => setTimeout(res, 300));
-        } finally {
-          if (attempts >= 2) {
-            this.fetchControllers[index] = null;
-          }
-        }
-      }
-      return null;
-    })();
+    source.onended = () => {
+      this.activeSources.delete(source);
+      if (this.sessionAbortController.signal.aborted || this.streamFailed) return;
 
-    this.fetchPromises[index] = promise;
-    return promise;
-  }
-
-  /**
-   * Plays a sentence by index with single audio instance reuse and no browser voice fallback.
-   */
-  private async playSentence(index: number): Promise<void> {
-    if (this.sessionAbortController.signal.aborted) return;
-    this.currentPlayIndex = index;
-
-    try {
-      let audioUrl = this.audioUrls[index];
-      if (!audioUrl) {
-        this.state = 'buffering';
+      if (
+        this.activeSources.size === 0 &&
+        !this.pumpRunning &&
+        this.isStreamFinalized &&
+        this.nextSentenceToStream >= this.sentences.length
+      ) {
+        this.state = 'idle';
         this.notifyStatus();
-        audioUrl = await this.prefetchSentence(index);
       }
+    };
 
-      if (this.sessionAbortController.signal.aborted) return;
-
-      if (!audioUrl) {
-        // Fallback to Web Speech API if TTS quota/failure occurred
-        const text = this.sentences[index];
-        if (text && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          this.speakWithWebSpeech(text, index);
-          return;
-        }
-
-        const nextIndex = index + 1;
-        if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-          await this.playSentence(nextIndex);
-        } else {
-          this.state = 'idle';
-          this.notifyStatus();
-        }
-        return;
-      }
-
+    this.currentPlayIndex = sentenceIndex;
+    if (this.state !== 'playing') {
       this.state = 'playing';
       this.notifyStatus();
+    }
 
-      this.triggerPrefetch();
+    source.start(scheduledAt);
+  }
 
-      if (!this.sharedAudio) {
-        this.sharedAudio = new Audio();
-      }
-      const audio = this.sharedAudio;
-      this.activeAudio = audio;
+  private async ensurePumpRunning(): Promise<void> {
+    if (this.pumpRunning || this.sessionAbortController.signal.aborted || this.streamFailed) {
+      return;
+    }
+    if (!this.voiceConfig) return;
 
-      audio.src = audioUrl;
+    this.pumpRunning = true;
+    const signal = this.sessionAbortController.signal;
 
-      audio.onended = () => {
-        if (this.sessionAbortController.signal.aborted) return;
-        this.activeAudio = null;
+    try {
+      while (!signal.aborted && !this.streamFailed && this.nextSentenceToStream < this.sentences.length) {
+        const idx = this.nextSentenceToStream;
+        const text = this.sentences[idx];
+        this.currentPlayIndex = idx;
 
-        const nextIndex = index + 1;
-        if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-          this.interSentenceTimer = window.setTimeout(() => {
-            this.interSentenceTimer = null;
-            void this.playSentence(nextIndex);
-          }, 80);
-        } else {
-          this.state = 'idle';
+        const cacheKey = pcmLruCache.buildKey(this.voiceConfig, text);
+        const cached = pcmLruCache.get(cacheKey);
+
+        if (cached) {
+          this.schedulePcmSamples(cached.samples, cached.sampleRate, idx);
+          this.nextSentenceToStream += 1;
+          continue;
+        }
+
+        if (this.activeSources.size === 0 && this.state !== 'playing') {
+          this.state = idx === 0 ? 'synthesizing' : 'buffering';
           this.notifyStatus();
         }
-      };
 
-      audio.onerror = () => {
-        if (this.sessionAbortController.signal.aborted) return;
-        this.activeAudio = null;
-        const nextIndex = index + 1;
-        if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-          void this.playSentence(nextIndex);
-        } else {
-          this.state = 'idle';
-          this.notifyStatus();
+        const collectedChunks: Float32Array[] = [];
+        let lastRate = 24000;
+
+        await streamSoulVoice({
+          text,
+          voiceName: this.voiceConfig.voiceName,
+          voiceStyle: this.voiceConfig.voiceStyle,
+          vocalDelivery: this.voiceConfig.vocalDelivery,
+          emotive: this.voiceConfig.emotive,
+          clonedVoiceProfile: this.voiceConfig.clonedVoiceProfile,
+          voiceLanguage: this.voiceConfig.voiceLanguage,
+          signal,
+          onChunk: (pcmBase64, sampleRate) => {
+            if (signal.aborted) return;
+            const float32 = base64Pcm16ToFloat32(pcmBase64);
+            if (float32.length > 0) {
+              lastRate = sampleRate || 24000;
+              collectedChunks.push(float32);
+              this.schedulePcmSamples(float32, lastRate, idx);
+            }
+          },
+        });
+
+        if (signal.aborted) break;
+
+        if (collectedChunks.length > 0) {
+          pcmLruCache.set(cacheKey, {
+            samples: concatFloat32Arrays(collectedChunks),
+            sampleRate: lastRate,
+          });
         }
-      };
 
-      try {
-        await audio.play();
-      } catch (playErr) {
-        if (this.sessionAbortController.signal.aborted) return;
-        throw playErr;
+        this.nextSentenceToStream += 1;
       }
     } catch (err) {
-      if (this.sessionAbortController.signal.aborted) return;
-      console.warn(`[StreamingAudioQueue] Error playing sentence ${index}:`, err);
-      const nextIndex = index + 1;
-      if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-        void this.playSentence(nextIndex);
-      } else {
-        this.state = 'idle';
-        this.notifyStatus((err as Error).message);
+      if (!signal.aborted) {
+        this.streamFailed = true;
+        this.clearActiveAudioNodes();
+        this.state = 'error';
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gemini TTS voice streaming failed.';
+        this.notifyStatus(message);
       }
     } finally {
-      if (this.state === 'buffering' && !this.activeAudio) {
+      this.pumpRunning = false;
+      if (
+        !signal.aborted &&
+        !this.streamFailed &&
+        this.activeSources.size === 0 &&
+        this.isStreamFinalized &&
+        this.nextSentenceToStream >= this.sentences.length
+      ) {
         this.state = 'idle';
         this.notifyStatus();
       }
     }
   }
 
-  private speakWithWebSpeech(text: string, index: number): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      const nextIndex = index + 1;
-      if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-        void this.playSentence(nextIndex);
-      } else {
-        this.state = 'idle';
-        this.notifyStatus();
+  private clearActiveAudioNodes(): void {
+    for (const src of this.activeSources) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore already stopped
       }
-      return;
     }
-
-    this.state = 'playing';
-    this.notifyStatus();
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 1.0;
-    utterance.pitch = 1.0;
-
-    utterance.onend = () => {
-      if (this.sessionAbortController.signal.aborted) return;
-      const nextIndex = index + 1;
-      if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-        this.interSentenceTimer = window.setTimeout(() => {
-          this.interSentenceTimer = null;
-          void this.playSentence(nextIndex);
-        }, 80);
-      } else {
-        this.state = 'idle';
-        this.notifyStatus();
-      }
-    };
-
-    utterance.onerror = () => {
-      if (this.sessionAbortController.signal.aborted) return;
-      const nextIndex = index + 1;
-      if (nextIndex < this.sentences.length || !this.isStreamFinalized) {
-        void this.playSentence(nextIndex);
-      } else {
-        this.state = 'idle';
-        this.notifyStatus();
-      }
-    };
-
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch (e) {
-      console.warn('[StreamingAudioQueue] WebSpeech fallback failed:', e);
-      this.state = 'idle';
-      this.notifyStatus();
+    this.activeSources.clear();
+    if (this.audioCtx) {
+      this.nextStartTime = this.audioCtx.currentTime;
+    } else {
+      this.nextStartTime = 0;
     }
   }
 
   /**
-   * Instantly stops playback and cancels all in-flight fetch requests.
+   * Instantly stops playback and cancels all in-flight TTS streams.
    */
   public stop(): void {
     this.sessionAbortController.abort();
+    this.clearActiveAudioNodes();
 
-    if (this.interSentenceTimer !== null) {
-      window.clearTimeout(this.interSentenceTimer);
-      this.interSentenceTimer = null;
-    }
-
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {}
-    }
-
-    if (this.sharedAudio) {
-      this.sharedAudio.pause();
-      this.sharedAudio.src = '';
-      this.sharedAudio.onended = null;
-      this.sharedAudio.onerror = null;
-    }
-    this.activeAudio = null;
-
-    for (const ctrl of this.fetchControllers) {
-      if (ctrl && !ctrl.signal.aborted) {
-        ctrl.abort();
-      }
-    }
-
-    this.fetchControllers = [];
-    this.fetchPromises = [];
     this.sentences = [];
-    this.audioUrls = [];
+    this.nextSentenceToStream = 0;
     this.currentPlayIndex = 0;
     this.lastProcessedCleanPos = 0;
+    this.rawStreamBuffer = '';
+    this.isStreamFinalized = false;
+    this.streamFailed = false;
+    this.pumpRunning = false;
+    this.smoothedSpeakingRms = 0;
     this.state = 'idle';
     this.notifyStatus();
   }

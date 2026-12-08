@@ -21,7 +21,9 @@ import {
 } from '../utils/liveAudio';
 import { formatMindMapPromptBlock } from '../utils/mindMapEngine';
 import { classifyGeminiError, computeRetryDelayMs } from '../utils/retryEngine';
+import { resolveSoulPortraitStage } from '../data/starterPortraits';
 import { SpeechCadenceAnalyzer, computeTimeDomainRms } from '../utils/vrmAnimationController';
+import { LivingPortraitStage } from './LivingPortraitStage';
 import { ThreeAvatarScene, type ThreeAvatarHandle } from './ThreeAvatarScene';
 
 interface CallModalProps {
@@ -557,19 +559,39 @@ export function CallModal({ open, initialVideo, soul, userName, onClose }: CallM
           </div>
         </div>
 
-        {/* 3D Animated Avatar + AR Stage */}
+        {/* 2.5D Living Portrait or 3D Animated Avatar + AR Stage */}
         <div className="relative flex-1 bg-[#1A1614]">
-          <ThreeAvatarScene
-            ref={threeRef}
-            config={soul.avatarConfig}
-            speakingLevelRef={speakingLevelRef}
-            speakingStatsRef={speakingStatsRef}
-            userSpeakingRef={userSpeakingRef}
-            moodCueText={soulCaption || soul.mindMap.emotionalTrajectory}
-            arMode={arMode}
-            cameraAngle={initialVideo ? 'closeup' : 'front'}
-            className="h-full w-full"
-          />
+          {(() => {
+            const stageInfo = resolveSoulPortraitStage(soul);
+            if (stageInfo.mode === '2.5d' && !arMode) {
+              return (
+                <LivingPortraitStage
+                  name={soul.name}
+                  portraitSrc={stageInfo.portraitSrc}
+                  fallbackSrc={stageInfo.starterPreset.imageSrc}
+                  accentColor={stageInfo.accentColor}
+                  eyeY={stageInfo.eyeY}
+                  mouthY={stageInfo.mouthY}
+                  interactive
+                  speakingLevelRef={speakingLevelRef}
+                  className="h-full w-full"
+                />
+              );
+            }
+            return (
+              <ThreeAvatarScene
+                ref={threeRef}
+                config={soul.avatarConfig}
+                speakingLevelRef={speakingLevelRef}
+                speakingStatsRef={speakingStatsRef}
+                userSpeakingRef={userSpeakingRef}
+                moodCueText={soulCaption || soul.mindMap.emotionalTrajectory}
+                arMode={arMode}
+                cameraAngle={initialVideo ? 'closeup' : 'front'}
+                className="h-full w-full"
+              />
+            );
+          })()}
 
           {/* Connecting / Reconnecting / Error Overlay */}
           {(status === 'connecting' || status === 'reconnecting') && (

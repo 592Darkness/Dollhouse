@@ -16,6 +16,7 @@ import {
   type SoulServicePermissions,
 } from '../types/soul';
 import { normalizeMindMap } from './mindMapEngine';
+import { normalizeCoreVoice } from '../constants/geminiVoices';
 
 export const SOUL_ENGINE_STORAGE_KEY = 'soul_engine_state_v1';
 export const LEGACY_DOLLHOUSE_STORAGE_KEYS = ['dollhouse_studio_v2', 'dollhouse_state_v1'];
@@ -111,24 +112,49 @@ function migrateSoul(raw: unknown, now: number): Soul | null {
     mindMap: normalizeMindMap(s.mindMap, now),
     systemPromptOverride: String(s.systemPromptOverride || ''),
     dynamism: typeof s.dynamism === 'number' ? s.dynamism : 0.65,
-    voiceName: (s.voiceName as Soul['voiceName']) || 'Kore',
+    voiceName: normalizeCoreVoice(typeof s.voiceName === 'string' ? s.voiceName : undefined),
     voiceStyle: String(s.voiceStyle || 'Warm, natural conversational voice'),
     voiceLanguage: String(s.voiceLanguage || 'en-US'),
     ...(typeof s.clonedVoiceProfile === 'string'
       ? { clonedVoiceProfile: s.clonedVoiceProfile }
       : {}),
-    avatarConfig: {
-      hairColor: '#3A2821',
-      skinTone: '#DFB699',
-      eyeColor: '#4A3728',
-      outfit: 'knit',
-      accessory: 'none',
-      room: 'studio',
-      expression: 'neutral',
-      ...(s.avatarConfig && typeof s.avatarConfig === 'object'
-        ? (s.avatarConfig as Partial<Soul['avatarConfig']>)
-        : {}),
-    },
+    avatarConfig: (() => {
+      const rawCfg =
+        s.avatarConfig && typeof s.avatarConfig === 'object'
+          ? (s.avatarConfig as Partial<Soul['avatarConfig']>)
+          : {};
+      const eyeY =
+        typeof rawCfg.eyeY === 'number' && Number.isFinite(rawCfg.eyeY)
+          ? Math.min(0.65, Math.max(0.18, rawCfg.eyeY))
+          : undefined;
+      const mouthY =
+        typeof rawCfg.mouthY === 'number' && Number.isFinite(rawCfg.mouthY)
+          ? Math.min(0.82, Math.max(0.38, rawCfg.mouthY))
+          : undefined;
+      const avatarMode =
+        rawCfg.avatarMode === '2.5d' || rawCfg.avatarMode === '3d'
+          ? rawCfg.avatarMode
+          : undefined;
+      return {
+        hairColor: '#3A2821',
+        skinTone: '#DFB699',
+        eyeColor: '#4A3728',
+        outfit: 'knit',
+        accessory: 'none',
+        room: 'studio',
+        expression: 'neutral',
+        ...rawCfg,
+        ...(avatarMode ? { avatarMode } : {}),
+        ...(typeof rawCfg.portraitUrl === 'string' && rawCfg.portraitUrl
+          ? { portraitUrl: rawCfg.portraitUrl }
+          : {}),
+        ...(typeof rawCfg.starterPortraitId === 'string' && rawCfg.starterPortraitId
+          ? { starterPortraitId: rawCfg.starterPortraitId }
+          : {}),
+        ...(eyeY !== undefined ? { eyeY } : {}),
+        ...(mouthY !== undefined ? { mouthY } : {}),
+      };
+    })(),
     proactive: {
       actOnItsOwn: false,
       directive: 'Send occasional brief, thoughtful check-ins based on recent topics.',

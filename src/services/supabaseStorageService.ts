@@ -1559,7 +1559,7 @@ export async function syncFullBackupSnapshotToCloud(
 export async function uploadSoulAsset(
   client: SupabaseClient,
   userId: string,
-  folder: 'avatars' | 'vrm' | 'journals' | 'chat',
+  folder: 'avatars' | 'portraits' | 'vrm' | 'journals' | 'chat',
   file: File | Blob,
   fileNameHint?: string
 ): Promise<string> {
@@ -1686,7 +1686,7 @@ export async function trackCommunityLikeInSupabase(
 }
 
 export async function tryUploadSoulAsset(
-  folder: 'avatars' | 'vrm' | 'journals' | 'chat',
+  folder: 'avatars' | 'portraits' | 'vrm' | 'journals' | 'chat',
   file: File | Blob,
   fileNameHint?: string
 ): Promise<string | null> {

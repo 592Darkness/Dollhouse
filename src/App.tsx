@@ -6,6 +6,8 @@ import {
   Download,
   Link2,
   MessageCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Settings,
   ShieldCheck,
@@ -204,9 +206,24 @@ export default function App() {
   });
   const [callOpen, setCallOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [railExpanded, setRailExpanded] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('soul_engine_rail_expanded') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isConsolidating, setIsConsolidating] = useState(false);
   const [isGeneratingDiary, setIsGeneratingDiary] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('soul_engine_rail_expanded', String(railExpanded));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [railExpanded]);
 
   // Google Calendar OAuth state
   const [calendarUserEmail, setCalendarUserEmail] = useState<string | null>(null);
@@ -558,22 +575,55 @@ export default function App() {
 
       {/* Main Four-Zone Collapsible Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* 1. Far-Left Slim Icon Rail (Global Navigation) */}
+        {/* 1. Far-Left Collapsible Navigation Rail (Icon-only or Expanded with Labels) */}
         <nav
           aria-label="Global Studio Rail"
-          className="hidden lg:flex flex-col items-center justify-between w-14 shrink-0 py-3 border-r border-[#E1E6F0] dark:border-[#272730] bg-[#ECEFF6] dark:bg-[#121217]"
+          className={`hidden lg:flex flex-col justify-between shrink-0 py-3 border-r border-[#E1E6F0] dark:border-[#272730] bg-[#ECEFF6] dark:bg-[#121217] transition-[width] duration-200 ease-out ${
+            railExpanded ? 'w-60 px-3 items-stretch' : 'w-14 px-2 items-center'
+          }`}
         >
-          <div className="flex flex-col items-center gap-2">
+          <div className={`flex flex-col gap-1.5 ${railExpanded ? 'items-stretch' : 'items-center'}`}>
+            <div
+              className={`flex items-center ${
+                railExpanded ? 'justify-between px-1 mb-1' : 'justify-center mb-0.5'
+              }`}
+            >
+              {railExpanded && (
+                <span className="font-display text-sm font-semibold tracking-tight text-[#111318] dark:text-[#F2F2F5] truncate">
+                  Soul Engine
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setRailExpanded((prev) => !prev)}
+                aria-expanded={railExpanded}
+                aria-label={railExpanded ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'}
+                title={railExpanded ? 'Collapse sidebar' : 'Open sidebar with labels'}
+                className="h-9 w-9 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors shrink-0"
+              >
+                {railExpanded ? (
+                  <PanelLeftClose className="w-4 h-4" />
+                ) : (
+                  <PanelLeftOpen className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
             <UserProfileMenu
-              compact
+              compact={!railExpanded}
+              fullWidth={railExpanded}
               align="left"
               cloudSync={cloudSync}
               onRetryCloudSync={() => void retryCloudSync()}
               onOpenConnectedAccounts={() => setConnectedAccountsOpen(true)}
-              className="mb-1"
+              className={`mb-0.5 ${railExpanded ? 'w-full' : ''}`}
             />
 
-            <div className="w-6 h-px bg-[#D9E0EC] dark:bg-[#272730] mb-0.5" />
+            <div
+              className={`h-px bg-[#D9E0EC] dark:bg-[#272730] my-0.5 ${
+                railExpanded ? 'w-full' : 'w-6'
+              }`}
+            />
 
             <button
               type="button"
@@ -583,13 +633,16 @@ export default function App() {
               }}
               title="1-on-1 Soul Chats"
               aria-label="1-on-1 Soul Chats"
-              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
+              className={`h-10 rounded-xl flex items-center transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              } ${
                 workspaceTab === 'chat' && !activeGroup
                   ? 'bg-[#D94A56] text-white shadow-sm'
                   : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5] hover:bg-slate-900/5 dark:hover:bg-white/5'
               }`}
             >
-              <MessageCircle className="w-4 h-4" />
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Soul Chats</span>}
             </button>
 
             <button
@@ -597,9 +650,12 @@ export default function App() {
               onClick={() => setConnectedAccountsOpen(true)}
               title="Connected Accounts & Context (GIS OAuth)"
               aria-label="Connected Accounts & Context (GIS OAuth)"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+              className={`h-10 rounded-xl flex items-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              }`}
             >
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Connected Accounts</span>}
             </button>
 
             <button
@@ -607,21 +663,31 @@ export default function App() {
               onClick={() => setInviteRoomState({ open: true, code: '' })}
               title="Invite-Only Multi-User Rooms"
               aria-label="Invite-Only Multi-User Rooms"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+              className={`h-10 rounded-xl flex items-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              }`}
             >
-              <Link2 className="w-4 h-4" />
+              <Link2 className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Invite Rooms</span>}
             </button>
 
-            <div className="w-6 h-px bg-[#D9E0EC] dark:bg-[#272730] my-1" />
+            <div
+              className={`h-px bg-[#D9E0EC] dark:bg-[#272730] my-1 ${
+                railExpanded ? 'w-full' : 'w-6'
+              }`}
+            />
 
             <button
               type="button"
               onClick={() => setAvatarStudioOpen(true)}
               title="2.5D Living Portrait Studio"
               aria-label="2.5D Living Portrait Studio"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+              className={`h-10 rounded-xl flex items-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              }`}
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Portrait Studio</span>}
             </button>
 
             <button
@@ -629,13 +695,16 @@ export default function App() {
               onClick={() => setWorkspaceTab(workspaceTab === 'studio' ? 'chat' : 'studio')}
               title="Multi-Persona Profile Switcher"
               aria-label="Multi-Persona Profile Switcher"
-              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
+              className={`h-10 rounded-xl flex items-center transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              } ${
                 workspaceTab === 'studio'
                   ? 'bg-[#D94A56] text-white shadow-sm'
                   : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5'
               }`}
             >
-              <UserCheck className="w-4 h-4" />
+              <UserCheck className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Personas &amp; Studio</span>}
             </button>
 
             <button
@@ -643,9 +712,12 @@ export default function App() {
               onClick={() => setVoiceLabOpen(true)}
               title="Global Voice Lab (Design & Cloning)"
               aria-label="Global Voice Lab"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+              className={`h-10 rounded-xl flex items-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              }`}
             >
-              <AudioLines className="w-4 h-4" />
+              <AudioLines className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Voice Lab</span>}
             </button>
 
             <button
@@ -653,22 +725,28 @@ export default function App() {
               onClick={() => setEditorState({ open: true, soul: null })}
               title="Manual Soul Studio"
               aria-label="Create New Soul"
-              className="h-10 w-10 rounded-xl border border-dashed border-[#D94A56]/55 bg-white/70 dark:bg-transparent text-[#D94A56] flex items-center justify-center hover:bg-[#D94A56]/15"
+              className={`h-10 rounded-xl border border-dashed border-[#D94A56]/55 bg-white/70 dark:bg-transparent text-[#D94A56] flex items-center hover:bg-[#D94A56]/15 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-semibold' : 'w-10 justify-center'
+              }`}
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">New Soul</span>}
             </button>
           </div>
 
-          <div className="flex flex-col items-center gap-2">
+          <div className={`flex flex-col gap-1.5 ${railExpanded ? 'items-stretch' : 'items-center'}`}>
             {!isInstalled && isInstallable && (
               <button
                 type="button"
                 onClick={install}
                 title="Install Soul Engine App"
                 aria-label="Install Soul Engine App"
-                className="h-10 w-10 rounded-xl flex items-center justify-center text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+                className={`h-10 rounded-xl flex items-center text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                  railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+                }`}
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 shrink-0" />
+                {railExpanded && <span className="truncate whitespace-nowrap">Install App</span>}
               </button>
             )}
             <button
@@ -676,18 +754,24 @@ export default function App() {
               onClick={() => setShortcutsOpen(true)}
               title="Slash Commands & Keyboard Shortcuts"
               aria-label="Slash Commands & Keyboard Shortcuts"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+              className={`h-10 rounded-xl flex items-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              }`}
             >
-              <Command className="w-4 h-4" />
+              <Command className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Shortcuts</span>}
             </button>
             <button
               type="button"
               onClick={() => setSystemSettingsOpen(true)}
               title="Engine Settings & Database Backup"
               aria-label="Engine Settings & Database Backup"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
+              className={`h-10 rounded-xl flex items-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5 transition-colors ${
+                railExpanded ? 'w-full px-3 gap-3 justify-start text-[13px] font-medium' : 'w-10 justify-center'
+              }`}
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-4 h-4 shrink-0" />
+              {railExpanded && <span className="truncate whitespace-nowrap">Engine Settings</span>}
             </button>
           </div>
         </nav>

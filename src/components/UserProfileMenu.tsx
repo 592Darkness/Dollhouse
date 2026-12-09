@@ -22,6 +22,7 @@ export const UserProfileMenu: React.FC<{
   onRetryCloudSync?: () => void;
   className?: string;
   compact?: boolean;
+  fullWidth?: boolean;
   align?: 'left' | 'right';
 }> = ({
   onOpenConnectedAccounts,
@@ -29,6 +30,7 @@ export const UserProfileMenu: React.FC<{
   onRetryCloudSync,
   className = '',
   compact = false,
+  fullWidth = false,
   align,
 }) => {
   const { user, profile, setAuthModalOpen, setConfigModalOpen, signOut } = useAuth();
@@ -71,7 +73,7 @@ export const UserProfileMenu: React.FC<{
           type="button"
           onClick={() => setAuthModalOpen(true, 'sign_in')}
           className={`flex items-center justify-center gap-1.5 rounded-xl border border-[#E1E6F0] bg-white text-[#111318] hover:border-[#D94A56] hover:bg-[#D94A56]/10 dark:border-[#272730] dark:bg-[#18181B] dark:text-[#F2F2F5] dark:hover:bg-[#D94A56]/15 transition-colors text-xs font-semibold whitespace-nowrap shrink-0 ${
-            compact ? 'h-10 w-10 p-0' : 'h-9 px-3'
+            compact ? 'h-10 w-10 p-0' : fullWidth ? 'h-10 w-full px-3' : 'h-9 px-3'
           }`}
           title="Sign in / Sign up to Soul Engine"
           aria-label="Sign in"
@@ -103,7 +105,7 @@ export const UserProfileMenu: React.FC<{
         aria-label="User Account Menu"
         title={`${profile.fullName} · ${syncStatus !== 'idle' ? syncLabel : 'Signed in'}`}
         className={`relative flex items-center gap-2 rounded-xl border border-[#E1E6F0] bg-white hover:border-[#D94A56] text-[#111318] dark:border-[#272730] dark:bg-[#18181B] dark:text-[#F2F2F5] transition-colors shrink-0 ${
-          compact ? 'h-10 w-10 p-0.5 justify-center' : 'h-9 px-2.5'
+          compact ? 'h-10 w-10 p-0.5 justify-center' : fullWidth ? 'h-10 w-full px-2.5 justify-between' : 'h-9 px-2.5'
         }`}
       >
         {showAvatarImg ? (

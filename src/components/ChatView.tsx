@@ -225,16 +225,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
+  const [actionMenuMsgId, setActionMenuMsgId] = useState<string | null>(null);
   const [isGeneratingVoiceNote, setIsGeneratingVoiceNote] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const isProcessingRef = useRef(false);
+  const pipelineRunIdRef = useRef(0);
   const postTurnRanIdsRef = useRef<Set<string>>(new Set());
   const lastFailedPromptRef = useRef<string | null>(null);
   const latestMessagesRef = useRef<ChatMessage[]>(messages);
   latestMessagesRef.current = messages;
+  const actionMenuRef = useRef<HTMLDivElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const pointerStartRef = useRef<{ x: number; y: number; msgId: string } | null>(null);
+  const suppressNextClickRef = useRef<string | null>(null);
   const pendingTurnQueueRef = useRef<
     Array<{
       targetKey: string;
@@ -379,16 +385,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
     };
   }, [messages, streamingText, activeSoul?.id, activeGroup?.id]);
 
+  const lastSoulMessageIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'soul') return i;
+    }
+    return -1;
+  }, [messages]);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
+    pipelineRunIdRef.current += 1;
     abortRef.current?.abort();
+    abortRef.current = null;
+    isProcessingRef.current = false;
     pendingTurnQueueRef.current = [];
     voiceNoteAudio.stop();
+    setIsStreaming(false);
+    setStreamingText('');
+    setStreamingSpeaker(null);
     setIsGeneratingVoiceNote(false);
     setQueuedCount(0);
     setRetryStatus(null);
     setErrorMsg(null);
     setEditingId(null);
     setReplyTo(null);
+    setActionMenuMsgId(null);
     setThoughtBubble(null);
     setMenuOpen(false);
     setAttachOpen(false);
@@ -396,6 +423,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   useEffect(() => {
     return () => {
+      clearLongPressTimer();
       voiceNoteAudio.stop();
     };
   }, []);
@@ -410,6 +438,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
+
+  useEffect(() => {
+    if (!actionMenuMsgId) return;
+    const msgIdx = messages.findIndex((m) => m.id === actionMenuMsgId);
+    if (msgIdx < 0 || msgIdx <= lastSoulMessageIndex || messages[msgIdx].role !== 'user') {
+      setActionMenuMsgId(null);
+      return;
+    }
+    const onDocPointerDown = (e: PointerEvent) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
+        setActionMenuMsgId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActionMenuMsgId(null);
+      }
+    };
+    document.addEventListener('pointerdown', onDocPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDocPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [actionMenuMsgId, messages, lastSoulMessageIndex]);
 
   // Autonomous "Act on its own" proactive scheduler respecting quiet hours + PWA notifications
   useEffect(() => {
@@ -560,11 +613,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const fallbackSoul = activeSoul || groupSouls[0] || souls[0];
 
   const cancelActivePipeline = () => {
+    pipelineRunIdRef.current += 1;
     pendingTurnQueueRef.current = [];
     setQueuedCount(0);
     setRetryStatus(null);
+    setStreamingText('');
     setIsGeneratingVoiceNote(false);
+    isProcessingRef.current = false;
+    setIsStreaming(false);
+    setStreamingSpeaker(null);
     abortRef.current?.abort();
+    abortRef.current = null;
     voiceNoteAudio.stop();
   };
 
@@ -589,6 +648,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
     const localController = options?.signal ? null : new AbortController();
     const signal = options?.signal || localController!.signal;
+    const activeRunId = localController
+      ? ++pipelineRunIdRef.current
+      : pipelineRunIdRef.current;
     if (localController) {
       abortRef.current = localController;
     }
@@ -725,6 +787,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       let voiceNoteAttachment: ChatMessage['voiceNote'] | undefined;
       if (shouldGenerateVoiceNote && !signal.aborted) {
         setStreamingText('');
+        setRetryStatus(null);
         setIsGeneratingVoiceNote(true);
         try {
           const synth = await synthesizeVoiceNote({
@@ -759,7 +822,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
             );
           }
         } finally {
-          setIsGeneratingVoiceNote(false);
+          if (pipelineRunIdRef.current === activeRunId) {
+            setIsGeneratingVoiceNote(false);
+          }
         }
       }
 
@@ -845,20 +910,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       return replyMsg;
     } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
+      if ((err as Error).name !== 'AbortError' && pipelineRunIdRef.current === activeRunId) {
         setErrorMsg((err as Error).message || 'Failed to generate reply.');
         lastFailedPromptRef.current = queryHint;
       }
       return null;
     } finally {
-      setRetryStatus(null);
-      setStreamingText('');
-      if (!options?.keepBusy) {
-        isProcessingRef.current = false;
-        setIsStreaming(false);
-        setStreamingSpeaker(null);
-        if (localController && abortRef.current === localController) {
-          abortRef.current = null;
+      if (pipelineRunIdRef.current === activeRunId) {
+        setRetryStatus(null);
+        setStreamingText('');
+        if (!options?.keepBusy) {
+          isProcessingRef.current = false;
+          setIsStreaming(false);
+          setStreamingSpeaker(null);
+          if (localController && abortRef.current === localController) {
+            abortRef.current = null;
+          }
         }
       }
     }
@@ -872,9 +939,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   ) => {
     if (!target) return;
     const expectedTargetKey = target.type === 'soul' ? `soul:${target.soulId}` : `group:${target.groupId}`;
+    let pipelineToken = pipelineRunIdRef.current;
 
     if (oocDirective && fallbackSoul) {
       await generateResponseForSoul(fallbackSoul, initialHistory, oocDirective, { oocDirective });
+      pipelineToken = pipelineRunIdRef.current;
     } else if (activeGroup) {
       if (groupSouls.length === 0) {
         setErrorMsg('Add at least one Soul to this group chat.');
@@ -890,6 +959,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         });
 
         const groupController = new AbortController();
+        const groupRunId = ++pipelineRunIdRef.current;
+        pipelineToken = groupRunId;
         abortRef.current = groupController;
         isProcessingRef.current = true;
         setIsStreaming(true);
@@ -973,26 +1044,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
             }
           }
         } catch (err) {
-          if ((err as Error).name !== 'AbortError') {
+          if ((err as Error).name !== 'AbortError' && pipelineRunIdRef.current === groupRunId) {
             setErrorMsg((err as Error).message || 'Group reply failed.');
           }
         } finally {
-          setRetryStatus(null);
-          isProcessingRef.current = false;
-          setIsStreaming(false);
-          setStreamingSpeaker(null);
-          if (abortRef.current === groupController) {
-            abortRef.current = null;
+          if (pipelineRunIdRef.current === groupRunId) {
+            setRetryStatus(null);
+            isProcessingRef.current = false;
+            setIsStreaming(false);
+            setStreamingSpeaker(null);
+            if (abortRef.current === groupController) {
+              abortRef.current = null;
+            }
           }
         }
       }
     } else if (activeSoul) {
       await generateResponseForSoul(activeSoul, initialHistory, text);
+      pipelineToken = pipelineRunIdRef.current;
     }
 
     // Drain any queued user messages strictly in FIFO order
-    if (pendingTurnQueueRef.current.length > 0) {
+    if (pipelineRunIdRef.current === pipelineToken && pendingTurnQueueRef.current.length > 0) {
       await new Promise((r) => setTimeout(r, 40));
+      if (pipelineRunIdRef.current !== pipelineToken) return;
       const nextItem = pendingTurnQueueRef.current.shift();
       setQueuedCount(pendingTurnQueueRef.current.length);
       if (nextItem && nextItem.targetKey === expectedTargetKey) {
@@ -1142,6 +1217,42 @@ export const ChatView: React.FC<ChatViewProps> = ({
       lastUser ? getActiveMessageText(lastUser) : speaker.tagline,
       { regenerateMessageId: msg.id }
     );
+  };
+
+  const handleRetryUserMessage = async (msg: ChatMessage) => {
+    if (!target) return;
+    setActionMenuMsgId(null);
+    setErrorMsg(null);
+    lastFailedPromptRef.current = null;
+
+    // Cancel any stuck/in-flight turn before dispatching the fresh retry
+    cancelActivePipeline();
+    await new Promise((r) => setTimeout(r, 20));
+
+    const currentMessages = latestMessagesRef.current;
+    const rawText = getActiveMessageText(msg);
+
+    if (msg.isOOC && fallbackSoul) {
+      const cleanOoc = rawText.replace(/^\[OOC Direction\]\s*/i, '').trim() || rawText;
+      await generateResponseForSoul(fallbackSoul, currentMessages, cleanOoc, {
+        oocDirective: cleanOoc,
+      });
+      return;
+    }
+
+    const trailingUserTexts = currentMessages
+      .slice(lastSoulMessageIndex + 1)
+      .filter((m) => m.role === 'user' && !m.isOOC)
+      .map((m) => getActiveMessageText(m))
+      .filter(Boolean);
+    const queryText = trailingUserTexts.length > 0 ? trailingUserTexts.join('\n') : rawText;
+
+    if (activeGroup && activeGroup.turnMode === 'manual' && fallbackSoul) {
+      await generateResponseForSoul(fallbackSoul, currentMessages, queryText);
+      return;
+    }
+
+    await executeReplyPipeline(currentMessages, queryText, msg.replyToId);
   };
 
   const handleProactive = async (mode: 'thought' | 'outreach') => {
@@ -1529,17 +1640,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {activeGroup ? activeGroup.title : activeSoul?.name}
               </h2>
               <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
-                {activeGroup
-                  ? retryStatus
-                    ? `retrying (${retryStatus.attempt})…`
-                    : `${groupSouls.length} Souls · ${activeGroup.turnMode}`
-                  : isStreaming
+                {isGeneratingVoiceNote
+                  ? 'recording voice note'
+                  : activeGroup
                     ? retryStatus
                       ? `retrying (${retryStatus.attempt})…`
-                      : 'typing…'
-                    : activeSoul
-                      ? `${activeSoul.mindMap.emotionalTrajectory || 'Calm'} · ${activeSoul.voiceName}`
-                      : ''}
+                      : `${groupSouls.length} Souls · ${activeGroup.turnMode}`
+                    : isStreaming
+                      ? retryStatus
+                        ? `retrying (${retryStatus.attempt})…`
+                        : 'typing…'
+                      : activeSoul
+                        ? `${activeSoul.mindMap.emotionalTrajectory || 'Calm'} · ${activeSoul.voiceName}`
+                        : ''}
               </p>
             </div>
           </button>
@@ -1812,6 +1925,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onScroll={(e) => {
           prevScrollMetaRef.current.scrollTop = e.currentTarget.scrollTop;
           prevScrollMetaRef.current.scrollHeight = e.currentTarget.scrollHeight;
+          if (actionMenuMsgId) setActionMenuMsgId(null);
         }}
         className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-3.5"
       >
@@ -1884,6 +1998,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           const speaker = (msg.speakerSoulId && soulsById[msg.speakerSoulId]) || fallbackSoul;
           const activeText = getActiveMessageText(msg);
           const isEditing = editingId === msg.id;
+          const canRetryMessage = isUser && idx > lastSoulMessageIndex;
+          const isActionMenuOpen = actionMenuMsgId === msg.id && canRetryMessage && !isEditing;
           const quotedMsg = msg.replyToId
             ? messages.find((m) => m.id === msg.replyToId)
             : undefined;
@@ -1924,7 +2040,63 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }`}
                 >
                   <div
-                    className={`relative rounded-2xl px-3.5 py-2.5 shadow-sm ${
+                    ref={isActionMenuOpen ? actionMenuRef : undefined}
+                    onPointerDown={(e) => {
+                      if (!canRetryMessage || isEditing) return;
+                      if ((e.target as HTMLElement).closest('a, button, input, textarea, audio, video')) {
+                        return;
+                      }
+                      pointerStartRef.current = { x: e.clientX, y: e.clientY, msgId: msg.id };
+                      clearLongPressTimer();
+                      longPressTimerRef.current = window.setTimeout(() => {
+                        suppressNextClickRef.current = msg.id;
+                        setActionMenuMsgId(msg.id);
+                        pointerStartRef.current = null;
+                      }, 420);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!pointerStartRef.current || pointerStartRef.current.msgId !== msg.id) return;
+                      const dist = Math.hypot(
+                        e.clientX - pointerStartRef.current.x,
+                        e.clientY - pointerStartRef.current.y
+                      );
+                      if (dist > 10) {
+                        clearLongPressTimer();
+                        pointerStartRef.current = null;
+                      }
+                    }}
+                    onPointerUp={() => {
+                      clearLongPressTimer();
+                      pointerStartRef.current = null;
+                    }}
+                    onPointerCancel={() => {
+                      clearLongPressTimer();
+                      pointerStartRef.current = null;
+                    }}
+                    onClick={(e) => {
+                      if (!canRetryMessage || isEditing) return;
+                      if ((e.target as HTMLElement).closest('a, button, input, textarea, audio, video')) {
+                        return;
+                      }
+                      if (suppressNextClickRef.current === msg.id) {
+                        suppressNextClickRef.current = null;
+                        return;
+                      }
+                      setActionMenuMsgId((prev) => (prev === msg.id ? null : msg.id));
+                    }}
+                    onContextMenu={(e) => {
+                      if (!canRetryMessage || isEditing) return;
+                      if ((e.target as HTMLElement).closest('a, button, input, textarea')) return;
+                      e.preventDefault();
+                      setActionMenuMsgId(msg.id);
+                    }}
+                    className={`relative rounded-2xl px-3.5 py-2.5 shadow-sm transition-shadow ${
+                      canRetryMessage && !isEditing ? 'cursor-pointer select-none sm:select-text' : ''
+                    } ${
+                      isActionMenuOpen
+                        ? 'ring-2 ring-[#D94A56]/55 ring-offset-2 ring-offset-[#F7F9FC] dark:ring-offset-[#0E0E11]'
+                        : ''
+                    } ${
                       msg.isOOC
                         ? 'bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/35 text-xs text-amber-900 dark:text-amber-200'
                         : isUser
@@ -1932,6 +2104,64 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           : 'bg-white dark:bg-[#1C1C22] text-[#111318] dark:text-[#F2F2F5] border border-[#E1E6F0] dark:border-[#272730] rounded-bl-sm'
                     }`}
                   >
+                    {isActionMenuOpen && target && (
+                      <div
+                        role="menu"
+                        aria-label="Message actions"
+                        onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className={`absolute right-0 ${
+                          idx === 0 && messages.length > 1 ? 'top-full mt-2' : 'bottom-full mb-2'
+                        } z-30 w-44 rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] text-[#111318] dark:text-[#F2F2F5] shadow-xl p-1.5 space-y-0.5 text-xs`}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => void handleRetryUserMessage(msg)}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 font-semibold text-[#D94A56] hover:bg-[#D94A56]/10 transition-colors text-left"
+                        >
+                          <RotateCcw className="w-4 h-4 shrink-0" />
+                          <span>Retry</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActionMenuMsgId(null);
+                            setReplyTo(msg);
+                          }}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 font-medium text-[#3B4252] dark:text-[#D6D6DF] hover:bg-[#F4F6FB] dark:hover:bg-white/5 transition-colors text-left"
+                        >
+                          <Reply className="w-4 h-4 shrink-0" />
+                          <span>Reply</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActionMenuMsgId(null);
+                            setEditingId(msg.id);
+                            setEditDraft(activeText);
+                          }}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 font-medium text-[#3B4252] dark:text-[#D6D6DF] hover:bg-[#F4F6FB] dark:hover:bg-white/5 transition-colors text-left"
+                        >
+                          <Edit3 className="w-4 h-4 shrink-0" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActionMenuMsgId(null);
+                            onDeleteMessage(target, msg.id);
+                          }}
+                          className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors text-left"
+                        >
+                          <Trash2 className="w-4 h-4 shrink-0" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    )}
                     {!isUser && activeGroup && speaker && (
                       <div className="text-[11px] font-semibold text-[#D94A56] mb-0.5">
                         {speaker.name}
@@ -2273,7 +2503,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           );
         })}
 
-        {isStreaming && (streamingSpeaker || fallbackSoul) && (
+        {isStreaming && !isGeneratingVoiceNote && (streamingSpeaker || fallbackSoul) && (
           <div className="flex gap-2.5 max-w-2xl mx-auto justify-start">
             <SoulAvatar
               name={(streamingSpeaker || fallbackSoul).name}
@@ -2314,15 +2544,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
               src={(streamingSpeaker || activeSoul)?.avatarUrl}
               size="sm"
             />
-            <div className="rounded-2xl rounded-bl-sm px-4 py-3 bg-white dark:bg-[#1C1C22] border border-[#E1E6F0] dark:border-[#272730] text-[#111318] dark:text-[#F2F2F5] shadow-sm">
-              <div className="flex items-center gap-2.5 text-xs">
-                <Loader2 className="w-4 h-4 animate-spin text-[#D94A56] shrink-0" />
-                <div>
-                  <div className="font-semibold">Recording voice note…</div>
-                  <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">
-                    Synthesizing audio with {(streamingSpeaker || activeSoul)?.voiceName || 'Soul'}
-                  </div>
-                </div>
+            <div className="rounded-2xl rounded-bl-sm px-4 py-2.5 bg-white dark:bg-[#1C1C22] border border-[#E1E6F0] dark:border-[#272730] text-[#111318] dark:text-[#F2F2F5] shadow-sm">
+              <div className="flex items-center gap-2 text-xs text-[#5F677A] dark:text-[#9898A6]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D94A56] shrink-0" />
+                <span>recording voice note</span>
               </div>
             </div>
           </div>

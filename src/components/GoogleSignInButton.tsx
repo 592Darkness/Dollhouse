@@ -9,7 +9,7 @@ export const GoogleSignInButton: React.FC<{
     type="button"
     onClick={onClick}
     disabled={disabled}
-    className="w-full min-h-[40px] px-3 rounded-xl border border-[#2E2E3A] bg-[#1C1C22] hover:border-[#D94A56] text-[#F2F2F5] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+    className="w-full min-h-[40px] px-3 rounded-xl border border-[#E1E6F0] bg-white hover:border-[#D94A56] hover:bg-[#F4F6FB] text-[#111318] dark:border-[#2E2E3A] dark:bg-[#1C1C22] dark:hover:bg-[#1C1C22] dark:hover:border-[#D94A56] dark:text-[#F2F2F5] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
   >
     <svg viewBox="0 0 48 48" className="w-4 h-4 shrink-0" aria-hidden="true">
       <path

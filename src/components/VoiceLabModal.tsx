@@ -149,12 +149,12 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Global Voice Lab"
-      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-xl max-h-[90dvh] rounded-t-3xl sm:rounded-2xl border border-[#272730] bg-[#16161B] text-[#F2F2F5] flex flex-col overflow-hidden shadow-2xl">
-        <div className="px-5 py-4 border-b border-[#272730] flex items-center justify-between">
+      <div className="w-full sm:max-w-xl max-h-[90dvh] rounded-t-3xl sm:rounded-2xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#16161B] dark:text-[#F2F2F5] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 border-b border-[#E1E6F0] bg-[#F4F7FC] dark:border-[#272730] dark:bg-[#121217] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center">
+            <div className="h-9 w-9 rounded-xl bg-[#D94A56]/12 dark:bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center">
               <AudioLines className="w-4 h-4" />
             </div>
             <div>
@@ -165,7 +165,7 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   body="Pair a Gemini base voice with custom pacing notes or an uploaded voice sample. Used for emotive voice notes and Live calls."
                 />
               </h2>
-              <p className="text-xs text-[#9898A6]">
+              <p className="text-xs text-[#5F677A] dark:text-[#9898A6]">
                 Design voices from text descriptions or clone from reference audio
               </p>
             </div>
@@ -174,7 +174,7 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Voice Lab"
-            className="p-2 rounded-xl text-[#9898A6] hover:text-[#F2F2F5]"
+            className="p-2 rounded-xl text-[#5F677A] hover:text-[#111318] hover:bg-slate-900/5 dark:text-[#9898A6] dark:hover:text-[#F2F2F5] dark:hover:bg-[#18181B]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -182,20 +182,20 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           {!targetSoul ? (
-            <div className="rounded-xl border border-dashed border-[#272730] p-6 text-center text-[#9898A6]">
+            <div className="rounded-xl border border-dashed border-[#E1E6F0] dark:border-[#272730] p-6 text-center text-[#5F677A] dark:text-[#9898A6]">
               Create a Soul first to customize its voice design and cloning profile.
             </div>
           ) : (
             <>
               <div>
-                <label htmlFor="voicelab-soul" className="block font-medium text-[#9898A6] mb-1">
+                <label htmlFor="voicelab-soul" className="block font-medium text-[#5F677A] dark:text-[#9898A6] mb-1">
                   Target Soul
                 </label>
                 <select
                   id="voicelab-soul"
                   value={targetSoul.id}
                   onChange={(e) => setSelectedSoulId(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-[#272730] bg-[#0E0E11] px-3 text-xs text-[#F2F2F5]"
+                  className="w-full min-h-[40px] rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] text-[#111318] dark:border-[#272730] dark:bg-[#0E0E11] px-3 text-xs dark:text-[#F2F2F5]"
                 >
                   {souls.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -216,7 +216,7 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                 onChangeSpokenLanguage={(lang) => onUpdateSoulPatch(targetSoul.id, { voiceLanguage: lang })}
               />
 
-              <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3.5 space-y-2.5">
+              <div className="rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#0E0E11] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold flex items-center gap-1.5">
                     <Mic className="w-3.5 h-3.5 text-[#D94A56]" />
@@ -226,7 +226,7 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                     <button
                       type="button"
                       onClick={() => onUpdateSoulPatch(targetSoul.id, { clonedVoiceProfile: '' })}
-                      className="text-[11px] text-[#9898A6] hover:text-[#D94A56]"
+                      className="text-[11px] text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56]"
                     >
                       Clear Clone
                     </button>
@@ -237,14 +237,14 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   value={sampleNotes}
                   onChange={(e) => setSampleNotes(e.target.value)}
                   placeholder="Optional notes on cadence or accent..."
-                  className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#16161B] px-2.5 text-xs"
+                  className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#16161B] dark:text-[#F2F2F5] px-2.5 text-xs"
                 />
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
                     disabled={isAnalyzing}
-                    className="min-h-[38px] px-3 rounded-xl border border-[#272730] bg-[#1C1C22] hover:border-[#D94A56] font-semibold flex items-center gap-1.5"
+                    className="min-h-[38px] px-3 rounded-xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#1C1C22] dark:text-[#F2F2F5] hover:border-[#D94A56] font-semibold flex items-center gap-1.5"
                   >
                     {isAnalyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                     {isAnalyzing ? 'Analyzing Sample...' : 'Upload Audio Sample'}
@@ -258,13 +258,13 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   />
                 </div>
                 {targetSoul.clonedVoiceProfile && (
-                  <p className="text-[11px] text-[#C8C8D4] bg-[#16161B] rounded-lg p-2 border border-[#272730]">
+                  <p className="text-[11px] text-[#3B4252] bg-white border-[#E1E6F0] dark:text-[#C8C8D4] dark:bg-[#16161B] rounded-lg p-2 border dark:border-[#272730]">
                     {targetSoul.clonedVoiceProfile}
                   </p>
                 )}
               </div>
 
-              <div className="rounded-xl border border-[#272730] bg-[#0E0E11] p-3.5 space-y-2.5">
+              <div className="rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#0E0E11] p-3.5 space-y-2.5">
                 <div className="font-semibold flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
                   Emotive Voice Preview
@@ -273,7 +273,7 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   rows={2}
                   value={sampleText}
                   onChange={(e) => setSampleText(e.target.value)}
-                  className="w-full rounded-lg border border-[#272730] bg-[#16161B] p-2.5 text-xs"
+                  className="w-full rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#16161B] dark:text-[#F2F2F5] p-2.5 text-xs"
                 />
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                   <button
@@ -290,12 +290,12 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                   >
                     {audioStage === 'synthesizing' ? (
                       <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-200" />
                         <span>Synthesizing voice...</span>
                       </>
                     ) : audioStage === 'buffering' ? (
                       <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-200" />
                         <span>Buffering audio...</span>
                       </>
                     ) : audioStage === 'playing' ? (
@@ -343,13 +343,13 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
               role="alert"
               className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
                 audioStage === 'error'
-                  ? 'border-red-500/40 bg-red-950/35 text-red-200'
-                  : 'border-[#D94A56]/35 bg-[#D94A56]/10 text-[#F2F2F5]'
+                  ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-red-500/40 dark:bg-red-950/35 dark:text-red-200'
+                  : 'border-[#D94A56]/35 bg-[#D94A56]/10 text-[#111318] dark:text-[#F2F2F5]'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
                 {audioStage === 'error' ? (
-                  <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-red-400 shrink-0" />
                 ) : (
                   <Volume2 className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
                 )}
@@ -359,7 +359,7 @@ export const VoiceLabModal: React.FC<VoiceLabModalProps> = ({
                 <button
                   type="button"
                   onClick={handlePreviewVoice}
-                  className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-100 text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 dark:bg-red-500/20 dark:hover:bg-red-500/35 dark:text-red-100 text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Retry

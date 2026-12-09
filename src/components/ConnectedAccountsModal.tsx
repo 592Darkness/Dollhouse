@@ -390,26 +390,26 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
   const getServiceStatusMeta = (serviceId: GoogleWorkspaceServiceId) => {
     const status = getServiceConnectionStatus(serviceId);
     if (status === 'connected') {
-      return { status, label: 'Connected', textClass: 'text-emerald-400', Icon: ShieldCheck };
+      return { status, label: 'Connected', textClass: 'text-emerald-700 dark:text-emerald-400', Icon: ShieldCheck };
     }
     if (status === 'partial') {
-      return { status, label: 'Partial Scope', textClass: 'text-amber-400', Icon: ShieldAlert };
+      return { status, label: 'Partial Scope', textClass: 'text-amber-700 dark:text-amber-400', Icon: ShieldAlert };
     }
-    return { status, label: 'Disconnected', textClass: 'text-[#71717A]', Icon: Shield };
+    return { status, label: 'Disconnected', textClass: 'text-[#5F677A] dark:text-[#71717A]', Icon: Shield };
   };
 
   const getServiceIcon = (id: GoogleWorkspaceServiceId) => {
     switch (id) {
       case 'gmail':
-        return <Mail className="w-4 h-4 text-rose-400" />;
+        return <Mail className="w-4 h-4 text-rose-600 dark:text-rose-400" />;
       case 'calendar':
-        return <Calendar className="w-4 h-4 text-sky-400" />;
+        return <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400" />;
       case 'tasks':
-        return <Check className="w-4 h-4 text-emerald-400" />;
+        return <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
       case 'drive':
-        return <FileText className="w-4 h-4 text-amber-400" />;
+        return <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
       case 'contacts':
-        return <Users className="w-4 h-4 text-indigo-400" />;
+        return <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />;
     }
   };
 
@@ -427,20 +427,20 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Connected Accounts and Context"
-      className="fixed inset-0 z-50 bg-black/85 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/85 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm"
     >
-      <div className="w-full sm:max-w-4xl max-h-[93dvh] rounded-t-3xl sm:rounded-2xl border border-[#272730] bg-[#09090B] text-[#F2F2F5] shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-4xl max-h-[93dvh] rounded-t-3xl sm:rounded-2xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] dark:text-[#F2F2F5] shadow-2xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-[#272730] flex items-center justify-between gap-3 bg-[#121217]">
+        <div className="px-5 py-4 border-b border-[#E1E6F0] bg-[#F4F7FC] dark:border-[#272730] dark:bg-[#121217] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-xl bg-[#D94A56]/12 dark:bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
               <Link2 className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base font-semibold text-[#F2F2F5] truncate">
+              <h2 className="font-display text-base font-semibold text-[#111318] dark:text-[#F2F2F5] truncate">
                 Connected Accounts &amp; Context
               </h2>
-              <p className="text-xs text-[#9898A6] truncate">
+              <p className="text-xs text-[#5F677A] dark:text-[#9898A6] truncate">
                 Live Google Workspace REST APIs · External Feeds · Personal Context Connectors
               </p>
             </div>
@@ -449,21 +449,21 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close connected accounts"
-            className="p-2 rounded-lg text-[#9898A6] hover:text-[#F2F2F5] hover:bg-[#18181B] shrink-0"
+            className="p-2 rounded-lg text-[#5F677A] hover:text-[#111318] hover:bg-slate-900/5 dark:text-[#9898A6] dark:hover:text-[#F2F2F5] dark:hover:bg-[#18181B] shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-5 pt-2.5 flex items-center gap-1 border-b border-[#272730] bg-[#121217]">
+        <div className="px-5 pt-2.5 flex items-center gap-1 border-b border-[#E1E6F0] bg-[#F4F7FC] dark:border-[#272730] dark:bg-[#121217]">
           <button
             type="button"
             onClick={() => setHubTab('workspace')}
             className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
               hubTab === 'workspace'
-                ? 'border-[#D94A56] text-[#D94A56]'
-                : 'border-transparent text-[#9898A6] hover:text-[#F2F2F5]'
+                ? 'border-[#D94A56] text-[#C33B47] dark:text-[#D94A56]'
+                : 'border-transparent text-[#5F677A] hover:text-[#111318] dark:text-[#9898A6] dark:hover:text-[#F2F2F5]'
             }`}
           >
             Google Workspace (5)
@@ -473,8 +473,8 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
             onClick={() => setHubTab('personal')}
             className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
               hubTab === 'personal'
-                ? 'border-[#D94A56] text-[#D94A56]'
-                : 'border-transparent text-[#9898A6] hover:text-[#F2F2F5]'
+                ? 'border-[#D94A56] text-[#C33B47] dark:text-[#D94A56]'
+                : 'border-transparent text-[#5F677A] hover:text-[#111318] dark:text-[#9898A6] dark:hover:text-[#F2F2F5]'
             }`}
           >
             Personal Context Connectors (4)
@@ -486,14 +486,14 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
           {hubTab === 'workspace' && (
             <>
               {(clientIdMissing || googleClientWarning) && (
-                <div className="rounded-xl border border-amber-900/60 bg-amber-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2 text-amber-200">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
                     <div className="space-y-0.5">
                       <div className="font-semibold text-xs">
                         {clientIdMissing ? 'Google Client ID Required' : 'Check Google OAuth Client ID'}
                       </div>
-                      <p className="text-[11px] text-amber-300/80">
+                      <p className="text-[11px] text-amber-800/85 dark:text-amber-300/80">
                         {clientIdMissing
                           ? 'Set NEXT_PUBLIC_GOOGLE_CLIENT_ID in environment variables or API & OAuth Configuration before authorizing Google Workspace.'
                           : googleClientWarning}
@@ -506,7 +506,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onClose();
                       setConfigModalOpen(true);
                     }}
-                    className="min-h-[34px] px-3 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="min-h-[34px] px-3 rounded-lg border border-amber-300 bg-amber-100 hover:bg-amber-200 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Key className="w-3.5 h-3.5" />
                     Configure Client ID
@@ -515,14 +515,14 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               )}
 
               {!user && (
-                <div className="rounded-xl border border-amber-900/60 bg-amber-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2 text-amber-200">
-                    <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
                     <div className="space-y-0.5">
                       <div className="font-semibold text-xs">
                         Sign In Required for Persistent Workspace Sync
                       </div>
-                      <p className="text-[11px] text-amber-300/80">
+                      <p className="text-[11px] text-amber-800/85 dark:text-amber-300/80">
                         Sign in to your Soul Engine account first so offline Google Workspace refresh tokens are stored securely and stay connected across reloads and PWA restarts.
                       </p>
                     </div>
@@ -533,7 +533,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onClose();
                       setAuthModalOpen(true, 'sign_in');
                     }}
-                    className="min-h-[34px] px-3.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="min-h-[34px] px-3.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 dark:border-amber-500/40 dark:text-amber-100 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
                     Sign In
@@ -544,15 +544,15 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               {oauthState.needsReconnect && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-900/70 bg-rose-950/35 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900/70 dark:bg-rose-950/35 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="flex items-start gap-2 text-rose-200">
-                    <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                  <div className="flex items-start gap-2 text-rose-900 dark:text-rose-200">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
                     <div className="space-y-0.5">
                       <div className="font-semibold text-xs">
                         Google Workspace Connection Expired or Revoked
                       </div>
-                      <p className="text-[11px] text-rose-300/85">
+                      <p className="text-[11px] text-rose-800/90 dark:text-rose-300/85">
                         Your offline refresh token is no longer valid (invalid_grant). Reconnect in one click to restore Gmail, Calendar, Tasks, Drive, and Contacts.
                       </p>
                     </div>
@@ -572,16 +572,16 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               {actionError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-900/60 bg-rose-950/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-rose-200"
+                  className="rounded-xl border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 dark:text-rose-200"
                 >
                   <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
                     <span className="text-xs leading-relaxed">{actionError}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDiagnosticsOpen(true)}
-                    className="text-[11px] text-rose-300 underline hover:text-white whitespace-nowrap shrink-0 self-start sm:self-center"
+                    className="text-[11px] text-rose-700 hover:text-rose-950 dark:text-rose-300 underline dark:hover:text-white whitespace-nowrap shrink-0 self-start sm:self-center"
                   >
                     Inspect Diagnostics
                   </button>
@@ -589,21 +589,21 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               )}
 
               {/* Batch Authorization & Sync Bar */}
-              <div className="rounded-xl border border-[#272730] bg-[#121217] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-sm text-[#F2F2F5]">
+                    <span className="font-semibold text-sm text-[#111318] dark:text-[#F2F2F5]">
                       Google Workspace OAuth 2.0 &amp; Live Sync
                     </span>
-                    <span className="text-[#52525B]" aria-hidden="true">·</span>
+                    <span className="text-slate-400 dark:text-[#52525B]" aria-hidden="true">·</span>
                     <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${
                       oauthState.isHydrating
-                        ? 'text-sky-400'
+                        ? 'text-sky-700 dark:text-sky-400'
                         : allConnected
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : oauthState.hasStoredConnection
-                            ? 'text-emerald-300'
-                            : 'text-[#9898A6]'
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-[#5F677A] dark:text-[#9898A6]'
                     }`}>
                       {oauthState.isHydrating ? (
                         <>
@@ -628,7 +628,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       )}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#9898A6] max-w-xl leading-relaxed">
+                  <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6] max-w-xl leading-relaxed">
                     Uses Google Authorization Code flow with server-side token exchange and automatic silent refresh so Gmail, Calendar, Tasks, Drive, and Contacts remain connected across reloads and PWA restarts.
                   </p>
                 </div>
@@ -640,7 +640,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                         type="button"
                         onClick={handleSyncAll}
                         disabled={Boolean(syncingService)}
-                        className="min-h-[38px] px-3.5 rounded-xl border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[#F2F2F5] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                        className="min-h-[38px] px-3.5 rounded-xl border border-[#E1E6F0] bg-white hover:border-[#D94A56] text-[#111318] dark:border-[#272730] dark:bg-[#18181B] dark:text-[#F2F2F5] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 text-[#D94A56] ${syncingService === 'all' ? 'animate-spin' : ''}`} />
                         <span>{syncingService === 'all' ? 'Syncing...' : 'Sync All Now'}</span>
@@ -650,7 +650,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                         type="button"
                         onClick={handleDisconnect}
                         disabled={Boolean(connectingService)}
-                        className="min-h-[38px] px-3.5 rounded-xl border border-rose-900/60 bg-rose-950/30 hover:bg-rose-950/60 text-rose-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                        className="min-h-[38px] px-3.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:hover:bg-rose-950/60 dark:text-rose-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
                       >
                         <Unlink className="w-3.5 h-3.5" />
                         <span>Disconnect All</span>
@@ -690,19 +690,19 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                   return (
                     <div
                       key={service.id}
-                      className="p-4 rounded-xl border border-[#272730] bg-[#121217] space-y-3 flex flex-col justify-between"
+                      className="p-4 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-3 flex flex-col justify-between"
                     >
                       <div className="space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] flex items-center justify-center shrink-0">
+                            <div className="h-8 w-8 rounded-lg bg-white border border-[#E1E6F0] dark:bg-[#18181B] dark:border-[#272730] flex items-center justify-center shrink-0">
                               {getServiceIcon(service.id)}
                             </div>
                             <div className="min-w-0">
-                              <div className="font-semibold text-xs text-[#F2F2F5] truncate">
+                              <div className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5] truncate">
                                 {service.name}
                               </div>
-                              <div className="text-[11px] text-[#71717A] font-mono-tabular truncate">
+                              <div className="text-[11px] text-[#5F677A] dark:text-[#71717A] font-mono-tabular truncate">
                                 {itemCount} synced · {formatLastSynced(snapData.lastSynced)}
                               </div>
                             </div>
@@ -714,12 +714,12 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                           </div>
                         </div>
 
-                        <p className="text-[11px] text-[#9898A6] leading-relaxed">
+                        <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6] leading-relaxed">
                           {service.description}
                         </p>
 
                         {snapData.error && (
-                          <div className="rounded-lg border border-rose-900/50 bg-rose-950/20 px-2.5 py-1.5 text-[11px] text-rose-300">
+                          <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/20 px-2.5 py-1.5 text-[11px] dark:text-rose-300">
                             {snapData.error}
                           </div>
                         )}
@@ -735,10 +735,10 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                             const shortName = s.replace('https://www.googleapis.com/auth/', '');
                             return (
                               <div key={s} className="flex items-center gap-1.5 font-mono text-[10px]" title={s}>
-                                <span className={isGranted ? 'text-emerald-400' : 'text-[#52525B]'}>
+                                <span className={isGranted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400 dark:text-[#52525B]'}>
                                   {isGranted ? '✓' : '○'}
                                 </span>
-                                <span className={isGranted ? 'text-emerald-300' : 'text-[#71717A]'}>
+                                <span className={isGranted ? 'text-emerald-700 dark:text-emerald-300' : 'text-[#5F677A] dark:text-[#71717A]'}>
                                   {shortName}
                                 </span>
                               </div>
@@ -751,42 +751,42 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setExpandedPreview(isExpanded ? null : service.id)}
-                              className="text-[11px] text-[#D94A56] hover:underline flex items-center gap-1"
+                              className="text-[11px] text-[#C33B47] dark:text-[#D94A56] hover:underline flex items-center gap-1 font-medium"
                             >
                               {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                               <span>{isExpanded ? 'Hide' : 'Preview'} {itemCount} live items</span>
                             </button>
 
                             {isExpanded && (
-                              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-[#272730] bg-[#09090B] p-2.5 space-y-1.5 text-[11px]">
+                              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-[#E1E6F0] bg-white dark:border-[#272730] dark:bg-[#09090B] p-2.5 space-y-1.5 text-[11px]">
                                 {service.id === 'gmail' &&
                                   snapshot.gmail.items.map((m) => (
-                                    <div key={m.id} className="border-b border-[#18181B] pb-1 last:border-0">
-                                      <div className="font-medium text-[#F2F2F5] truncate">{m.subject}</div>
-                                      <div className="text-[10px] text-[#71717A] truncate">{m.from}</div>
+                                    <div key={m.id} className="border-b border-[#E1E6F0] dark:border-[#18181B] pb-1 last:border-0">
+                                      <div className="font-medium text-[#111318] dark:text-[#F2F2F5] truncate">{m.subject}</div>
+                                      <div className="text-[10px] text-[#5F677A] dark:text-[#71717A] truncate">{m.from}</div>
                                     </div>
                                   ))}
                                 {service.id === 'calendar' &&
                                   snapshot.calendar.items.map((ev) => (
-                                    <div key={ev.id} className="border-b border-[#18181B] pb-1 last:border-0">
-                                      <div className="font-medium text-[#F2F2F5] truncate">{ev.summary}</div>
-                                      <div className="text-[10px] font-mono-tabular text-[#71717A]">
+                                    <div key={ev.id} className="border-b border-[#E1E6F0] dark:border-[#18181B] pb-1 last:border-0">
+                                      <div className="font-medium text-[#111318] dark:text-[#F2F2F5] truncate">{ev.summary}</div>
+                                      <div className="text-[10px] font-mono-tabular text-[#5F677A] dark:text-[#71717A]">
                                         {formatLastSynced(new Date(ev.start).getTime())}
                                       </div>
                                     </div>
                                   ))}
                                 {service.id === 'tasks' &&
                                   snapshot.tasks.items.map((t) => (
-                                    <div key={t.id} className="flex items-center justify-between gap-2 border-b border-[#18181B] pb-1 last:border-0">
-                                      <span className="truncate text-[#F2F2F5]">{t.title}</span>
-                                      <span className="text-[10px] text-[#71717A] shrink-0">{t.status}</span>
+                                    <div key={t.id} className="flex items-center justify-between gap-2 border-b border-[#E1E6F0] dark:border-[#18181B] pb-1 last:border-0">
+                                      <span className="truncate text-[#111318] dark:text-[#F2F2F5]">{t.title}</span>
+                                      <span className="text-[10px] text-[#5F677A] dark:text-[#71717A] shrink-0">{t.status}</span>
                                     </div>
                                   ))}
                                 {service.id === 'drive' &&
                                   snapshot.drive.items.map((f) => {
                                     const selected = (snapshot.drive.selectedIds || []).includes(f.id);
                                     return (
-                                      <div key={f.id} className="flex items-center justify-between gap-2 border-b border-[#18181B] pb-1.5 last:border-0">
+                                      <div key={f.id} className="flex items-center justify-between gap-2 border-b border-[#E1E6F0] dark:border-[#18181B] pb-1.5 last:border-0">
                                         <label className="flex items-center gap-1.5 min-w-0 cursor-pointer flex-1">
                                           <input
                                             type="checkbox"
@@ -794,13 +794,13 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                                             onChange={() => toggleSelectedDriveFileId(f.id)}
                                             className="accent-[#D94A56]"
                                           />
-                                          <span className="truncate text-[#F2F2F5]">{f.name}</span>
+                                          <span className="truncate text-[#111318] dark:text-[#F2F2F5]">{f.name}</span>
                                         </label>
                                         <button
                                           type="button"
                                           onClick={() => void handleExportDriveText(f.id)}
                                           disabled={exportingDriveId === f.id}
-                                          className="px-2 py-0.5 rounded border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[10px] text-[#D4D4D8] shrink-0"
+                                          className="px-2 py-0.5 rounded border border-[#E1E6F0] bg-[#F4F6FB] text-[#3B4252] dark:border-[#272730] dark:bg-[#18181B] hover:border-[#D94A56] text-[10px] dark:text-[#D4D4D8] shrink-0"
                                         >
                                           {exportingDriveId === f.id
                                             ? 'Exporting...'
@@ -813,9 +813,9 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                                   })}
                                 {service.id === 'contacts' &&
                                   snapshot.contacts.items.map((c, idx) => (
-                                    <div key={c.resourceName || idx} className="border-b border-[#18181B] pb-1 last:border-0 truncate">
-                                      <span className="font-medium text-[#F2F2F5]">{c.displayName}</span>
-                                      {c.email && <span className="text-[#71717A] ml-1.5">{c.email}</span>}
+                                    <div key={c.resourceName || idx} className="border-b border-[#E1E6F0] dark:border-[#18181B] pb-1 last:border-0 truncate">
+                                      <span className="font-medium text-[#111318] dark:text-[#F2F2F5]">{c.displayName}</span>
+                                      {c.email && <span className="text-[#5F677A] dark:text-[#71717A] ml-1.5">{c.email}</span>}
                                     </div>
                                   ))}
                               </div>
@@ -824,12 +824,12 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                         )}
                       </div>
 
-                      <div className="pt-2.5 border-t border-[#272730] flex items-center justify-between gap-2">
+                      <div className="pt-2.5 border-t border-[#E1E6F0] dark:border-[#272730] flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => void handleSyncSingle(service.id)}
                           disabled={Boolean(syncingService)}
-                          className="min-h-[32px] px-2.5 rounded-lg border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[#F2F2F5] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                          className="min-h-[32px] px-2.5 rounded-lg border border-[#E1E6F0] bg-white hover:border-[#D94A56] text-[#111318] dark:border-[#272730] dark:bg-[#18181B] dark:text-[#F2F2F5] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
                         >
                           <RefreshCw className={`w-3 h-3 text-[#D94A56] ${isSyncing ? 'animate-spin' : ''}`} />
                           <span>Sync Now</span>
@@ -842,7 +842,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                               onClick={handleDisconnect}
                               disabled={Boolean(connectingService)}
                               aria-label={`Disconnect ${service.name}`}
-                              className="min-h-[32px] px-2.5 rounded-lg border border-rose-900/50 bg-rose-950/20 hover:bg-rose-950/40 text-rose-300 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
+                              className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 dark:text-rose-300 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
                             >
                               Disconnect
                             </button>
@@ -853,7 +853,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                             disabled={Boolean(connectingService)}
                             className={`min-h-[32px] px-3 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 ${
                               isConnectedOrPartial
-                                ? 'border border-[#272730] bg-[#18181B] text-[#D4D4D8] hover:border-[#D94A56]'
+                                ? 'border border-[#E1E6F0] bg-white text-[#3B4252] dark:border-[#272730] dark:bg-[#18181B] dark:text-[#D4D4D8] hover:border-[#D94A56]'
                                 : 'bg-[#D94A56] hover:bg-[#C33B47] text-white'
                             }`}
                           >
@@ -861,7 +861,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                               <RefreshCw className="w-3 h-3 animate-spin" />
                             ) : isConnectedOrPartial ? (
                               <>
-                                <RefreshCw className="w-3 h-3 text-[#9898A6]" />
+                                <RefreshCw className="w-3 h-3 text-[#5F677A] dark:text-[#9898A6]" />
                                 <span>Re-Auth</span>
                               </>
                             ) : (
@@ -885,15 +885,15 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               {/* 1. External .ics Calendar URL */}
               <form
                 onSubmit={handleSyncIcs}
-                className="p-4 rounded-xl border border-[#272730] bg-[#121217] space-y-3 flex flex-col justify-between"
+                className="p-4 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-sky-400" />
+                      <Globe className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                       <div>
-                        <h3 className="font-semibold text-xs text-[#F2F2F5]">External .ics Calendar URL</h3>
-                        <p className="text-[11px] text-[#71717A] font-mono-tabular">
+                        <h3 className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5]">External .ics Calendar URL</h3>
+                        <p className="text-[11px] text-[#5F677A] dark:text-[#71717A] font-mono-tabular">
                           {(personalContext?.icsCalendar.cachedEvents || []).length} events · {formatLastSynced(personalContext?.icsCalendar.lastSynced)}
                         </p>
                       </div>
@@ -907,7 +907,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onChange={(e) => setIcsLabel(e.target.value)}
                       placeholder="Feed label (e.g. University Schedule)"
                       aria-label="ICS feed label"
-                      className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#09090B] px-3 text-xs text-[#F2F2F5]"
+                      className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] px-3 text-xs dark:text-[#F2F2F5]"
                     />
                     <input
                       type="url"
@@ -916,21 +916,21 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onChange={(e) => setIcsUrl(e.target.value)}
                       placeholder="https://calendar.example.com/feed.ics"
                       aria-label="ICS calendar URL"
-                      className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#09090B] px-3 text-xs text-[#F2F2F5]"
+                      className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] px-3 text-xs dark:text-[#F2F2F5]"
                     />
                   </div>
 
                   {icsError && (
-                    <div className="rounded-lg border border-rose-900/50 bg-rose-950/20 px-2.5 py-1.5 text-[11px] text-rose-300">
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/20 px-2.5 py-1.5 text-[11px] dark:text-rose-300">
                       {icsError}
                     </div>
                   )}
 
                   {(personalContext?.icsCalendar.cachedEvents || []).length > 0 && (
-                    <div className="max-h-32 overflow-y-auto rounded-lg border border-[#272730] bg-[#09090B] p-2 space-y-1 text-[11px]">
+                    <div className="max-h-32 overflow-y-auto rounded-lg border border-[#E1E6F0] bg-white dark:border-[#272730] dark:bg-[#09090B] p-2 space-y-1 text-[11px]">
                       {personalContext?.icsCalendar.cachedEvents?.slice(0, 6).map((ev) => (
-                        <div key={ev.uid} className="truncate text-[#D4D4D8]">
-                          <span className="font-mono-tabular text-[#71717A] mr-1.5">
+                        <div key={ev.uid} className="truncate text-[#3B4252] dark:text-[#D4D4D8]">
+                          <span className="font-mono-tabular text-[#5F677A] dark:text-[#71717A] mr-1.5">
                             {new Date(ev.start).toLocaleDateString()}
                           </span>
                           <span>{ev.summary}</span>
@@ -940,7 +940,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-[#272730] flex justify-end">
+                <div className="pt-2 border-t border-[#E1E6F0] dark:border-[#272730] flex justify-end">
                   <button
                     type="submit"
                     disabled={icsSyncing || !icsUrl.trim()}
@@ -955,14 +955,14 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               {/* 2. GitHub Live Activity */}
               <form
                 onSubmit={handleSyncGitHub}
-                className="p-4 rounded-xl border border-[#272730] bg-[#121217] space-y-3 flex flex-col justify-between"
+                className="p-4 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <FolderGit2 className="w-4 h-4 text-emerald-400" />
+                    <FolderGit2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     <div>
-                      <h3 className="font-semibold text-xs text-[#F2F2F5]">GitHub Live Activity</h3>
-                      <p className="text-[11px] text-[#71717A] font-mono-tabular">
+                      <h3 className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5]">GitHub Live Activity</h3>
+                      <p className="text-[11px] text-[#5F677A] dark:text-[#71717A] font-mono-tabular">
                         {(personalContext?.github.cachedData?.repos || []).length} repos · {formatLastSynced(personalContext?.github.lastSynced)}
                       </p>
                     </div>
@@ -976,7 +976,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onChange={(e) => setGhUsername(e.target.value)}
                       placeholder="GitHub username (e.g. octocat)"
                       aria-label="GitHub username"
-                      className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#09090B] px-3 text-xs text-[#F2F2F5]"
+                      className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] px-3 text-xs dark:text-[#F2F2F5]"
                     />
                     <input
                       type="password"
@@ -984,29 +984,29 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onChange={(e) => setGhToken(e.target.value)}
                       placeholder="Optional Personal Access Token (higher rate limit)"
                       aria-label="GitHub Personal Access Token"
-                      className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#09090B] px-3 text-xs text-[#F2F2F5]"
+                      className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] px-3 text-xs dark:text-[#F2F2F5]"
                     />
                   </div>
 
                   {ghError && (
-                    <div className="rounded-lg border border-rose-900/50 bg-rose-950/20 px-2.5 py-1.5 text-[11px] text-rose-300">
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/20 px-2.5 py-1.5 text-[11px] dark:text-rose-300">
                       {ghError}
                     </div>
                   )}
 
                   {personalContext?.github.cachedData && (
-                    <div className="max-h-32 overflow-y-auto rounded-lg border border-[#272730] bg-[#09090B] p-2 space-y-1 text-[11px]">
+                    <div className="max-h-32 overflow-y-auto rounded-lg border border-[#E1E6F0] bg-white dark:border-[#272730] dark:bg-[#09090B] p-2 space-y-1 text-[11px]">
                       {personalContext.github.cachedData.repos.map((r) => (
                         <div key={r.name} className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium text-[#F2F2F5]">{r.name}</span>
-                          <span className="text-[10px] text-[#71717A] shrink-0">{r.language || 'Repo'}</span>
+                          <span className="truncate font-medium text-[#111318] dark:text-[#F2F2F5]">{r.name}</span>
+                          <span className="text-[10px] text-[#5F677A] dark:text-[#71717A] shrink-0">{r.language || 'Repo'}</span>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-[#272730] flex justify-end">
+                <div className="pt-2 border-t border-[#E1E6F0] dark:border-[#272730] flex justify-end">
                   <button
                     type="submit"
                     disabled={ghSyncing || !ghUsername.trim()}
@@ -1019,14 +1019,14 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               </form>
 
               {/* 3. Local Notes (.md / .txt) */}
-              <div className="p-4 rounded-xl border border-[#272730] bg-[#121217] space-y-3 flex flex-col justify-between">
+              <div className="p-4 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-3 flex flex-col justify-between">
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-amber-400" />
+                      <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                       <div>
-                        <h3 className="font-semibold text-xs text-[#F2F2F5]">Local Notes (.md / .txt)</h3>
-                        <p className="text-[11px] text-[#71717A] font-mono-tabular">
+                        <h3 className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5]">Local Notes (.md / .txt)</h3>
+                        <p className="text-[11px] text-[#5F677A] dark:text-[#71717A] font-mono-tabular">
                           {(personalContext?.localNotes || []).length} loaded files
                         </p>
                       </div>
@@ -1035,7 +1035,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => noteInputRef.current?.click()}
-                      className="min-h-[32px] px-3 rounded-lg border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[#F2F2F5] text-[11px] font-semibold flex items-center gap-1.5"
+                      className="min-h-[32px] px-3 rounded-lg border border-[#E1E6F0] bg-white hover:border-[#D94A56] text-[#111318] dark:border-[#272730] dark:bg-[#18181B] dark:text-[#F2F2F5] text-[11px] font-semibold flex items-center gap-1.5"
                     >
                       <Upload className="w-3.5 h-3.5 text-[#D94A56]" />
                       <span>Upload .md / .txt</span>
@@ -1051,22 +1051,22 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                   </div>
 
                   {noteError && (
-                    <div className="rounded-lg border border-rose-900/50 bg-rose-950/20 px-2.5 py-1.5 text-[11px] text-rose-300">
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/20 px-2.5 py-1.5 text-[11px] dark:text-rose-300">
                       {noteError}
                     </div>
                   )}
 
-                  <div className="max-h-40 overflow-y-auto rounded-lg border border-[#272730] bg-[#09090B] p-2 space-y-1.5 text-[11px]">
+                  <div className="max-h-40 overflow-y-auto rounded-lg border border-[#E1E6F0] bg-white dark:border-[#272730] dark:bg-[#09090B] p-2 space-y-1.5 text-[11px]">
                     {(personalContext?.localNotes || []).length === 0 ? (
-                      <div className="text-[#71717A] py-2 text-center">
+                      <div className="text-[#5F677A] dark:text-[#71717A] py-2 text-center">
                         No local markdown or text notes uploaded yet.
                       </div>
                     ) : (
                       personalContext?.localNotes.map((note) => (
-                        <div key={note.id} className="flex items-center justify-between gap-2 border-b border-[#18181B] pb-1 last:border-0">
+                        <div key={note.id} className="flex items-center justify-between gap-2 border-b border-[#E1E6F0] dark:border-[#18181B] pb-1 last:border-0">
                           <div className="min-w-0">
-                            <div className="font-medium text-[#F2F2F5] truncate">{note.name}</div>
-                            <div className="text-[10px] font-mono-tabular text-[#71717A] truncate">
+                            <div className="font-medium text-[#111318] dark:text-[#F2F2F5] truncate">{note.name}</div>
+                            <div className="text-[10px] font-mono-tabular text-[#5F677A] dark:text-[#71717A] truncate">
                               {note.sizeBytes} bytes · {note.content.slice(0, 60)}
                             </div>
                           </div>
@@ -1074,7 +1074,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                             type="button"
                             onClick={() => onDeleteLocalNote?.(note.id)}
                             aria-label={`Delete ${note.name}`}
-                            className="p-1 text-[#71717A] hover:text-rose-400 shrink-0"
+                            className="p-1 text-[#5F677A] hover:text-rose-600 dark:text-[#71717A] dark:hover:text-rose-400 shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1088,15 +1088,15 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
               {/* 4. Custom REST Webhook */}
               <form
                 onSubmit={handleSyncWebhook}
-                className="p-4 rounded-xl border border-[#272730] bg-[#121217] space-y-3 flex flex-col justify-between"
+                className="p-4 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Webhook className="w-4 h-4 text-indigo-400" />
+                      <Webhook className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                       <div>
-                        <h3 className="font-semibold text-xs text-[#F2F2F5]">Custom REST Webhook</h3>
-                        <p className="text-[11px] text-[#71717A] font-mono-tabular">
+                        <h3 className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5]">Custom REST Webhook</h3>
+                        <p className="text-[11px] text-[#5F677A] dark:text-[#71717A] font-mono-tabular">
                           {webhookStatus ? `HTTP ${webhookStatus} · ` : ''}{formatLastSynced(personalContext?.customWebhook.lastSynced)}
                         </p>
                       </div>
@@ -1111,7 +1111,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onChange={(e) => setWebhookUrl(e.target.value)}
                       placeholder="https://api.example.com/my-context"
                       aria-label="Custom webhook REST URL"
-                      className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#09090B] px-3 text-xs text-[#F2F2F5]"
+                      className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] px-3 text-xs dark:text-[#F2F2F5]"
                     />
                     <input
                       type="password"
@@ -1119,24 +1119,24 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       onChange={(e) => setWebhookBearer(e.target.value)}
                       placeholder="Optional Bearer token"
                       aria-label="Custom webhook Bearer token"
-                      className="w-full min-h-[36px] rounded-lg border border-[#272730] bg-[#09090B] px-3 text-xs text-[#F2F2F5]"
+                      className="w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#272730] dark:bg-[#09090B] px-3 text-xs dark:text-[#F2F2F5]"
                     />
                   </div>
 
                   {webhookError && (
-                    <div className="rounded-lg border border-rose-900/50 bg-rose-950/20 px-2.5 py-1.5 text-[11px] text-rose-300">
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/20 px-2.5 py-1.5 text-[11px] dark:text-rose-300">
                       {webhookError}
                     </div>
                   )}
 
                   {personalContext?.customWebhook.cachedData && (
-                    <pre className="max-h-28 overflow-y-auto rounded-lg border border-[#272730] bg-[#09090B] p-2 font-mono text-[10px] text-[#A1A1AA] whitespace-pre-wrap">
+                    <pre className="max-h-28 overflow-y-auto rounded-lg border border-[#E1E6F0] bg-white text-[#3B4252] dark:border-[#272730] dark:bg-[#09090B] p-2 font-mono text-[10px] dark:text-[#A1A1AA] whitespace-pre-wrap">
                       {personalContext.customWebhook.cachedData.slice(0, 600)}
                     </pre>
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-[#272730] flex justify-end">
+                <div className="pt-2 border-t border-[#E1E6F0] dark:border-[#272730] flex justify-end">
                   <button
                     type="submit"
                     disabled={webhookSyncing || !webhookUrl.trim()}
@@ -1151,99 +1151,99 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
           )}
 
           {/* Collapsible Connection Diagnostics & Error Log Drawer */}
-          <div ref={diagnosticsRef} className="rounded-xl border border-[#272730] bg-[#121217] overflow-hidden">
+          <div ref={diagnosticsRef} className="rounded-xl border border-[#E1E6F0] bg-white dark:border-[#272730] dark:bg-[#121217] overflow-hidden">
             <button
               type="button"
               onClick={() => setDiagnosticsOpen((o) => !o)}
               aria-expanded={diagnosticsOpen}
-              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 bg-[#18181B] hover:bg-[#202026] text-left transition-colors"
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 bg-[#F4F7FC] hover:bg-[#ECEFF6] dark:bg-[#18181B] dark:hover:bg-[#202026] text-left transition-colors"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Terminal className="w-4 h-4 text-[#D94A56] shrink-0" />
-                <span className="font-semibold text-xs text-[#F2F2F5] truncate">
+                <span className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5] truncate">
                   Connection Diagnostics &amp; Error Log
                 </span>
-                <span className="text-[11px] font-mono-tabular text-[#71717A] whitespace-nowrap shrink-0">
+                <span className="text-[11px] font-mono-tabular text-[#5F677A] dark:text-[#71717A] whitespace-nowrap shrink-0">
                   · {diagnosticLogs.length} events
                 </span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="text-[11px] font-mono-tabular text-[#9898A6] flex items-center gap-1 whitespace-nowrap">
+                <span className="text-[11px] font-mono-tabular text-[#5F677A] dark:text-[#9898A6] flex items-center gap-1 whitespace-nowrap">
                   <Clock className="w-3 h-3 text-[#D94A56]" />
                   <span>{timeRemaining}</span>
                 </span>
                 {diagnosticsOpen ? (
-                  <ChevronDown className="w-4 h-4 text-[#9898A6]" />
+                  <ChevronDown className="w-4 h-4 text-[#5F677A] dark:text-[#9898A6]" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-[#9898A6]" />
+                  <ChevronRight className="w-4 h-4 text-[#5F677A] dark:text-[#9898A6]" />
                 )}
               </div>
             </button>
 
             {diagnosticsOpen && (
-              <div className="p-4 space-y-4 border-t border-[#272730] bg-[#09090B]">
+              <div className="p-4 space-y-4 border-t border-[#E1E6F0] bg-white dark:border-[#272730] dark:bg-[#09090B]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3 rounded-xl border border-[#272730] bg-[#121217] space-y-1">
+                  <div className="p-3 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#9898A6]">
+                      <span className="text-[11px] font-semibold text-[#5F677A] dark:text-[#9898A6]">
                         Origin (window.location.origin)
                       </span>
                       <button
                         type="button"
                         onClick={handleCopyOrigin}
-                        className="text-[11px] text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                        className="text-[11px] text-[#C33B47] dark:text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
                       >
                         {copiedOrigin ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         {copiedOrigin ? 'Copied' : 'Copy'}
                       </button>
                     </div>
-                    <div className="font-mono text-[11px] text-[#F2F2F5] select-all break-all">
+                    <div className="font-mono text-[11px] text-[#111318] dark:text-[#F2F2F5] select-all break-all">
                       {currentOrigin}
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl border border-[#272730] bg-[#121217] space-y-1">
+                  <div className="p-3 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#9898A6]">
+                      <span className="text-[11px] font-semibold text-[#5F677A] dark:text-[#9898A6]">
                         Active GOOGLE_CLIENT_ID
                       </span>
                       {config.googleClientId && (
                         <button
                           type="button"
                           onClick={handleCopyClientId}
-                          className="text-[11px] text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                          className="text-[11px] text-[#C33B47] dark:text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
                         >
                           {copiedClientId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                           {copiedClientId ? 'Copied' : 'Copy'}
                         </button>
                       )}
                     </div>
-                    <div className="font-mono text-[11px] text-[#F2F2F5] break-all">
+                    <div className="font-mono text-[11px] text-[#111318] dark:text-[#F2F2F5] break-all">
                       {config.googleClientId || 'Not configured'}
                     </div>
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl border border-[#272730] bg-[#121217] space-y-2">
+                <div className="p-3 rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#121217] space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-xs text-[#D4D4D8]">
+                    <span className="font-semibold text-xs text-[#3B4252] dark:text-[#D4D4D8]">
                       Granted OAuth Scopes ({oauthState.grantedScopes.length})
                     </span>
                     <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         onClick={handleCopyWorkspaceSql}
-                        className="text-[11px] text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                        className="text-[11px] text-[#C33B47] dark:text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
                       >
                         {copiedWorkspaceSql ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         {copiedWorkspaceSql ? 'Copied Tokens SQL' : 'Copy Workspace SQL'}
                       </button>
-                      <span className="text-[11px] font-mono-tabular text-[#9898A6]">
+                      <span className="text-[11px] font-mono-tabular text-[#5F677A] dark:text-[#9898A6]">
                         Token:{' '}
-                        <strong className={oauthState.accessToken ? 'text-emerald-400' : oauthState.hasStoredConnection ? 'text-amber-400' : 'text-[#71717A]'}>
+                        <strong className={oauthState.accessToken ? 'text-emerald-700 dark:text-emerald-400' : oauthState.hasStoredConnection ? 'text-amber-700 dark:text-amber-400' : 'text-[#5F677A] dark:text-[#71717A]'}>
                           {oauthState.accessToken ? 'Active' : oauthState.hasStoredConnection ? 'Persisted' : 'None'}
                         </strong>{' '}
-                        · Countdown: <strong className="text-amber-400">{timeRemaining}</strong>
+                        · Countdown: <strong className="text-amber-700 dark:text-amber-400">{timeRemaining}</strong>
                       </span>
                     </div>
                   </div>
@@ -1251,13 +1251,13 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                   {oauthState.grantedScopes.length > 0 ? (
                     <div className="space-y-1 max-h-28 overflow-y-auto">
                       {oauthState.grantedScopes.map((scope) => (
-                        <div key={scope} className="font-mono text-[11px] text-emerald-300 break-all">
+                        <div key={scope} className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 break-all">
                           ✓ {scope}
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-[11px] text-[#71717A]">
+                    <p className="text-[11px] text-[#5F677A] dark:text-[#71717A]">
                       No OAuth scopes granted yet. Authorize a service above to inspect active scopes and token TTL.
                     </p>
                   )}
@@ -1265,7 +1265,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-xs text-[#D4D4D8]">
+                    <span className="font-semibold text-xs text-[#3B4252] dark:text-[#D4D4D8]">
                       Raw OAuth Events &amp; HTTP Status Log
                     </span>
                     <div className="flex items-center gap-3">
@@ -1273,7 +1273,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                         <button
                           type="button"
                           onClick={() => clearDiagnosticLogs()}
-                          className="text-[11px] text-[#9898A6] hover:text-[#F2F2F5] flex items-center gap-1 whitespace-nowrap"
+                          className="text-[11px] text-[#5F677A] hover:text-[#111318] dark:text-[#9898A6] dark:hover:text-[#F2F2F5] flex items-center gap-1 whitespace-nowrap"
                         >
                           <Trash2 className="w-3 h-3" />
                           Clear
@@ -1282,7 +1282,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                       <button
                         type="button"
                         onClick={handleCopyLogs}
-                        className="text-[11px] text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                        className="text-[11px] text-[#C33B47] dark:text-[#D94A56] hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
                       >
                         {copiedLogs ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         {copiedLogs ? 'Copied Log' : 'Copy JSON'}
@@ -1290,9 +1290,9 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="h-48 overflow-y-auto rounded-xl border border-[#272730] bg-[#000000] p-3 font-mono-tabular text-[11px] space-y-2">
+                  <div className="h-48 overflow-y-auto rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] dark:border-[#272730] dark:bg-[#000000] p-3 font-mono-tabular text-[11px] space-y-2">
                     {diagnosticLogs.length === 0 ? (
-                      <div className="text-[#52525B] py-2">
+                      <div className="text-[#5F677A] dark:text-[#52525B] py-2">
                         No OAuth or Workspace API events recorded yet.
                       </div>
                     ) : (
@@ -1307,20 +1307,20 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
                             key={log.id}
                             className={`p-2.5 rounded-lg border leading-tight ${
                               isErr
-                                ? 'border-rose-900/60 bg-rose-950/20 text-rose-300'
-                                : 'border-[#272730] bg-[#0E0E11] text-[#A1A1AA]'
+                                ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-rose-300'
+                                : 'border-[#E1E6F0] bg-white text-[#3B4252] dark:border-[#272730] dark:bg-[#0E0E11] dark:text-[#A1A1AA]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[#71717A]">{log.timestamp}</span>
-                              <span className={`font-semibold text-[10px] ${isErr ? 'text-rose-300' : 'text-sky-400'}`}>
+                              <span className="text-[#5F677A] dark:text-[#71717A]">{log.timestamp}</span>
+                              <span className={`font-semibold text-[10px] ${isErr ? 'text-rose-700 dark:text-rose-300' : 'text-sky-700 dark:text-sky-400'}`}>
                                 {log.type}
                                 {log.statusCode !== undefined ? ` · HTTP ${log.statusCode}` : ''}
                               </span>
                             </div>
-                            <div className="text-[#F2F2F5] mt-1 font-medium">{log.message}</div>
+                            <div className="text-[#111318] dark:text-[#F2F2F5] mt-1 font-medium">{log.message}</div>
                             {log.payload !== undefined && log.payload !== null && (
-                              <pre className="mt-1.5 text-[10px] text-[#A1A1AA] overflow-x-auto p-1.5 bg-black/70 rounded border border-[#272730] max-h-24">
+                              <pre className="mt-1.5 text-[10px] text-[#3B4252] bg-[#F4F6FB] border-[#E1E6F0] dark:text-[#A1A1AA] overflow-x-auto p-1.5 dark:bg-black/70 rounded border dark:border-[#272730] max-h-24">
                                 {typeof log.payload === 'string'
                                   ? log.payload
                                   : JSON.stringify(log.payload, null, 2)}
@@ -1338,14 +1338,14 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-[#272730] bg-[#121217] flex items-center justify-between gap-3">
+        <div className="px-5 py-3 border-t border-[#E1E6F0] bg-[#F4F7FC] dark:border-[#272730] dark:bg-[#121217] flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => {
               onClose();
               setConfigModalOpen(true);
             }}
-            className="text-xs text-[#9898A6] hover:text-[#D94A56] flex items-center gap-1.5 whitespace-nowrap"
+            className="text-xs text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] flex items-center gap-1.5 whitespace-nowrap"
           >
             <Key className="w-3.5 h-3.5" />
             <span>API &amp; OAuth Configuration</span>
@@ -1354,7 +1354,7 @@ export const ConnectedAccountsModal: React.FC<ConnectedAccountsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[36px] px-4 rounded-xl bg-[#18181B] hover:bg-[#202026] text-[#F2F2F5] text-xs font-semibold border border-[#272730] whitespace-nowrap"
+            className="min-h-[36px] px-4 rounded-xl bg-white hover:bg-[#ECEFF6] text-[#111318] border-[#E1E6F0] dark:bg-[#18181B] dark:hover:bg-[#202026] dark:text-[#F2F2F5] text-xs font-semibold border dark:border-[#272730] whitespace-nowrap"
           >
             Done
           </button>

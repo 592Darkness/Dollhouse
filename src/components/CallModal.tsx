@@ -431,16 +431,16 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
       role="dialog"
       aria-modal="true"
       aria-label={`Voice Call with ${soul.name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 dark:bg-black/85 backdrop-blur-sm p-3 sm:p-6"
     >
-      <div className="relative flex h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-800 bg-[#141211] text-stone-100 shadow-2xl">
+      <div className="relative flex h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-stone-800 dark:bg-[#141211] dark:text-stone-100 shadow-2xl">
         {/* Call Header */}
-        <div className="flex items-center justify-between border-b border-stone-800/90 px-4 py-3 sm:px-6">
+        <div className="flex items-center justify-between border-b border-[#E1E6F0] bg-[#F4F7FC] dark:border-stone-800/90 dark:bg-[#141211] px-4 py-3 sm:px-6">
           <div>
-            <h2 className="font-serif text-lg font-medium text-stone-100">
+            <h2 className="font-serif text-lg font-medium text-[#111318] dark:text-stone-100">
               Voice Call · {soul.name}
             </h2>
-            <p className="text-xs text-stone-400">
+            <p className="text-xs text-[#5F677A] dark:text-stone-400">
               {status === 'connecting'
                 ? 'Connecting Gemini Live session…'
                 : status === 'reconnecting'
@@ -451,16 +451,16 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1.5">
-              <Globe className="h-3.5 w-3.5 text-stone-400" />
+            <div className="flex items-center gap-1.5 rounded-xl border border-[#D9E0EC] bg-white dark:border-stone-800 dark:bg-stone-900 px-2.5 py-1.5">
+              <Globe className="h-3.5 w-3.5 text-[#5F677A] dark:text-stone-400" />
               <select
                 value={language}
                 onChange={(e) => handleLanguageChange(e.target.value)}
                 aria-label="Call spoken language"
-                className="bg-transparent text-xs text-stone-200 outline-none"
+                className="bg-transparent text-xs text-[#111318] dark:text-stone-200 outline-none"
               >
                 {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code} className="bg-stone-900">
+                  <option key={l.code} value={l.code} className="bg-white text-[#111318] dark:bg-stone-900 dark:text-stone-200">
                     {l.label}
                   </option>
                 ))}
@@ -470,7 +470,7 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
               type="button"
               onClick={onClose}
               aria-label="Close call window"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-800 text-stone-300 hover:bg-stone-800"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E1E6F0] bg-white text-[#5F677A] hover:bg-slate-900/5 hover:text-[#111318] dark:border-stone-800 dark:bg-transparent dark:text-stone-300 dark:hover:bg-stone-800"
             >
               <X className="h-4 w-4" />
             </button>
@@ -478,7 +478,7 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
         </div>
 
         {/* 2.5D Living Portrait Stage */}
-        <div className="relative flex-1 bg-[#1A1614]">
+        <div className="relative flex-1 bg-[#0B0B0F] dark:bg-[#1A1614]">
           <LivingPortraitStage
             name={soul.name}
             portraitSrc={stageInfo.portraitSrc}
@@ -493,7 +493,7 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
 
           {/* Connecting / Reconnecting / Error Overlay */}
           {(status === 'connecting' || status === 'reconnecting') && (
-            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-xl border border-stone-700/80 bg-[#141211]/90 px-3 py-1.5 text-xs text-stone-200 flex items-center gap-2">
+            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-xl border border-white/15 bg-black/75 backdrop-blur-sm px-3 py-1.5 text-xs text-stone-100 flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
               <span>
                 {status === 'reconnecting'
@@ -523,7 +523,7 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
           {/* Live Transcripts */}
           <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex flex-col gap-1.5">
             {userCaption && (
-              <div className="self-end rounded-2xl bg-[#272320] px-3.5 py-2 text-xs text-stone-200 shadow">
+              <div className="self-end rounded-2xl bg-white/95 text-[#111318] dark:bg-[#272320] dark:text-stone-200 px-3.5 py-2 text-xs shadow">
                 You: {userCaption}
               </div>
             )}
@@ -536,14 +536,14 @@ export function CallModal({ open, soul, userName, model, onClose }: CallModalPro
         </div>
 
         {/* Audio-Only Call Controls */}
-        <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-stone-800/90 bg-[#141211] px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-[#E1E6F0] bg-[#F4F7FC] dark:border-stone-800/90 dark:bg-[#141211] px-4 py-3.5">
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
             className={`flex min-h-[44px] items-center gap-2 rounded-2xl px-4 text-xs font-medium transition ${
               muted
-                ? 'bg-amber-600/20 text-amber-300 border border-amber-500/40'
-                : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+                ? 'bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-600/20 dark:text-amber-300 dark:border-amber-500/40'
+                : 'border border-[#E1E6F0] bg-white text-[#111318] hover:bg-[#F1F4FA] dark:border-transparent dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700'
             }`}
           >
             {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}

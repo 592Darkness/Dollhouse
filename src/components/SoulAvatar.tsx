@@ -66,7 +66,7 @@ export const SoulAvatar: React.FC<SoulAvatarProps> = ({
       alt={`${name} portrait`}
       referrerPolicy="no-referrer"
       onError={() => setImgError(true)}
-      className={`shrink-0 rounded-2xl object-cover border border-black/10 dark:border-white/10 bg-[#221F1D] ${SIZE_CLASSES[size]} ${className}`}
+      className={`shrink-0 rounded-2xl object-cover border border-[#E1E6F0] dark:border-white/10 bg-[#F1F4FA] dark:bg-[#221F1D] ${SIZE_CLASSES[size]} ${className}`}
     />
   );
 };

@@ -299,15 +299,15 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#09090B] font-sans">
+    <div className="flex-1 flex flex-col min-h-0 bg-[#F7F9FC] dark:bg-[#09090B] font-sans">
       {/* Header */}
-      <div className="px-4 sm:px-6 py-3 border-b border-[#27272F] bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-4 sm:px-6 py-3 border-b border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackToModes}
             aria-label="Back to Modes"
-            className="min-h-[36px] px-2.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#D4D4D8] flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+            className="min-h-[36px] px-2.5 rounded-lg border border-[#E1E6F0] bg-[#F4F6FB] text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] hover:border-[#D94A56] text-xs font-medium dark:text-[#D4D4D8] flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Modes</span>
@@ -315,7 +315,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h2 className="font-display text-base sm:text-lg font-semibold text-white truncate">
+              <h2 className="font-display text-base sm:text-lg font-semibold text-[#111318] dark:text-white truncate">
                 Deep Holistic Guided Tour
               </h2>
               <HelpTip
@@ -323,7 +323,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 body="Tap descriptors that fit the vibe, layer custom nuances below any prompt, or randomize remaining prompts in a category. Every selection auto-saves locally."
               />
             </div>
-            <p className="text-[11px] text-[#71717A] font-mono-tabular truncate">
+            <p className="text-[11px] text-[#5F677A] dark:text-[#71717A] font-mono-tabular truncate">
               {progress.answeredCount}/{progress.totalQuestions} answered ·{' '}
               {progress.categoriesWithAnswers}/8 categories active
               {lastSavedAt > 0 ? ' · Auto-saved' : ''}
@@ -337,8 +337,8 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             onClick={handleResetTourDraft}
             className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
               confirmReset
-                ? 'border-red-500/60 bg-red-500/15 text-red-300'
-                : 'border-[#27272F] text-[#A1A1AA] hover:text-white'
+                ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-red-500/60 dark:bg-red-500/15 dark:text-red-300'
+                : 'border-[#E1E6F0] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:text-[#A1A1AA] dark:hover:text-white'
             }`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -349,7 +349,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             <button
               type="button"
               onClick={() => synthAbortRef.current?.abort()}
-              className="min-h-[36px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#D4D4D8] hover:border-[#D94A56] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+              className="min-h-[36px] px-3 rounded-lg border border-[#E1E6F0] text-[#3B4252] dark:border-[#27272F] text-xs font-medium dark:text-[#D4D4D8] hover:border-[#D94A56] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
             >
               Cancel
             </button>
@@ -359,7 +359,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             type="button"
             onClick={handleSynthesize}
             disabled={progress.categoriesWithAnswers < 1 || isSynthesizing}
-            className="min-h-[36px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4A3AA]"
+            className="min-h-[36px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#C33B47] text-xs font-semibold text-white flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4A3AA]"
           >
             {isSynthesizing ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -379,7 +379,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Close Guided Tour"
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#27272F] text-[#A1A1AA] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#E1E6F0] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:text-[#A1A1AA] dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -391,7 +391,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
         {/* Category Progress Rail */}
         <aside
           aria-label="Guided Tour categories"
-          className="md:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[#27272F] bg-[#111114] p-2.5 sm:p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto"
+          className="md:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[#E1E6F0] bg-[#F1F4FA] dark:border-[#27272F] dark:bg-[#111114] p-2.5 sm:p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto"
         >
           {GUIDED_TOUR_CATEGORIES.map((cat) => {
             const catProg = progress.categories.find((p) => p.categoryId === cat.id);
@@ -408,21 +408,21 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 onClick={() => handleCategoryChange(cat.id)}
                 className={`px-3 py-2.5 rounded-xl border text-left transition-colors shrink-0 md:shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
                   active
-                    ? 'border-[#D94A56]/60 bg-[#D94A56]/12 text-white'
-                    : 'border-transparent hover:bg-[#18181B] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                    ? 'border-[#D94A56]/60 bg-[#D94A56]/10 text-[#111318] dark:bg-[#D94A56]/12 dark:text-white'
+                    : 'border-transparent hover:bg-white dark:hover:bg-[#18181B] text-[#5F677A] hover:text-[#111318] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#71717A]">
+                  <span className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#5F677A] dark:text-[#71717A]">
                     Category 0{cat.number}
                   </span>
                   <span
                     className={`font-mono-tabular text-[11px] ${
                       allDone
-                        ? 'text-emerald-400'
+                        ? 'text-emerald-700 dark:text-emerald-400'
                         : answered > 0
-                          ? 'text-[#F4A3AA]'
-                          : 'text-[#52525B]'
+                          ? 'text-[#C33B47] dark:text-[#F4A3AA]'
+                          : 'text-slate-400 dark:text-[#52525B]'
                     }`}
                   >
                     {answered}/{total}
@@ -437,18 +437,18 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
         </aside>
 
         {/* Active Category Questions */}
-        <div ref={contentScrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#09090B]">
+        <div ref={contentScrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#F7F9FC] dark:bg-[#09090B]">
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2.5 text-xs text-red-300"
+              className="rounded-xl border border-rose-200 bg-rose-50 text-rose-800 dark:border-red-500/35 dark:bg-red-500/10 px-4 py-2.5 text-xs dark:text-red-300"
             >
               {errorMsg}
             </div>
           )}
 
           {synthRetry && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 px-4 py-2.5 text-xs dark:text-amber-300">
               {synthRetry.reason} — retrying full synthesis (attempt {synthRetry.attempt})…
             </div>
           )}
@@ -457,15 +457,15 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
           <div className="max-w-3xl flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1.5 min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="font-mono-tabular text-xs text-[#D94A56]">
+                <span className="font-mono-tabular text-xs text-[#C33B47] dark:text-[#D94A56]">
                   0{activeCategory.number} / 08
                 </span>
-                <h3 className="font-display text-xl font-semibold text-white">
+                <h3 className="font-display text-xl font-semibold text-[#111318] dark:text-white">
                   {activeCategory.title}
                 </h3>
                 <HelpTip title={activeCategory.title} body={activeCategory.helpTip} />
               </div>
-              <p className="text-xs text-[#A1A1AA]">{activeCategory.subtitle}</p>
+              <p className="text-xs text-[#5F677A] dark:text-[#A1A1AA]">{activeCategory.subtitle}</p>
             </div>
 
             <button
@@ -477,7 +477,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                   ? 'All questions in this category already have answers'
                   : 'Fill unanswered questions in this category with a cohesive vibe'
               }
-              className="min-h-[36px] px-3 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#F4F4F5] flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+              className="min-h-[36px] px-3 rounded-xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] hover:border-[#D94A56] text-xs font-medium dark:text-[#F4F4F5] flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
             >
               <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
               <span>Randomize Vibe</span>
@@ -497,29 +497,29 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
               return (
                 <div
                   key={q.id}
-                  className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors ${
+                  className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors shadow-xs ${
                     isSkipped
-                      ? 'border-[#27272F]/60 bg-[#111114] opacity-75'
+                      ? 'border-[#E1E6F0]/70 bg-[#F1F4FA] dark:border-[#27272F]/60 dark:bg-[#111114] opacity-75'
                       : isAnswered
-                        ? 'border-[#3F3F46] bg-[#18181B]'
-                        : 'border-[#27272F] bg-[#18181B]'
+                        ? 'border-[#CBD5E1] bg-white dark:border-[#3F3F46] dark:bg-[#18181B]'
+                        : 'border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#18181B]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono-tabular text-[11px] text-[#D94A56]">
+                        <span className="font-mono-tabular text-[11px] text-[#C33B47] dark:text-[#D94A56]">
                           Q{activeCategory.number}.{q.number}
                         </span>
                         <label
                           htmlFor={`tour-${q.id}`}
-                          className="text-sm font-semibold text-white"
+                          className="text-sm font-semibold text-[#111318] dark:text-white"
                         >
                           {q.title}
                         </label>
                         <HelpTip title={q.title} body={q.helpTip} />
                         {isAnswered && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
                             <Check className="w-3 h-3" />
                             <span>
                               {selectedChips.length > 0
@@ -529,10 +529,10 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                           </span>
                         )}
                         {isSkipped && (
-                          <span className="text-[11px] text-[#71717A]">· Skipped</span>
+                          <span className="text-[11px] text-[#5F677A] dark:text-[#71717A]">· Skipped</span>
                         )}
                       </div>
-                      <p className="text-xs text-[#D4D4D8] leading-relaxed">{q.prompt}</p>
+                      <p className="text-xs text-[#3B4252] dark:text-[#D4D4D8] leading-relaxed">{q.prompt}</p>
                     </div>
                   </div>
 
@@ -554,15 +554,15 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                           onClick={() => handleToggleOptionChip(q.id, chip)}
                           className={`min-h-[40px] px-3 py-2 rounded-xl border text-left text-xs leading-snug transition-colors flex items-start gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
                             isSelected
-                              ? 'border-[#D94A56] bg-[#D94A56]/15 text-white'
-                              : 'border-[#27272F] bg-[#09090B] hover:border-[#D94A56]/60 text-[#D4D4D8] hover:text-white'
+                              ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#111318] dark:bg-[#D94A56]/15 dark:text-white'
+                              : 'border-[#E1E6F0] bg-[#F4F6FB] hover:border-[#D94A56]/60 text-[#3B4252] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#D4D4D8] dark:hover:text-white'
                           }`}
                         >
                           <span
                             className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                               isSelected
                                 ? 'border-[#D94A56] bg-[#D94A56] text-white'
-                                : 'border-[#3F3F46] bg-transparent text-transparent'
+                                : 'border-[#CBD5E1] dark:border-[#3F3F46] bg-transparent text-transparent'
                             }`}
                           >
                             <Check className="w-2.5 h-2.5" />
@@ -582,14 +582,14 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                       onChange={(e) => handleCustomNoteChange(q.id, e.target.value)}
                       placeholder={`Add custom detail... (${q.placeholder})`}
                       aria-label={`${q.title} custom detail`}
-                      className="w-full min-h-[38px] rounded-xl border border-[#27272F] bg-[#09090B] px-3 py-2 pr-8 text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
+                      className="w-full min-h-[38px] rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] px-3 py-2 pr-8 text-xs text-[#111318] placeholder:text-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#F4F4F5] dark:placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
                     />
                     {customNote.length > 0 && (
                       <button
                         type="button"
                         onClick={() => handleCustomNoteChange(q.id, '')}
                         aria-label={`Clear custom detail for ${q.title}`}
-                        className="absolute right-2 p-1 rounded-md text-[#71717A] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+                        className="absolute right-2 p-1 rounded-md text-[#5F677A] hover:text-[#111318] dark:text-[#71717A] dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -603,8 +603,8 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                       onClick={() => handleToggleSkip(q.id)}
                       className={`min-h-[32px] px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56] ${
                         isSkipped
-                          ? 'border-[#D94A56]/50 bg-[#D94A56]/10 text-[#F4A3AA]'
-                          : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                          ? 'border-[#D94A56]/50 bg-[#D94A56]/10 text-[#C33B47] dark:text-[#F4A3AA]'
+                          : 'border-[#E1E6F0] bg-[#F4F6FB] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:text-white'
                       }`}
                     >
                       <SkipForward className="w-3 h-3" />
@@ -613,7 +613,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
 
                     <div className="flex items-center gap-2">
                       {isSuggestingThis && suggestRetry && (
-                        <span className="text-[11px] text-amber-400">
+                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
                           Retrying ({suggestRetry.attempt})…
                         </span>
                       )}
@@ -621,7 +621,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                         <button
                           type="button"
                           onClick={() => suggestAbortRef.current?.abort()}
-                          className="min-h-[32px] px-2.5 py-1.5 rounded-lg border border-[#27272F] text-[11px] text-[#D4D4D8] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+                          className="min-h-[32px] px-2.5 py-1.5 rounded-lg border border-[#E1E6F0] text-[#3B4252] dark:border-[#27272F] text-[11px] dark:text-[#D4D4D8] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
                         >
                           Cancel
                         </button>
@@ -637,7 +637,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                           )
                         }
                         disabled={Boolean(suggestingQuestionId)}
-                        className="min-h-[32px] px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-[11px] font-medium text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-45 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+                        className="min-h-[32px] px-3 py-1.5 rounded-lg border border-[#E1E6F0] bg-[#F4F6FB] text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] hover:border-[#D94A56] text-[11px] font-medium dark:text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-45 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
                       >
                         {isSuggestingThis ? (
                           <Loader2 className="w-3 h-3 animate-spin text-[#D94A56]" />
@@ -658,14 +658,14 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
           </div>
 
           {/* Category Prev / Next Footer */}
-          <div className="max-w-3xl pt-2 pb-4 flex items-center justify-between gap-3 border-t border-[#27272F]">
+          <div className="max-w-3xl pt-2 pb-4 flex items-center justify-between gap-3 border-t border-[#E1E6F0] dark:border-[#27272F]">
             <button
               type="button"
               disabled={activeCategoryIndex <= 0}
               onClick={() =>
                 handleCategoryChange(GUIDED_TOUR_CATEGORIES[activeCategoryIndex - 1].id)
               }
-              className="min-h-[40px] px-4 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-35 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+              className="min-h-[40px] px-4 rounded-xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] hover:border-[#D94A56] text-xs font-medium dark:text-[#E4E4EC] flex items-center gap-1.5 disabled:opacity-35 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Previous Category</span>
@@ -677,7 +677,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 onClick={() =>
                   handleCategoryChange(GUIDED_TOUR_CATEGORIES[activeCategoryIndex + 1].id)
                 }
-                className="min-h-[40px] px-4 rounded-xl border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
+                className="min-h-[40px] px-4 rounded-xl border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] hover:border-[#D94A56] text-xs font-medium dark:text-white flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94A56]"
               >
                 <span>Next Category</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -687,7 +687,7 @@ export const GuidedSoulTour: React.FC<GuidedSoulTourProps> = ({
                 type="button"
                 onClick={handleSynthesize}
                 disabled={progress.categoriesWithAnswers < 1 || isSynthesizing}
-                className="min-h-[40px] px-5 rounded-xl bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4A3AA]"
+                className="min-h-[40px] px-5 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4A3AA]"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Synthesize Full Soul ({progress.answeredCount})</span>

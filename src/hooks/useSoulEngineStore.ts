@@ -670,7 +670,7 @@ export function useSoulEngineStore(
     }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', state.settings.theme === 'dark' ? '#0E0E11' : '#FAF8F5');
+      metaTheme.setAttribute('content', state.settings.theme === 'dark' ? '#0E0E11' : '#F7F9FC');
     }
   }, [state.settings.theme]);
 

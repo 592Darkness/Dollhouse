@@ -150,9 +150,9 @@ const EMOJI_OPTIONS: Array<{ value: EmojiRestraintLevel; label: string }> = [
 ];
 
 const inputClass =
-  'w-full min-h-[42px] rounded-xl border border-[#27272F] bg-[#09090B] px-3 text-sm text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56] transition-colors';
+  'w-full min-h-[42px] rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] px-3 text-sm text-[#111318] placeholder:text-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#F4F4F5] dark:placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56] transition-colors';
 const textareaClass =
-  'w-full rounded-xl border border-[#27272F] bg-[#09090B] p-3 text-sm text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56] transition-colors leading-relaxed';
+  'w-full rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] p-3 text-sm text-[#111318] placeholder:text-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#F4F4F5] dark:placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56] transition-colors leading-relaxed';
 
 function FieldLabel({
   htmlFor,
@@ -169,7 +169,7 @@ function FieldLabel({
 }) {
   return (
     <div className="flex items-center gap-1.5 mb-1.5">
-      <label htmlFor={htmlFor} className="text-xs font-medium text-[#E4E4EC]">
+      <label htmlFor={htmlFor} className="text-xs font-medium text-[#111318] dark:text-[#E4E4EC]">
         {label}
         {required && <span className="text-[#D94A56] ml-0.5">*</span>}
       </label>
@@ -530,14 +530,14 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
   const activeBanner = localBanner || sourceBanner;
 
   return (
-    <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 bg-[#09090B]">
+    <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 bg-[#F7F9FC] dark:bg-[#09090B]">
       {/* Studio Top Bar */}
-      <div className="px-4 sm:px-6 py-3 border-b border-[#27272F] bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-4 sm:px-6 py-3 border-b border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <SoulAvatar name={form.name || 'New Soul'} src={form.avatarUrl} size="sm" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-semibold text-white truncate">
+              <h2 className="font-display text-base sm:text-lg font-semibold text-[#111318] dark:text-white truncate">
                 {isEditingExisting
                   ? `Manual Studio · ${existingSoul?.name || form.name}`
                   : form.name.trim()
@@ -549,7 +549,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 body="Direct authoring across all 5 studio sections. Generate from a prompt inline, randomize any section, or import/export V2 character cards."
               />
             </div>
-            <p className="text-[11px] text-[#71717A] truncate">
+            <p className="text-[11px] text-[#5F677A] dark:text-[#71717A] truncate">
               Identity · Psychology &amp; Vices · Text Cadence · 2.5D Portrait &amp; Live Voice · Mind Map &amp; Access
             </p>
           </div>
@@ -566,7 +566,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           <button
             type="button"
             onClick={() => cardImportRef.current?.click()}
-            className="min-h-[38px] px-3 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#D4D4D8] hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-3 rounded-lg border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-medium text-[#3B4252] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] dark:text-[#D4D4D8] dark:hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5 text-[#D94A56]" />
             <span>Import Card</span>
@@ -578,7 +578,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               setForgeError(null);
               setForgeOpen(true);
             }}
-            className="min-h-[38px] px-3 rounded-lg border border-[#D94A56]/50 bg-[#D94A56]/12 hover:bg-[#D94A56]/20 text-xs font-semibold text-[#F9C6CB] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-3 rounded-lg border border-[#D94A56]/35 bg-[#D94A56]/10 hover:bg-[#D94A56]/15 text-xs font-semibold text-[#C33B47] dark:border-[#D94A56]/50 dark:bg-[#D94A56]/12 dark:hover:bg-[#D94A56]/20 dark:text-[#F9C6CB] flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Flame className="w-3.5 h-3.5 text-[#D94A56]" />
             <span>Generate from Prompt</span>
@@ -586,13 +586,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="hidden sm:inline-flex min-h-[38px] px-3 rounded-lg border border-[#27272F] text-xs font-medium text-[#A1A1AA] hover:text-white whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex min-h-[38px] px-3 rounded-lg border border-[#D9E0EC] text-xs font-medium text-[#5F677A] hover:text-[#111318] hover:border-[#C5CFDF] dark:border-[#27272F] dark:text-[#A1A1AA] dark:hover:text-white whitespace-nowrap shrink-0"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="hidden sm:inline-flex min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-sm"
+            className="hidden sm:inline-flex min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#C33B47] dark:hover:bg-[#e15b67] text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-sm"
           >
             {isEditingExisting ? 'Save Changes' : 'Save Soul'}
           </button>
@@ -600,11 +600,11 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       </div>
 
       {/* Sticky Bottom Action Bar on Mobile */}
-      <div className="sm:hidden shrink-0 flex items-center gap-2.5 p-3 border-t border-[#27272F] bg-[#111114] pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="sm:hidden shrink-0 flex items-center gap-2.5 p-3 border-t border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#111114] pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 min-h-[44px] rounded-xl border border-[#27272F] bg-[#18181B] text-xs font-medium text-[#A1A1AA] hover:text-white flex items-center justify-center"
+          className="flex-1 min-h-[44px] rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] text-xs font-medium text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] dark:text-[#A1A1AA] dark:hover:text-white flex items-center justify-center"
         >
           Cancel
         </button>
@@ -617,12 +617,12 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
       </div>
 
       {activeBanner && (
-        <div className="px-4 sm:px-6 py-2 bg-[#D94A56]/10 border-b border-[#D94A56]/25 flex items-center justify-between gap-2 text-xs text-[#F9C6CB] shrink-0">
+        <div className="px-4 sm:px-6 py-2 bg-[#D94A56]/10 border-b border-[#D94A56]/25 flex items-center justify-between gap-2 text-xs text-[#C33B47] dark:text-[#F9C6CB] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-3.5 h-3.5 text-[#D94A56] shrink-0" />
             <span className="truncate">{activeBanner}</span>
           </div>
-          <span className="text-[11px] font-mono tabular-nums text-[#F4A3AA] whitespace-nowrap shrink-0">
+          <span className="text-[11px] font-mono tabular-nums text-[#C33B47] dark:text-[#F4A3AA] whitespace-nowrap shrink-0">
             Review &amp; customize freely
           </span>
         </div>
@@ -633,7 +633,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
         {/* Section Rail */}
         <nav
           aria-label="Manual Studio sections"
-          className="md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-[#27272F] bg-[#111114] p-2.5 sm:p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto"
+          className="md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-[#E1E6F0] bg-[#F1F4FA] dark:border-[#27272F] dark:bg-[#111114] p-2.5 sm:p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto"
         >
           {SECTIONS.map((sec) => {
             const active = activeSection === sec.id;
@@ -645,18 +645,18 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 onClick={() => setActiveSection(sec.id)}
                 className={`px-3 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors whitespace-nowrap md:whitespace-normal shrink-0 ${
                   active
-                    ? 'border-[#D94A56]/60 bg-[#D94A56]/12 text-white'
-                    : 'border-transparent bg-transparent hover:bg-[#18181B] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                    ? 'border-[#D94A56]/50 bg-[#D94A56]/10 text-[#111318] dark:border-[#D94A56]/60 dark:bg-[#D94A56]/12 dark:text-white'
+                    : 'border-transparent bg-transparent hover:bg-white text-[#5F677A] hover:text-[#111318] dark:hover:bg-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 }`}
               >
                 <span
                   className={`font-mono text-[10px] tabular-nums ${
-                    active ? 'text-[#D94A56]' : 'text-[#52525B]'
+                    active ? 'text-[#D94A56]' : 'text-[#7B8498] dark:text-[#52525B]'
                   }`}
                 >
                   {sec.number}
                 </span>
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#D94A56]' : 'text-[#71717A]'}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#D94A56]' : 'text-[#5F677A] dark:text-[#71717A]'}`} />
                 <span className="text-xs font-medium leading-snug">{sec.label}</span>
               </button>
             );
@@ -664,11 +664,11 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
         </nav>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#09090B]">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#F7F9FC] dark:bg-[#09090B]">
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2.5 text-xs text-red-300"
+              className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
             >
               {errorMsg}
             </div>
@@ -678,21 +678,21 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {activeSection === 'identity' && (
             <div className="space-y-5 max-w-4xl">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#A1A1AA]">
+                <span className="text-xs font-medium text-[#5F677A] dark:text-[#A1A1AA]">
                   Section 01 · Identity, Roots &amp; Worldview
                 </span>
                 <button
                   type="button"
                   onClick={handleRandomizeIdentity}
-                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 rounded-lg border border-[#D9E0EC] bg-white hover:border-[#D94A56] text-xs font-medium text-[#111318] shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:text-[#E4E4EC] dark:shadow-none flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
                   <span>Randomize Section</span>
                 </button>
               </div>
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Identity &amp; Presence</h3>
+                  <h3 className="text-sm font-semibold text-[#111318] dark:text-white">Identity &amp; Presence</h3>
                   <HelpTip
                     title="Identity & Presence"
                     body="Core biographical anchors—who they are, what they go by, and the social role they inhabit with you."
@@ -805,9 +805,9 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Roots, Worldview &amp; Cosmic Blueprint</h3>
+                  <h3 className="text-sm font-semibold text-[#111318] dark:text-white">Roots, Worldview &amp; Cosmic Blueprint</h3>
                   <HelpTip
                     title="Roots & Worldview"
                     body="Explains why they think the way they do—early environment, core philosophy, zodiac/temperament wiring, and private shadow."
@@ -923,7 +923,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               </div>
 
               {/* Core Traits & Interests */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div>
                   <FieldLabel
                     htmlFor="ms-trait-input"
@@ -963,7 +963,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                           setTraitInput('');
                         }
                       }}
-                      className="px-3.5 rounded-xl border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-xs font-semibold text-white shrink-0"
+                      className="px-3.5 rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-semibold text-[#111318] dark:border-[#27272F] dark:bg-[#111114] dark:text-white shrink-0"
                     >
                       Add
                     </button>
@@ -976,8 +976,8 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                           key={`${t.label}-${i}`}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs ${
                             t.locked
-                              ? 'border-[#D94A56]/60 bg-[#D94A56]/12 text-[#F4A3AA]'
-                              : 'border-[#27272F] bg-[#09090B] text-[#D4D4D8]'
+                              ? 'border-[#D94A56]/50 bg-[#D94A56]/10 text-[#C33B47] dark:border-[#D94A56]/60 dark:bg-[#D94A56]/12 dark:text-[#F4A3AA]'
+                              : 'border-[#D9E0EC] bg-[#F4F6FB] text-[#3B4252] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#D4D4D8]'
                           }`}
                         >
                           <button
@@ -1058,7 +1058,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                           setInterestInput('');
                         }
                       }}
-                      className="px-3.5 rounded-xl border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-xs font-semibold text-white shrink-0"
+                      className="px-3.5 rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-semibold text-[#111318] dark:border-[#27272F] dark:bg-[#111114] dark:text-white shrink-0"
                     >
                       Add
                     </button>
@@ -1075,7 +1075,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                               interests: p.interests.filter((_, idx) => idx !== i),
                             }))
                           }
-                          className="px-2.5 py-1 rounded-lg border border-[#27272F] bg-[#09090B] text-xs text-[#D4D4D8] hover:border-[#D94A56]"
+                          className="px-2.5 py-1 rounded-lg border border-[#D9E0EC] bg-[#F4F6FB] text-xs text-[#3B4252] hover:border-[#D94A56] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#D4D4D8]"
                         >
                           {item} ×
                         </button>
@@ -1091,21 +1091,21 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {activeSection === 'psychology' && (
             <div className="space-y-5 max-w-4xl">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#A1A1AA]">
+                <span className="text-xs font-medium text-[#5F677A] dark:text-[#A1A1AA]">
                   Section 02 · Psychology, Vices &amp; Boundaries
                 </span>
                 <button
                   type="button"
                   onClick={handleRandomizePsychology}
-                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 rounded-lg border border-[#D9E0EC] bg-white hover:border-[#D94A56] text-xs font-medium text-[#111318] shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:text-[#E4E4EC] dark:shadow-none flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
                   <span>Randomize Section</span>
                 </button>
               </div>
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Emotional Wiring &amp; Stress Responses</h3>
+                  <h3 className="text-sm font-semibold text-[#111318] dark:text-white">Emotional Wiring &amp; Stress Responses</h3>
                   <HelpTip
                     title="Emotional Wiring"
                     body="Governs how they bond, what quietly sets them off, how they act under burnout, and how they recover."
@@ -1200,9 +1200,9 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Vices, Obsessions &amp; Hard Boundaries</h3>
+                  <h3 className="text-sm font-semibold text-[#111318] dark:text-white">Vices, Obsessions &amp; Hard Boundaries</h3>
                   <HelpTip
                     title="Vices, Loves & Boundaries"
                     body="Flaws, cravings, passions, and walk-away lines prevent sycophantic assistant behavior and make every opinion distinct."
@@ -1286,13 +1286,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {activeSection === 'voice' && (
             <div className="space-y-5 max-w-4xl">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#A1A1AA]">
+                <span className="text-xs font-medium text-[#5F677A] dark:text-[#A1A1AA]">
                   Section 03 · Voice, Cadence &amp; System Prompt
                 </span>
                 <button
                   type="button"
                   onClick={handleRandomizeCadence}
-                  className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 rounded-lg border border-[#D9E0EC] bg-white hover:border-[#D94A56] text-xs font-medium text-[#111318] shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:text-[#E4E4EC] dark:shadow-none flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
                   <span>Randomize Section</span>
@@ -1309,9 +1309,9 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 onChangeSpokenLanguage={(lang) => setForm((p) => ({ ...p, voiceLanguage: lang }))}
               />
 
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Texting Mechanics &amp; Cadence</h3>
+                  <h3 className="text-sm font-semibold text-[#111318] dark:text-white">Texting Mechanics &amp; Cadence</h3>
                   <HelpTip
                     title="Texting Cadence Rules"
                     body="Controls typography, punctuation, slang, message length, and emoji restraint injected directly into every turn."
@@ -1583,10 +1583,10 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               </div>
 
               {/* Raw System Instruction Editor */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-3">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <label htmlFor="ms-sys-prompt" className="text-sm font-semibold text-white">
+                    <label htmlFor="ms-sys-prompt" className="text-sm font-semibold text-[#111318] dark:text-white">
                       Raw System Instruction
                     </label>
                     <HelpTip
@@ -1596,13 +1596,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-[11px] font-mono tabular-nums text-[#A1A1AA]">
+                    <span className="text-[11px] font-mono tabular-nums text-[#5F677A] dark:text-[#A1A1AA]">
                       {sysCharCount.toLocaleString()} chars · ~{sysTokenCount.toLocaleString()} tokens
                     </span>
                     <button
                       type="button"
                       onClick={handleAutoAssembleSystemPrompt}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-[11px] font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap"
+                      className="px-2.5 py-1.5 rounded-lg border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-[11px] font-medium text-[#111318] dark:border-[#27272F] dark:bg-[#111114] dark:text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Wand2 className="w-3.5 h-3.5 text-[#D94A56]" />
                       <span>Assemble from Profile</span>
@@ -1628,14 +1628,14 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {activeSection === 'visuals' && (
             <div className="space-y-5 max-w-4xl">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#A1A1AA]">
+                <span className="text-xs font-medium text-[#5F677A] dark:text-[#A1A1AA]">
                   Section 04 · Visuals &amp; Profile Picture
                 </span>
               </div>
               {/* Portrait & Appearance */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Profile Picture &amp; Appearance</h3>
+                  <h3 className="text-sm font-semibold text-[#111318] dark:text-white">Profile Picture &amp; Appearance</h3>
                   <HelpTip
                     title="Profile Portrait"
                     body="Displayed in the chat header, roster cards, and notifications."
@@ -1643,7 +1643,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="h-20 w-20 rounded-2xl overflow-hidden border border-[#27272F] bg-[#09090B] shrink-0">
+                  <div className="h-20 w-20 rounded-2xl overflow-hidden border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#27272F] dark:bg-[#09090B] shrink-0">
                     {form.avatarUrl || form.avatarConfig?.portraitUrl ? (
                       <img
                         src={form.avatarConfig?.portraitUrl || form.avatarUrl}
@@ -1658,7 +1658,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   </div>
                   <div className="flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#27272F] bg-[#111114] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] cursor-pointer">
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-medium text-[#111318] dark:border-[#27272F] dark:bg-[#111114] dark:text-[#E4E4EC] cursor-pointer">
                         {uploadingPortrait ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
@@ -1682,7 +1682,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                               avatarConfig: { ...p.avatarConfig, portraitUrl: undefined },
                             }))
                           }
-                          className="text-xs text-[#71717A] hover:text-[#D94A56]"
+                          className="text-xs text-[#5F677A] dark:text-[#71717A] hover:text-[#D94A56]"
                         >
                           Clear Portrait
                         </button>
@@ -1727,7 +1727,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   <button
                     type="button"
                     onClick={handleExportCard}
-                    className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-[#E4E4EC] flex items-center gap-2 whitespace-nowrap shrink-0"
+                    className="px-4 py-2 rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-semibold text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#E4E4EC] flex items-center gap-2 whitespace-nowrap shrink-0"
                   >
                     <Download className="w-4 h-4" />
                     Export .soul.json
@@ -1735,7 +1735,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   <button
                     type="button"
                     onClick={handleExportPngCard}
-                    className="px-4 py-2 rounded-xl border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-semibold text-[#E4E4EC] flex items-center gap-2 whitespace-nowrap shrink-0"
+                    className="px-4 py-2 rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-semibold text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#E4E4EC] flex items-center gap-2 whitespace-nowrap shrink-0"
                   >
                     <Download className="w-4 h-4" />
                     Export PNG Card
@@ -1749,10 +1749,10 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           {activeSection === 'autonomy' && (
             <div className="space-y-5 max-w-4xl">
               {/* Autonomous Outreach & Quiet Hours */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                    <div className="text-sm font-semibold text-[#111318] dark:text-white flex items-center gap-1.5">
                       <label htmlFor="ms-act-on-own" className="cursor-pointer">
                         Autonomous Outreach (Unprompted Check-Ins)
                       </label>
@@ -1761,7 +1761,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                         body="Lets this Soul text or check in proactively outside Quiet Hours based on recent context and calendar events."
                       />
                     </div>
-                    <p className="text-xs text-[#71717A] mt-0.5">
+                    <p className="text-xs text-[#5F677A] dark:text-[#71717A] mt-0.5">
                       Allows {form.name || 'this Soul'} to initiate follow-ups outside quiet hours.
                     </p>
                   </div>
@@ -1780,9 +1780,9 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
 
                 {/* Auto-Track & Prune Goals/Events Toggle */}
-                <div className="pt-3 border-t border-[#27272F] flex items-center justify-between gap-3">
+                <div className="pt-3 border-t border-[#E1E6F0] dark:border-[#27272F] flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                    <div className="text-sm font-semibold text-[#111318] dark:text-white flex items-center gap-1.5">
                       <label htmlFor="ms-auto-track-prune" className="cursor-pointer">
                         Auto-Track &amp; Prune Goals/Events
                       </label>
@@ -1791,7 +1791,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                         body="Silently extracts new facts, commitments, and reminders after each turn and automatically clears achieved goals, resolved threads, and completed events."
                       />
                     </div>
-                    <p className="text-xs text-[#71717A] mt-0.5">
+                    <p className="text-xs text-[#5F677A] dark:text-[#71717A] mt-0.5">
                       Keeps shared notes, Mind Map goals, and local events self-cleaning in the background.
                     </p>
                   </div>
@@ -1810,10 +1810,10 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
 
                 {/* Voice Notes Toggle & Segmented Frequency Selector */}
-                <div className="pt-3 border-t border-[#27272F] space-y-3">
+                <div className="pt-3 border-t border-[#E1E6F0] dark:border-[#27272F] space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-sm font-semibold text-white flex items-center gap-1.5">
+                      <div className="text-sm font-semibold text-[#111318] dark:text-white flex items-center gap-1.5">
                         <label htmlFor="ms-allow-voice-notes" className="cursor-pointer">
                           Allow Voice Notes
                         </label>
@@ -1822,7 +1822,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                           body="Lets this Soul send WhatsApp-style spoken voice notes organically on warm, greeting, teasing, or late-night replies. Explicit user requests always work in 1-on-1 chats."
                         />
                       </div>
-                      <p className="text-xs text-[#71717A] mt-0.5">
+                      <p className="text-xs text-[#5F677A] dark:text-[#71717A] mt-0.5">
                         Synthesizes spoken audio clips using {form.voiceName || 'the configured voice'}.
                       </p>
                     </div>
@@ -1847,10 +1847,10 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   {form.proactive.allowVoiceNotes && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-[#E4E4EC]">
+                        <span className="text-xs font-medium text-[#111318] dark:text-[#E4E4EC]">
                           Voice Note Frequency
                         </span>
-                        <span className="text-[11px] text-[#8E8E9E] tabular-nums">
+                        <span className="text-[11px] text-[#5F677A] dark:text-[#8E8E9E] tabular-nums">
                           {form.proactive.voiceNoteFrequency === 'off'
                             ? 'Manual requests only'
                             : form.proactive.voiceNoteFrequency === 'rare'
@@ -1863,7 +1863,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       <div
                         role="radiogroup"
                         aria-label="Voice Note Frequency"
-                        className="grid grid-cols-4 gap-1.5 rounded-xl border border-[#27272F] bg-[#09090B] p-1"
+                        className="grid grid-cols-4 gap-1.5 rounded-xl border border-[#D9E0EC] bg-[#F4F6FB] dark:border-[#27272F] dark:bg-[#09090B] p-1"
                       >
                         {(
                           [
@@ -1890,7 +1890,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                               className={`min-h-[36px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                                 active
                                   ? 'bg-[#D94A56] text-white shadow-sm'
-                                  : 'text-[#A1A1AA] hover:text-white hover:bg-white/5'
+                                  : 'text-[#5F677A] hover:text-[#111318] hover:bg-white dark:text-[#A1A1AA] dark:hover:text-white dark:hover:bg-white/5'
                               }`}
                             >
                               {label}
@@ -1954,7 +1954,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
 
                 <div className="pt-1 space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#E4E4EC]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#111318] dark:text-[#E4E4EC]">
                     <Clock className="w-4 h-4 text-[#D94A56]" />
                     <span>Quiet Hours &amp; Circadian Sleep Window</span>
                     <HelpTip
@@ -1964,7 +1964,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     <label className="space-y-1">
-                      <span className="text-[#A1A1AA]">Quiet Starts</span>
+                      <span className="text-[#5F677A] dark:text-[#A1A1AA]">Quiet Starts</span>
                       <input
                         type="time"
                         value={form.proactive.quietStart}
@@ -1978,7 +1978,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#A1A1AA]">Quiet Ends</span>
+                      <span className="text-[#5F677A] dark:text-[#A1A1AA]">Quiet Ends</span>
                       <input
                         type="time"
                         value={form.proactive.quietEnd}
@@ -1992,7 +1992,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#A1A1AA]">Soul Sleeps</span>
+                      <span className="text-[#5F677A] dark:text-[#A1A1AA]">Soul Sleeps</span>
                       <input
                         type="time"
                         value={form.proactive.sleepStart}
@@ -2006,7 +2006,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#A1A1AA]">Soul Wakes</span>
+                      <span className="text-[#5F677A] dark:text-[#A1A1AA]">Soul Wakes</span>
                       <input
                         type="time"
                         value={form.proactive.wakeTime}
@@ -2024,11 +2024,11 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               </div>
 
               {/* Cumulative Mind Map Seeds */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Network className="w-4 h-4 text-[#D94A56]" />
-                    <h3 className="text-sm font-semibold text-white">
+                    <h3 className="text-sm font-semibold text-[#111318] dark:text-white">
                       Initial Cumulative Mind Map Anchor Nodes
                     </h3>
                     <HelpTip
@@ -2039,7 +2039,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   <button
                     type="button"
                     onClick={handleRandomizeMindMap}
-                    className="px-3 py-1.5 rounded-lg border border-[#27272F] bg-[#09090B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="px-3 py-1.5 rounded-lg border border-[#D9E0EC] bg-[#F4F6FB] hover:border-[#D94A56] text-xs font-medium text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#E4E4EC] flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Shuffle className="w-3.5 h-3.5 text-[#D94A56]" />
                     <span>Randomize Section</span>
@@ -2052,11 +2052,11 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               </div>
 
               {/* Per-Soul Workspace Permissions */}
-              <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-3">
+              <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-[#D94A56]" />
-                    <h3 className="text-sm font-semibold text-white">
+                    <h3 className="text-sm font-semibold text-[#111318] dark:text-white">
                       Per-Soul Workspace &amp; Personal Context Permissions
                     </h3>
                   </div>
@@ -2100,7 +2100,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-500/30 text-xs font-medium text-red-400 hover:bg-red-500/10"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete {existingSoul.name}
@@ -2118,13 +2118,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Generate Soul from Prompt"
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="w-full sm:max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#09090B] border border-[#27272F] flex flex-col overflow-hidden shadow-2xl text-[#F4F4F5]">
-            <div className="px-5 py-3.5 border-b border-[#27272F] bg-[#111114] flex items-center justify-between gap-3 shrink-0">
+          <div className="w-full sm:max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#F7F9FC] border border-[#E1E6F0] text-[#111318] dark:bg-[#09090B] dark:border-[#27272F] dark:text-[#F4F4F5] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#111114] flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <Flame className="w-4 h-4 text-[#D94A56] shrink-0" />
-                <h3 className="font-display text-base font-semibold text-white truncate">
+                <h3 className="font-display text-base font-semibold text-[#111318] dark:text-white truncate">
                   Generate Soul from Prompt
                 </h3>
               </div>
@@ -2135,7 +2135,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   setForgeOpen(false);
                 }}
                 aria-label="Close prompt generator"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#27272F] text-[#A1A1AA] hover:text-white shrink-0"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#D9E0EC] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:text-[#A1A1AA] dark:hover:text-white shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2145,13 +2145,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               {forgeError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-600/60 bg-red-950/60 px-4 py-2.5 text-xs text-red-200 flex items-center justify-between gap-2"
+                  className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-red-600/60 dark:bg-red-950/60 dark:text-red-200 flex items-center justify-between gap-2"
                 >
                   <span>{forgeError}</span>
                   <button
                     type="button"
                     onClick={() => setForgeError(null)}
-                    className="text-red-300 hover:text-white font-bold px-1"
+                    className="text-rose-700 hover:text-rose-900 dark:text-red-300 dark:hover:text-white font-bold px-1"
                   >
                     ×
                   </button>
@@ -2162,15 +2162,15 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 <div className="lg:col-span-7 space-y-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="manual-forge-concept" className="text-xs font-semibold text-white">
+                      <label htmlFor="manual-forge-concept" className="text-xs font-semibold text-[#111318] dark:text-white">
                         Describe Your Soul Concept
                       </label>
-                      <span className="text-[11px] font-mono tabular-nums text-[#71717A]">
+                      <span className="text-[11px] font-mono tabular-nums text-[#5F677A] dark:text-[#71717A]">
                         {forgeConcept.length.toLocaleString()} chars
                       </span>
                     </div>
                     {forgePresetId && (
-                      <div className="rounded-lg border border-[#D94A56]/30 bg-[#D94A56]/10 px-3 py-1.5 text-[11px] text-[#F4A3AA] flex items-center justify-between gap-2">
+                      <div className="rounded-lg border border-[#D94A56]/30 bg-[#D94A56]/10 px-3 py-1.5 text-[11px] text-[#C33B47] dark:text-[#F4A3AA] flex items-center justify-between gap-2">
                         <span>Starter prompt loaded — edit freely before generating.</span>
                         <button
                           type="button"
@@ -2178,7 +2178,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                             setForgePresetId(null);
                             setForgeConcept('');
                           }}
-                          className="text-white/80 hover:text-white underline shrink-0"
+                          className="text-[#111318]/80 hover:text-[#111318] dark:text-white/80 dark:hover:text-white underline shrink-0"
                         >
                           Clear
                         </button>
@@ -2194,8 +2194,8 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                     />
                   </div>
 
-                  <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 space-y-3.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <div className="rounded-2xl border border-[#E1E6F0] bg-white shadow-xs dark:border-[#27272F] dark:bg-[#18181B] dark:shadow-none p-4 space-y-3.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#111318] dark:text-white">
                       <Sliders className="w-4 h-4 text-[#D94A56]" />
                       <span>Generation Calibration</span>
                     </div>
@@ -2206,12 +2206,12 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                         onClick={() => setForgeRealism('grounded')}
                         className={`p-2.5 rounded-xl border text-left transition-colors ${
                           forgeRealism === 'grounded'
-                            ? 'border-[#D94A56] bg-[#D94A56]/12 text-white'
-                            : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                            ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#111318] dark:bg-[#D94A56]/12 dark:text-white'
+                            : 'border-[#D9E0EC] bg-[#F4F6FB] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:text-white'
                         }`}
                       >
                         <div className="text-xs font-semibold">Grounded</div>
-                        <div className="text-[11px] text-[#71717A] mt-0.5">
+                        <div className="text-[11px] text-[#5F677A] dark:text-[#71717A] mt-0.5">
                           Lived-in flaws &amp; subtle subtext
                         </div>
                       </button>
@@ -2220,21 +2220,21 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                         onClick={() => setForgeRealism('heightened')}
                         className={`p-2.5 rounded-xl border text-left transition-colors ${
                           forgeRealism === 'heightened'
-                            ? 'border-[#D94A56] bg-[#D94A56]/12 text-white'
-                            : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                            ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#111318] dark:bg-[#D94A56]/12 dark:text-white'
+                            : 'border-[#D9E0EC] bg-[#F4F6FB] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:text-white'
                         }`}
                       >
                         <div className="text-xs font-semibold">Heightened</div>
-                        <div className="text-[11px] text-[#71717A] mt-0.5">
+                        <div className="text-[11px] text-[#5F677A] dark:text-[#71717A] mt-0.5">
                           Sharper tension &amp; bold contrast
                         </div>
                       </button>
                     </div>
 
                     <label className="block space-y-1">
-                      <div className="flex justify-between text-xs text-[#E4E4EC]">
+                      <div className="flex justify-between text-xs text-[#3B4252] dark:text-[#E4E4EC]">
                         <span>Dynamism</span>
-                        <span className="font-mono tabular-nums text-white">
+                        <span className="font-mono tabular-nums text-[#111318] dark:text-white">
                           {forgeDynamism.toFixed(2)}
                         </span>
                       </div>
@@ -2250,7 +2250,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                     </label>
 
                     <div className="space-y-2">
-                      <label htmlFor="manual-forge-dynamic" className="block text-xs font-medium text-[#E4E4EC]">
+                      <label htmlFor="manual-forge-dynamic" className="block text-xs font-medium text-[#111318] dark:text-[#E4E4EC]">
                         Dynamic With User
                       </label>
                       <input
@@ -2269,8 +2269,8 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                             onClick={() => setForgeDynamic(dyn)}
                             className={`px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${
                               forgeDynamic === dyn
-                                ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#F4A3AA]'
-                                : 'border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white'
+                                ? 'border-[#D94A56] bg-[#D94A56]/12 text-[#C33B47] dark:bg-[#D94A56]/15 dark:text-[#F4A3AA]'
+                                : 'border-[#D9E0EC] bg-[#F4F6FB] text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:text-white'
                             }`}
                           >
                             {dyn}
@@ -2279,8 +2279,8 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-[#27272F]">
-                      <label htmlFor="manual-forge-seed" className="text-xs font-medium text-[#E4E4EC] cursor-pointer">
+                    <div className="flex items-center justify-between pt-2 border-t border-[#E1E6F0] dark:border-[#27272F]">
+                      <label htmlFor="manual-forge-seed" className="text-xs font-medium text-[#111318] dark:text-[#E4E4EC] cursor-pointer">
                         Auto-Seed 6-Layer Mind Map
                       </label>
                       <input
@@ -2295,7 +2295,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                 </div>
 
                 <div className="lg:col-span-5 space-y-2.5">
-                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <div className="text-xs font-semibold text-[#111318] dark:text-white flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
                     <span>Starter Concept Prompts</span>
                   </div>
@@ -2308,18 +2308,18 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                         className={`w-full text-left rounded-xl border p-3 transition-colors ${
                           forgePresetId === preset.id
                             ? 'border-[#D94A56] bg-[#D94A56]/10'
-                            : 'border-[#27272F] bg-[#18181B] hover:border-[#3F3F46]'
+                            : 'border-[#E1E6F0] bg-white hover:border-[#C5CFDF] dark:border-[#27272F] dark:bg-[#18181B] dark:hover:border-[#3F3F46]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-white truncate">
+                          <span className="text-xs font-semibold text-[#111318] dark:text-white truncate">
                             {preset.title}
                           </span>
                           <span className="text-[10px] font-mono text-[#D94A56] shrink-0">
                             {preset.suggestedVoice}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#A1A1AA] mt-1 leading-snug line-clamp-2">
+                        <p className="text-[11px] text-[#5F677A] dark:text-[#A1A1AA] mt-1 leading-snug line-clamp-2">
                           {preset.subtitle}
                         </p>
                       </button>
@@ -2329,13 +2329,13 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-[#27272F] bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="px-5 py-3 border-t border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
               {forgeRetry ? (
-                <span className="text-xs text-amber-400">
+                <span className="text-xs text-amber-700 dark:text-amber-400">
                   {forgeRetry.reason} — retrying (attempt {forgeRetry.attempt})…
                 </span>
               ) : (
-                <span className="text-xs text-[#71717A]">
+                <span className="text-xs text-[#5F677A] dark:text-[#71717A]">
                   Populates all 5 sections in Manual Studio for direct editing.
                 </span>
               )}
@@ -2346,7 +2346,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                     forgeAbortRef.current?.abort();
                     setForgeOpen(false);
                   }}
-                  className="min-h-[38px] px-3.5 rounded-lg border border-[#27272F] text-xs font-medium text-[#D4D4D8] hover:border-[#D94A56]"
+                  className="min-h-[38px] px-3.5 rounded-lg border border-[#D9E0EC] text-xs font-medium text-[#3B4252] hover:border-[#D94A56] dark:border-[#27272F] dark:text-[#D4D4D8]"
                 >
                   Cancel
                 </button>
@@ -2354,7 +2354,7 @@ export const ManualSoulEditor: React.FC<ManualSoulEditorProps> = ({
                   type="button"
                   onClick={() => void handleForgeFromPrompt()}
                   disabled={!forgeConcept.trim() || isForging}
-                  className="min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40 whitespace-nowrap"
+                  className="min-h-[38px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#C33B47] dark:hover:bg-[#e15b67] text-xs font-semibold text-white flex items-center gap-2 disabled:opacity-40 whitespace-nowrap"
                 >
                   {isForging ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

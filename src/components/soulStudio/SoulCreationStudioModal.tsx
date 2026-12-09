@@ -45,9 +45,9 @@ export const SoulCreationStudioModal: React.FC<SoulCreationStudioModalProps> = (
       role="dialog"
       aria-modal="true"
       aria-label={isEditingExisting ? `Edit ${initialSoul?.name}` : 'Manual Soul Studio'}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-6xl h-[96dvh] sm:h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#09090B] border border-[#27272F] flex flex-col overflow-hidden shadow-2xl text-[#F4F4F5]">
+      <div className="w-full sm:max-w-6xl h-[96dvh] sm:h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#09090B] border border-[#E1E6F0] dark:border-[#27272F] flex flex-col overflow-hidden shadow-2xl text-[#111318] dark:text-[#F4F4F5]">
         <Suspense fallback={<DarkSuspenseFallback variant="panel" label="Loading Soul Studio…" />}>
           <ManualSoulEditor
             draft={manualDraft}

@@ -79,8 +79,8 @@ export const HelpTip: React.FC<HelpTipProps> = ({ title, body, align = 'left' })
         title={title}
         className={`inline-flex h-5 w-5 items-center justify-center rounded-full transition-colors ${
           open
-            ? 'bg-[#D94A56]/20 text-[#D94A56]'
-            : 'text-[#8E8E9E] hover:bg-white/10 hover:text-white'
+            ? 'bg-[#D94A56]/15 text-[#C33B47] dark:bg-[#D94A56]/20 dark:text-[#D94A56]'
+            : 'text-[#5F677A] hover:bg-slate-900/5 hover:text-[#111318] dark:text-[#8E8E9E] dark:hover:bg-white/10 dark:hover:text-white'
         }`}
       >
         <HelpCircle className="h-3.5 w-3.5" />
@@ -100,10 +100,10 @@ export const HelpTip: React.FC<HelpTipProps> = ({ title, body, align = 'left' })
               width: 272,
               transform: coords.placement === 'top' ? 'translateY(-100%)' : 'none',
             }}
-            className="z-[100] rounded-xl border border-[#2D2D38] bg-[#141419] p-3 text-left text-xs text-[#E4E4EC] shadow-2xl"
+            className="z-[100] rounded-xl border border-[#E1E6F0] bg-white p-3 text-left text-xs text-[#3B4252] shadow-2xl dark:border-[#2D2D38] dark:bg-[#141419] dark:text-[#E4E4EC]"
           >
-            <div className="font-semibold text-white">{title}</div>
-            <p className="mt-1 leading-relaxed text-[#A7A7B6]">{body}</p>
+            <div className="font-semibold text-[#111318] dark:text-white">{title}</div>
+            <p className="mt-1 leading-relaxed text-[#5F677A] dark:text-[#A7A7B6]">{body}</p>
           </div>,
           document.body
         )}

@@ -177,10 +177,10 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
   };
 
   return (
-    <aside className="hidden lg:flex flex-col w-72 shrink-0 border-r border-[#E6E1DA] dark:border-[#272730] bg-[#F5F1EB] dark:bg-[#16161B] text-[#1A1715] dark:text-[#F2F2F5] overflow-hidden">
-      <div className="p-3 border-b border-[#E6E1DA] dark:border-[#272730] shrink-0">
+    <aside className="hidden lg:flex flex-col w-72 shrink-0 border-r border-[#E1E6F0] dark:border-[#272730] bg-[#F1F4FA] dark:bg-[#16161B] text-[#111318] dark:text-[#F2F2F5] overflow-hidden">
+      <div className="p-3 border-b border-[#E1E6F0] dark:border-[#272730] shrink-0">
         <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1A1715] dark:text-[#F2F2F5]">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#111318] dark:text-[#F2F2F5]">
             <span className="tabular-nums">Souls ({souls.length})</span>
             <HelpTip
               title="Your Souls"
@@ -199,11 +199,11 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-[#E6E1DA] dark:divide-[#272730]">
+      <div className="flex-1 overflow-y-auto divide-y divide-[#E1E6F0] dark:divide-[#272730]">
         <div className="p-2.5 space-y-1">
           {souls.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#E6E1DA] dark:border-[#2C2C36] p-4 text-center space-y-2">
-              <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+            <div className="rounded-xl border border-dashed border-[#E1E6F0] dark:border-[#2C2C36] p-4 text-center space-y-2">
+              <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">
                 No Souls created yet.
               </p>
               <button
@@ -224,8 +224,8 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                   onClick={() => onSelectSoul(soul.id)}
                   className={`w-full p-2 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
                     selected
-                      ? 'bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#343440]'
-                      : 'hover:bg-black/5 dark:hover:bg-white/5 border border-transparent'
+                      ? 'bg-white dark:bg-[#1C1C22] border border-[#E1E6F0] dark:border-[#343440]'
+                      : 'hover:bg-slate-900/5 dark:hover:bg-white/5 border border-transparent'
                   }`}
                 >
                   <SoulAvatar
@@ -235,7 +235,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold truncate">{soul.name}</div>
-                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                    <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
                       {soul.tagline}
                     </div>
                   </div>
@@ -268,7 +268,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                   type="button"
                   onClick={() => setLoreOpen((v) => !v)}
                   aria-label={loreOpen ? 'Collapse Lorebooks and Diary' : 'Expand Lorebooks and Diary'}
-                  className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/5"
+                  className="p-0.5 rounded hover:bg-slate-900/5 dark:hover:bg-white/5"
                 >
                   {loreOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 </button>
@@ -279,7 +279,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                   <div>
                     <label
                       htmlFor="ctrl-shared-notes"
-                      className="block text-[11px] text-[#6B635B] dark:text-[#9898A6] mb-1"
+                      className="block text-[11px] text-[#5F677A] dark:text-[#9898A6] mb-1"
                     >
                       Shared Key Notes
                     </label>
@@ -289,11 +289,11 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                       value={activeSoul.sharedNotes}
                       onChange={(e) => onUpdateSoulPatch(activeSoul.id, { sharedNotes: e.target.value })}
                       placeholder="Ongoing projects, inside jokes, shared reminders..."
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2 text-[11px]"
+                      className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2 text-[11px]"
                     />
                   </div>
 
-                  <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2">
+                  <div className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <label className="flex items-center gap-2 text-[11px] font-medium cursor-pointer">
                         <input
@@ -315,14 +315,14 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                       </button>
                     </div>
                     {soulDiaries[0] && (
-                      <p className="text-[10px] text-[#6B635B] dark:text-[#9898A6] line-clamp-2">
+                      <p className="text-[10px] text-[#5F677A] dark:text-[#9898A6] line-clamp-2">
                         Latest ({soulDiaries[0].dateStr}): {soulDiaries[0].entry}
                       </p>
                     )}
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                    <span className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">
                       Keyword & Global Entries
                     </span>
                     <button
@@ -337,31 +337,31 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                   {showAddJournal && (
                     <form
                       onSubmit={handleCreateJournal}
-                      className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2"
+                      className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2"
                     >
                       <input
                         type="text"
                         value={jTitle}
                         onChange={(e) => setJTitle(e.target.value)}
                         placeholder="Title..."
-                        className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
+                        className="w-full rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
                       />
                       <input
                         type="text"
                         value={jKeywords}
                         onChange={(e) => setJKeywords(e.target.value)}
                         placeholder="Keywords (comma separated)"
-                        className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
+                        className="w-full rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
                       />
                       <textarea
                         rows={2}
                         value={jContent}
                         onChange={(e) => setJContent(e.target.value)}
                         placeholder="Lore details..."
-                        className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent p-1.5 text-[11px]"
+                        className="w-full rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent p-1.5 text-[11px]"
                       />
                       <div className="flex items-center justify-between text-[11px]">
-                        <label className="flex items-center gap-1 cursor-pointer text-[#6B635B] dark:text-[#9898A6]">
+                        <label className="flex items-center gap-1 cursor-pointer text-[#5F677A] dark:text-[#9898A6]">
                           <ImagePlus className="w-3.5 h-3.5 text-[#D94A56]" />
                           <span>{jPhoto ? 'Photo ready' : 'Photo'}</span>
                           <input type="file" accept="image/*" onChange={handleJournalPhoto} className="hidden" />
@@ -389,7 +389,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                     {soulJournals.map((entry) => (
                       <div
                         key={entry.id}
-                        className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2 space-y-1"
+                        className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-semibold text-[11px] truncate">
@@ -401,7 +401,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                               type="button"
                               onClick={() => onToggleJournalPin(entry.id)}
                               aria-label={`Pin ${entry.title}`}
-                              className={`p-0.5 rounded ${entry.pinnedAlways ? 'text-[#D94A56]' : 'text-[#9898A6]'}`}
+                              className={`p-0.5 rounded ${entry.pinnedAlways ? 'text-[#D94A56]' : 'text-[#5F677A] dark:text-[#9898A6]'}`}
                             >
                               <Pin className="w-3 h-3" />
                             </button>
@@ -409,7 +409,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                               type="button"
                               onClick={() => onDeleteJournal(entry.id)}
                               aria-label={`Delete ${entry.title}`}
-                              className="p-0.5 text-[#9898A6] hover:text-red-400"
+                              className="p-0.5 text-[#5F677A] dark:text-[#9898A6] hover:text-red-500 dark:hover:text-red-400"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -422,7 +422,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                             className="h-14 w-full object-cover rounded-lg"
                           />
                         )}
-                        <p className="text-[10px] text-[#6B635B] dark:text-[#9898A6] line-clamp-2">
+                        <p className="text-[10px] text-[#5F677A] dark:text-[#9898A6] line-clamp-2">
                           {entry.content}
                         </p>
                       </div>
@@ -453,7 +453,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                   type="button"
                   onClick={() => setSchedulerOpen((v) => !v)}
                   aria-label={schedulerOpen ? 'Collapse Outreach and Calendar' : 'Expand Outreach and Calendar'}
-                  className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/5"
+                  className="p-0.5 rounded hover:bg-slate-900/5 dark:hover:bg-white/5"
                 >
                   {schedulerOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 </button>
@@ -461,19 +461,19 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
 
               {schedulerOpen && timeAwareness && (
                 <div className="space-y-2.5 text-[11px]">
-                  <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-1">
-                    <div className="text-[#6B635B] dark:text-[#C5C5D2] leading-snug">
+                  <div className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-1">
+                    <div className="text-[#5F677A] dark:text-[#C5C5D2] leading-snug">
                       {timeAwareness.summaryLine}
                     </div>
                     {timeAwareness.conflicts.length > 0 && (
-                      <div className="flex items-start gap-1.5 text-amber-500 pt-1">
+                      <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-500 pt-1">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         <span>{timeAwareness.conflicts[0]}</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2">
+                  <div className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="font-medium">Check-In Frequency</span>
                       <select
@@ -482,7 +482,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                           updateProactive({ frequencyMinutes: Number(e.target.value) })
                         }
                         aria-label="Proactive check-in frequency"
-                        className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-1.5 py-0.5 text-[11px]"
+                        className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-1.5 py-0.5 text-[11px]"
                       >
                         <option value={0}>Off</option>
                         <option value={1}>1 min (Live)</option>
@@ -493,21 +493,21 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
 
                     <div className="grid grid-cols-2 gap-1.5">
                       <label className="space-y-0.5">
-                        <span className="text-[10px] text-[#9898A6]">Quiet Start</span>
+                        <span className="text-[10px] text-[#5F677A] dark:text-[#9898A6]">Quiet Start</span>
                         <input
                           type="time"
                           value={activeSoul.proactive.quietStart}
                           onChange={(e) => updateProactive({ quietStart: e.target.value })}
-                          className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-1.5 py-1 text-[10px]"
+                          className="w-full rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-1.5 py-1 text-[10px]"
                         />
                       </label>
                       <label className="space-y-0.5">
-                        <span className="text-[10px] text-[#9898A6]">Quiet End</span>
+                        <span className="text-[10px] text-[#5F677A] dark:text-[#9898A6]">Quiet End</span>
                         <input
                           type="time"
                           value={activeSoul.proactive.quietEnd}
                           onChange={(e) => updateProactive({ quietEnd: e.target.value })}
-                          className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-1.5 py-1 text-[10px]"
+                          className="w-full rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-1.5 py-1 text-[10px]"
                         />
                       </label>
                     </div>
@@ -523,8 +523,8 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                           key={field}
                           className={`flex items-center justify-center gap-1 py-1 rounded-lg border cursor-pointer text-[10px] font-medium ${
                             activeSoul.proactive[field]
-                              ? 'border-[#D94A56] bg-[#D94A56]/15 text-[#D94A56]'
-                              : 'border-[#E6E1DA] dark:border-[#272730] text-[#9898A6]'
+                              ? 'border-[#D94A56] bg-[#D94A56]/12 text-[#C33B47] dark:bg-[#D94A56]/15 dark:text-[#D94A56]'
+                              : 'border-[#E1E6F0] dark:border-[#272730] text-[#5F677A] dark:text-[#9898A6]'
                           }`}
                         >
                           <input
@@ -539,7 +539,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2">
+                  <div className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-2.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-[#D94A56]" />
@@ -550,7 +550,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                           type="button"
                           onClick={onGoogleSignOut}
                           aria-label="Disconnect Google Calendar"
-                          className="text-[10px] text-[#9898A6] hover:text-[#D94A56] flex items-center gap-1"
+                          className="text-[10px] text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] flex items-center gap-1"
                         >
                           <LogOut className="w-3 h-3" />
                           Disconnect
@@ -562,7 +562,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                       <GoogleSignInButton onClick={onGoogleSignIn} label="Connect Google Calendar" />
                     ) : (
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#9898A6]">
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#5F677A] dark:text-[#9898A6]">
                           <span className="truncate">{calendarUserEmail}</span>
                           <button
                             type="button"
@@ -594,14 +594,14 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                         value={evTitle}
                         onChange={(e) => setEvTitle(e.target.value)}
                         placeholder="Add shared reminder..."
-                        className="w-full rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
+                        className="w-full rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-2 py-1 text-[11px]"
                       />
                       <div className="flex gap-1">
                         <input
                           type="datetime-local"
                           value={evTime}
                           onChange={(e) => setEvTime(e.target.value)}
-                          className="flex-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-transparent px-1.5 py-1 text-[10px]"
+                          className="flex-1 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-transparent px-1.5 py-1 text-[10px]"
                         />
                         <button
                           type="submit"
@@ -618,14 +618,14 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                         {soulEvents.slice(0, 4).map((ev) => (
                           <div
                             key={ev.id}
-                            className="flex items-center justify-between gap-1 rounded-lg bg-black/5 dark:bg-[#16161B] px-2 py-1 text-[10px]"
+                            className="flex items-center justify-between gap-1 rounded-lg bg-[#F4F6FB] dark:bg-[#16161B] px-2 py-1 text-[10px]"
                           >
                             <div className="min-w-0">
                               <div className="truncate font-medium">
                                 {ev.source === 'google' ? 'GCal · ' : ''}
                                 {ev.title}
                               </div>
-                              <div className="font-mono-tabular text-[#9898A6]">
+                              <div className="font-mono-tabular text-[#5F677A] dark:text-[#9898A6]">
                                 {new Date(ev.dateTimeISO).toLocaleTimeString([], {
                                   hour: '2-digit',
                                   minute: '2-digit',
@@ -645,7 +645,7 @@ export const ControlCenterSidebar: React.FC<ControlCenterSidebarProps> = ({
                                 })
                               }
                               aria-label={`Remove ${ev.title}`}
-                              className="p-1 text-[#9898A6] hover:text-red-400 shrink-0"
+                              className="p-1 text-[#5F677A] dark:text-[#9898A6] hover:text-red-500 dark:hover:text-red-400 shrink-0"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>

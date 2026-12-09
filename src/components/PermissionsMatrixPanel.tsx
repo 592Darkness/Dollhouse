@@ -46,23 +46,23 @@ export const PermissionsMatrixPanel: React.FC<PermissionsMatrixPanelProps> = ({
     return (
       <div
         key={meta.key}
-        className={`rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] ${
+        className={`rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] ${
           compact ? 'p-2.5 space-y-2' : 'p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5'
         }`}
       >
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold text-[#1A1715] dark:text-[#F2F2F5] truncate">
+            <span className="text-xs font-semibold text-[#111318] dark:text-[#F2F2F5] truncate">
               {meta.label}
             </span>
             {!meta.supportsActions && (
-              <span className="text-[10px] text-[#71717A] whitespace-nowrap">
+              <span className="text-[10px] text-[#5F677A] dark:text-[#71717A] whitespace-nowrap">
                 · Context only
               </span>
             )}
           </div>
           {!compact && (
-            <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+            <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
               {meta.description}
             </p>
           )}
@@ -71,7 +71,7 @@ export const PermissionsMatrixPanel: React.FC<PermissionsMatrixPanelProps> = ({
         <div
           role="group"
           aria-label={`${meta.label} permission for ${soulName}`}
-          className="inline-flex rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] p-0.5 shrink-0"
+          className="inline-flex rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] p-0.5 shrink-0"
         >
           {availableLevels.map(({ value, label, shortLabel, Icon }) => {
             const isSelected = activeLevel === value;
@@ -84,11 +84,11 @@ export const PermissionsMatrixPanel: React.FC<PermissionsMatrixPanelProps> = ({
                 className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
                   isSelected
                     ? value === 'off'
-                      ? 'bg-[#272730] text-[#F2F2F5]'
+                      ? 'bg-[#111318] text-white dark:bg-[#272730] dark:text-[#F2F2F5]'
                       : value === 'read'
-                        ? 'bg-sky-500/20 text-sky-300'
+                        ? 'bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
                         : 'bg-[#D94A56] text-white'
-                    : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#1A1715] dark:hover:text-[#F2F2F5]'
+                    : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5]'
                 }`}
               >
                 <Icon className="w-3 h-3 shrink-0" />
@@ -112,7 +112,7 @@ export const PermissionsMatrixPanel: React.FC<PermissionsMatrixPanelProps> = ({
           <button
             type="button"
             onClick={onInspectRawContext}
-            className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#18181B] hover:border-[#D94A56] text-[#F2F2F5] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#18181B] hover:border-[#D94A56] text-[#111318] dark:text-[#F2F2F5] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
           >
             <Code2 className="w-3.5 h-3.5 text-[#D94A56]" />
             <span>Inspect Raw Context</span>
@@ -121,14 +121,14 @@ export const PermissionsMatrixPanel: React.FC<PermissionsMatrixPanelProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#6B635B] dark:text-[#71717A]">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F677A] dark:text-[#71717A]">
           Google Workspace Connectors
         </div>
         {googleSources.map(renderRow)}
       </div>
 
       <div className="space-y-1.5 pt-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#6B635B] dark:text-[#71717A]">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F677A] dark:text-[#71717A]">
           Personal Context Sources
         </div>
         {personalSources.map(renderRow)}

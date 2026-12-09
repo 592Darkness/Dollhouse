@@ -83,15 +83,15 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Banner / Title */}
-      <div className="rounded-2xl border border-[#27272F] bg-[#141418] p-4 sm:p-5 space-y-3">
+      <div className="rounded-2xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#27272F] dark:bg-[#141418] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-xl bg-[#D94A56]/12 dark:bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
               <Volume2 className="w-4 h-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-white">
+                <h3 className="text-sm font-semibold text-[#111318] dark:text-white">
                   Gemini Core Voice Catalog (8 Native Voices)
                 </h3>
                 <HelpTip
@@ -99,8 +99,8 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                   body="All 8 core Gemini voices work natively across real-time streaming chat TTS, voice notes, previews, and Live calls—so your chosen voice always sounds consistent."
                 />
               </div>
-              <p className="text-xs text-[#A1A1AA]">
-                Current Voice: <span className="text-white font-semibold">{activeMeta.name}</span> ({activeMeta.tone}) · Native TTS &amp; Live Voice
+              <p className="text-xs text-[#5F677A] dark:text-[#A1A1AA]">
+                Current Voice: <span className="text-[#111318] dark:text-white font-semibold">{activeMeta.name}</span> ({activeMeta.tone}) · Native TTS &amp; Live Voice
               </p>
             </div>
           </div>
@@ -108,14 +108,14 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {onChangeSpokenLanguage && (
               <div className="flex items-center gap-1.5">
-                <label htmlFor="voice-lang-select" className="text-[11px] text-[#71717A] whitespace-nowrap">
+                <label htmlFor="voice-lang-select" className="text-[11px] text-[#5F677A] dark:text-[#71717A] whitespace-nowrap">
                   Language:
                 </label>
                 <select
                   id="voice-lang-select"
                   value={spokenLanguage}
                   onChange={(e) => onChangeSpokenLanguage(e.target.value)}
-                  className="rounded-lg border border-[#27272F] bg-[#09090B] px-2.5 py-1 text-xs text-[#F4F4F5] focus:border-[#D94A56] focus:outline-none"
+                  className="rounded-lg border border-[#D9E0EC] bg-white text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] px-2.5 py-1 text-xs dark:text-[#F4F4F5] focus:border-[#D94A56] focus:outline-none"
                 >
                   <option value="en-US">English (US)</option>
                   <option value="es-ES">Spanish</option>
@@ -132,17 +132,17 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
         {auditionError && (
           <div
             role="alert"
-            className="rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2 text-xs text-red-300 flex items-center justify-between gap-2"
+            className="rounded-xl border border-rose-200 bg-rose-50 text-rose-800 dark:border-red-500/35 dark:bg-red-500/10 px-3.5 py-2 text-xs dark:text-red-300 flex items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-red-400 shrink-0" />
               <span className="truncate">{auditionError}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handlePreviewSelectedWithDirection}
-                className="text-[11px] text-red-100 hover:text-white bg-red-500/20 hover:bg-red-500/30 px-2 py-0.5 rounded flex items-center gap-1 font-medium transition-colors"
+                className="text-[11px] text-rose-800 hover:text-rose-950 bg-rose-100 hover:bg-rose-200 dark:text-red-100 dark:hover:text-white dark:bg-red-500/20 dark:hover:bg-red-500/30 px-2 py-0.5 rounded flex items-center gap-1 font-medium transition-colors"
               >
                 <RotateCcw className="w-2.5 h-2.5" />
                 Retry
@@ -150,7 +150,7 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
               <button
                 type="button"
                 onClick={clearError}
-                className="text-[11px] underline text-red-200 hover:text-white"
+                className="text-[11px] underline text-rose-700 hover:text-rose-950 dark:text-red-200 dark:hover:text-white"
               >
                 Dismiss
               </button>
@@ -170,7 +170,7 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                   isSelected
                     ? 'bg-[#D94A56] text-white shadow-sm shadow-[#D94A56]/30'
-                    : 'border border-[#27272F] bg-[#09090B] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]'
+                    : 'border border-[#E1E6F0] bg-white text-[#5F677A] hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:text-white dark:hover:border-[#3F3F46]'
                 }`}
               >
                 {filter}
@@ -179,13 +179,13 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
           })}
 
           <div className="relative ml-auto w-full sm:w-48 mt-1 sm:mt-0">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#71717A]" />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#5F677A] dark:text-[#71717A]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search 8 voices..."
-              className="w-full pl-8 pr-3 py-1 rounded-xl border border-[#27272F] bg-[#09090B] text-xs text-white placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
+              className="w-full pl-8 pr-3 py-1 rounded-xl border border-[#D9E0EC] bg-white text-xs text-[#111318] placeholder-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] dark:text-white dark:placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
             />
           </div>
         </div>
@@ -202,8 +202,8 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                 key={v.id}
                 className={`group relative rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all ${
                   isSelected
-                    ? 'border-[#D94A56] bg-[#D94A56]/12 shadow-sm shadow-[#D94A56]/20'
-                    : 'border-[#27272F] bg-[#09090B] hover:border-[#3F3F46]'
+                    ? 'border-[#D94A56] bg-white dark:bg-[#D94A56]/12 shadow-sm shadow-[#D94A56]/15 dark:shadow-[#D94A56]/20'
+                    : 'border-[#E1E6F0] bg-white hover:border-[#D94A56]/50 dark:border-[#27272F] dark:bg-[#09090B] dark:hover:border-[#3F3F46]'
                 }`}
               >
                 <div>
@@ -214,20 +214,20 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                       className="text-left flex-1"
                     >
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-sm font-semibold text-white group-hover:text-[#F4A3AA] transition-colors">
+                        <span className="text-sm font-semibold text-[#111318] dark:text-white group-hover:text-[#C33B47] dark:group-hover:text-[#F4A3AA] transition-colors">
                           {v.name}
                         </span>
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[#27272F] text-[#D4D4D8]">
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[#F1F4FA] text-[#3B4252] dark:bg-[#27272F] dark:text-[#D4D4D8]">
                           {v.tone}
                         </span>
                         {isSelected && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#D94A56] bg-[#D94A56]/20 px-1.5 py-0.5 rounded-md">
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#C33B47] dark:text-[#D94A56] bg-[#D94A56]/12 dark:bg-[#D94A56]/20 px-1.5 py-0.5 rounded-md">
                             <Check className="w-2.5 h-2.5" />
                             Selected
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#A1A1AA] mt-1 leading-relaxed line-clamp-2">
+                      <p className="text-[11px] text-[#5F677A] dark:text-[#A1A1AA] mt-1 leading-relaxed line-clamp-2">
                         {v.tagline}
                       </p>
                     </button>
@@ -251,13 +251,13 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                         playing
                           ? 'border-[#D94A56] bg-[#D94A56] text-white animate-pulse'
                           : loading
-                          ? 'border-[#3F3F46] bg-[#18181B] text-amber-300'
-                          : 'border-[#27272F] bg-[#18181B] text-[#E4E4EC] hover:border-[#D94A56] hover:text-white'
+                          ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-amber-300'
+                          : 'border-[#E1E6F0] bg-[#F4F6FB] text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] dark:text-[#E4E4EC] hover:border-[#D94A56] dark:hover:text-white'
                       }`}
                     >
                       {loading ? (
                         <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600 dark:text-amber-400" />
                           <span className="text-[11px]">TTS...</span>
                         </>
                       ) : playing ? (
@@ -276,11 +276,11 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                 </div>
 
                 {/* Bottom Card Footer: Live Twin and Sample Quote */}
-                <div className="pt-2 border-t border-[#27272F]/60 flex items-center justify-between text-[10px] text-[#71717A] gap-2">
+                <div className="pt-2 border-t border-[#E1E6F0] dark:border-[#27272F]/60 flex items-center justify-between text-[10px] text-[#5F677A] dark:text-[#71717A] gap-2">
                   <span className="truncate italic">
                     "{v.sampleLine}"
                   </span>
-                  <span className="shrink-0 font-mono text-[9px] px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272F]">
+                  <span className="shrink-0 font-mono text-[9px] px-1.5 py-0.5 rounded bg-[#F4F6FB] border border-[#E1E6F0] dark:bg-[#18181B] dark:border-[#27272F]">
                     Native Core
                   </span>
                 </div>
@@ -291,11 +291,11 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
       </div>
 
       {/* Per-Soul Vocal Delivery & Cadence Direction Field */}
-      <div className="rounded-2xl border border-[#27272F] bg-[#18181B] p-4 sm:p-5 space-y-3.5">
+      <div className="rounded-2xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#27272F] dark:bg-[#18181B] p-4 sm:p-5 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Mic className="w-4 h-4 text-[#D94A56]" />
-            <h4 className="text-sm font-semibold text-white">
+            <h4 className="text-sm font-semibold text-[#111318] dark:text-white">
               Vocal Style, Delivery &amp; Pacing Direction
             </h4>
           </div>
@@ -305,7 +305,7 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
           />
         </div>
 
-        <p className="text-xs text-[#A1A1AA] leading-relaxed">
+        <p className="text-xs text-[#5F677A] dark:text-[#A1A1AA] leading-relaxed">
           Guide how your Soul speaks—inflection, breathiness, pause timing, and emotional temperature. Tap a preset chip to quickly configure delivery style:
         </p>
 
@@ -321,8 +321,8 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
                 title={chip.description}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors flex items-center gap-1.5 ${
                   isChipActive
-                    ? 'border-[#D94A56] bg-[#D94A56]/20 text-white'
-                    : 'border-[#27272F] bg-[#09090B] text-[#D4D4D8] hover:border-[#3F3F46] hover:text-white'
+                    ? 'border-[#D94A56] bg-[#D94A56]/12 text-[#111318] dark:bg-[#D94A56]/20 dark:text-white'
+                    : 'border-[#E1E6F0] bg-white text-[#3B4252] hover:border-[#D94A56]/60 hover:text-[#111318] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#D4D4D8] dark:hover:border-[#3F3F46] dark:hover:text-white'
                 }`}
               >
                 {isChipActive && <Check className="w-3 h-3 text-[#D94A56]" />}
@@ -334,7 +334,7 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
 
         {/* Vocal Delivery Input */}
         <div>
-          <label htmlFor="vocal-delivery-input" className="block text-xs font-medium text-[#A1A1AA] mb-1.5">
+          <label htmlFor="vocal-delivery-input" className="block text-xs font-medium text-[#5F677A] dark:text-[#A1A1AA] mb-1.5">
             Custom Vocal Delivery Instruction (Stored on Soul &amp; injected into Live/TTS calls)
           </label>
           <input
@@ -343,24 +343,24 @@ export const VoiceAuditionSelector: React.FC<VoiceAuditionSelectorProps> = ({
             value={vocalDelivery}
             onChange={(e) => onChangeVocalDelivery(e.target.value)}
             placeholder="e.g. Soft, late-night raspy whisper, deliberate pauses between sentences, dry intellectual humor..."
-            className="w-full min-h-[42px] rounded-xl border border-[#27272F] bg-[#09090B] px-3.5 text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
+            className="w-full min-h-[42px] rounded-xl border border-[#D9E0EC] bg-white px-3.5 text-xs text-[#111318] placeholder-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] dark:text-[#F4F4F5] dark:placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
           />
         </div>
 
         {/* Optional Custom Test Phrase Audition Bar */}
-        <div className="rounded-xl border border-[#27272F] bg-[#09090B] p-3 flex flex-col sm:flex-row items-center gap-2.5">
+        <div className="rounded-xl border border-[#E1E6F0] bg-white dark:border-[#27272F] dark:bg-[#09090B] p-3 flex flex-col sm:flex-row items-center gap-2.5">
           <input
             type="text"
             value={customTestLine}
             onChange={(e) => setCustomTestLine(e.target.value)}
             placeholder={`Custom audition line (defaults to: "${activeMeta.sampleLine}")`}
-            className="flex-1 w-full min-h-[36px] rounded-lg border border-[#27272F] bg-[#18181B] px-3 text-xs text-white placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
+            className="flex-1 w-full min-h-[36px] rounded-lg border border-[#D9E0EC] bg-[#F4F6FB] px-3 text-xs text-[#111318] placeholder-[#5F677A] dark:border-[#27272F] dark:bg-[#18181B] dark:text-white dark:placeholder-[#71717A] focus:border-[#D94A56] focus:outline-none"
           />
           <button
             type="button"
             onClick={handlePreviewSelectedWithDirection}
             disabled={isLoading(selectedVoice)}
-            className="w-full sm:w-auto min-h-[36px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#E05B67] text-xs font-semibold text-white flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+            className="w-full sm:w-auto min-h-[36px] px-4 rounded-lg bg-[#D94A56] hover:bg-[#C33B47] text-xs font-semibold text-white flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
           >
             {isLoading(selectedVoice) ? (
               <>

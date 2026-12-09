@@ -187,7 +187,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             <h2 className="font-display text-2xl font-semibold tracking-tight">
               Studio Settings
             </h2>
-            <p className="text-xs text-[#6B635B] dark:text-[#9898A6]">
+            <p className="text-xs text-[#5F677A] dark:text-[#9898A6]">
               User personas, PWA text alerts, display presets, and Gemini 3.5 Flash Lite tuning
             </p>
           </div>
@@ -206,7 +206,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowIOSGuide(true)}
-              className="min-h-[42px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] text-xs font-semibold whitespace-nowrap"
+              className="min-h-[42px] px-3.5 rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] text-xs font-semibold whitespace-nowrap"
             >
               Install on iOS
             </button>
@@ -214,7 +214,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
         </div>
 
         {/* User Account & Production Auth */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <ShieldCheck className="w-4 h-4 text-[#D94A56]" />
@@ -230,10 +230,10 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   <span
                     className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
                       cloudSync.status === 'syncing'
-                        ? 'text-amber-400'
+                        ? 'text-amber-700 dark:text-amber-400'
                         : cloudSync.status === 'error'
-                          ? 'text-rose-400'
-                          : 'text-emerald-400'
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
                     }`}
                   >
                     {cloudSync.status === 'syncing' ? (
@@ -261,7 +261,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={onRetryCloudSync}
-                    className="text-[11px] font-medium text-[#9898A6] hover:text-[#F2F2F5] flex items-center gap-1"
+                    className="text-[11px] font-medium text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5] flex items-center gap-1"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>Sync Now</span>
@@ -269,32 +269,32 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 )}
               </div>
             ) : (
-              <span className="text-[11px] font-medium text-[#71717A]">
+              <span className="text-[11px] font-medium text-[#5F677A] dark:text-[#71717A]">
                 {isConfigured ? 'Not Signed In' : 'Setup Required'}
               </span>
             )}
           </div>
 
           {user && cloudSync?.status === 'error' && cloudSync.error && (
-            <div className="rounded-xl border border-rose-900/60 bg-rose-950/20 p-3 text-xs text-rose-300 space-y-2">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/20 p-3 text-xs dark:text-rose-300 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                   <span className="break-words">{cloudSync.error}</span>
                 </div>
                 <button
                   type="button"
                   onClick={handleCopySchemaSql}
-                  className="px-2.5 py-1 rounded-lg border border-rose-800/60 bg-[#09090B] hover:border-[#D94A56] text-[11px] font-semibold text-[#F2F2F5] flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white text-[#111318] dark:border-rose-800/60 dark:bg-[#09090B] hover:border-[#D94A56] text-[11px] font-semibold dark:text-[#F2F2F5] flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
-                  {copiedSchema ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  {copiedSchema ? <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   <span>{copiedSchema ? 'Copied SQL' : 'Copy RLS SQL'}</span>
                 </button>
               </div>
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#121217]">
             {user && profile ? (
               <div className="flex items-center gap-3 min-w-0">
                 {profile.avatarUrl ? (
@@ -302,31 +302,31 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                     src={profile.avatarUrl}
                     alt={profile.fullName}
                     referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-xl object-cover bg-black/40 border border-[#272730] shrink-0"
+                    className="w-10 h-10 rounded-xl object-cover bg-slate-200 dark:bg-black/40 border border-[#E1E6F0] dark:border-[#272730] shrink-0"
                   />
                 ) : (
-                  <span className="w-10 h-10 rounded-xl bg-[#D94A56]/20 text-[#D94A56] border border-[#D94A56]/30 flex items-center justify-center text-sm font-semibold shrink-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#D94A56]/15 text-[#C33B47] dark:bg-[#D94A56]/20 dark:text-[#D94A56] border border-[#D94A56]/30 flex items-center justify-center text-sm font-semibold shrink-0">
                     {(profile.fullName || profile.email || 'S').charAt(0).toUpperCase()}
                   </span>
                 )}
                 <div className="min-w-0">
-                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                  <div className="font-semibold text-xs truncate text-[#111318] dark:text-[#F2F2F5]">
                     {profile.fullName}
                   </div>
-                  <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                  <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
                     {profile.email}
                   </div>
-                  <div className="text-[10px] font-mono-tabular text-[#71717A] truncate mt-0.5">
+                  <div className="text-[10px] font-mono-tabular text-[#5F677A] dark:text-[#71717A] truncate mt-0.5">
                     UID: {user.id}
                   </div>
                 </div>
               </div>
             ) : (
               <div className="space-y-0.5">
-                <div className="font-semibold text-xs text-[#1A1715] dark:text-[#F2F2F5]">
+                <div className="font-semibold text-xs text-[#111318] dark:text-[#F2F2F5]">
                   Not signed in
                 </div>
-                <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">
                   Sign in with Email or Google to sync Souls, threads, Mind Maps, and non-secret settings to Supabase Postgres.
                 </p>
               </div>
@@ -337,7 +337,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="min-h-[36px] px-3.5 rounded-xl border border-rose-900/60 bg-rose-950/20 hover:bg-rose-950/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[36px] px-3.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 dark:text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sign Out
@@ -359,17 +359,17 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             <button
               type="button"
               onClick={onOpenConnectedAccounts}
-              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
+              className="p-3 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="h-8 w-8 rounded-lg bg-[#D94A56]/15 text-[#D94A56] flex items-center justify-center shrink-0">
                   <Link2 className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                  <div className="font-semibold text-xs truncate text-[#111318] dark:text-[#F2F2F5]">
                     Connected Accounts
                   </div>
-                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="text-[10px] truncate text-[#5F677A] dark:text-[#9898A6]">
                     Google &amp; External slots
                   </div>
                 </div>
@@ -380,86 +380,86 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setConfigModalOpen(true)}
-              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
+              className="p-3 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center shrink-0">
+                <div className="h-8 w-8 rounded-lg bg-white dark:bg-[#18181B] border border-[#E1E6F0] dark:border-[#272730] text-[#5F677A] dark:text-[#9898A6] flex items-center justify-center shrink-0">
                   <Key className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                  <div className="font-semibold text-xs truncate text-[#111318] dark:text-[#F2F2F5]">
                     API &amp; OAuth Keys
                   </div>
-                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="text-[10px] truncate text-[#5F677A] dark:text-[#9898A6]">
                     {isConfigured ? 'Keys Configured' : 'Configure Credentials'}
                   </div>
                 </div>
               </div>
-              <Key className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
+              <Key className="w-3.5 h-3.5 text-[#5F677A] dark:text-[#9898A6] shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={handleCopySchemaSql}
-              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
+              className="p-3 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center shrink-0">
+                <div className="h-8 w-8 rounded-lg bg-white dark:bg-[#18181B] border border-[#E1E6F0] dark:border-[#272730] text-[#5F677A] dark:text-[#9898A6] flex items-center justify-center shrink-0">
                   {copiedSchema ? (
-                    <Check className="w-4 h-4 text-emerald-400" />
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <Copy className="w-4 h-4" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                  <div className="font-semibold text-xs truncate text-[#111318] dark:text-[#F2F2F5]">
                     {copiedSchema ? 'Schema SQL Copied' : 'Copy Schema SQL'}
                   </div>
-                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="text-[10px] truncate text-[#5F677A] dark:text-[#9898A6]">
                     Tables, Workspace OAuth &amp; RLS
                   </div>
                 </div>
               </div>
               {copiedSchema ? (
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : (
-                <Copy className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
+                <Copy className="w-3.5 h-3.5 text-[#5F677A] dark:text-[#9898A6] shrink-0" />
               )}
             </button>
 
             <button
               type="button"
               onClick={handleCopyIndexSql}
-              className="p-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
+              className="p-3 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#121217] hover:border-[#D94A56] text-left transition-all flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-8 w-8 rounded-lg bg-[#18181B] border border-[#272730] text-[#9898A6] flex items-center justify-center shrink-0">
+                <div className="h-8 w-8 rounded-lg bg-white dark:bg-[#18181B] border border-[#E1E6F0] dark:border-[#272730] text-[#5F677A] dark:text-[#9898A6] flex items-center justify-center shrink-0">
                   {copiedIndexes ? (
-                    <Check className="w-4 h-4 text-emerald-400" />
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <Copy className="w-4 h-4" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="font-semibold text-xs truncate text-[#1A1715] dark:text-[#F2F2F5]">
+                  <div className="font-semibold text-xs truncate text-[#111318] dark:text-[#F2F2F5]">
                     {copiedIndexes ? 'Index SQL Copied' : 'Copy Index SQL'}
                   </div>
-                  <div className="text-[10px] truncate text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="text-[10px] truncate text-[#5F677A] dark:text-[#9898A6]">
                     Fast Soul &amp; chat indexes
                   </div>
                 </div>
               </div>
               {copiedIndexes ? (
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : (
-                <Copy className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
+                <Copy className="w-3.5 h-3.5 text-[#5F677A] dark:text-[#9898A6] shrink-0" />
               )}
             </button>
           </div>
         </section>
 
         {/* Installed-PWA Text-Message Notifications */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Bell className="w-4 h-4 text-[#D94A56]" />
@@ -469,7 +469,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 body="When Soul Engine is installed as an app or open in your browser, Souls with Autonomous Messaging enabled send real system notifications showing their name, portrait, and message preview."
               />
             </div>
-            <span className="text-[11px] font-mono-tabular text-[#9898A6]">
+            <span className="text-[11px] font-mono-tabular text-[#5F677A] dark:text-[#9898A6]">
               Permission: {notifPerm}
             </span>
           </div>
@@ -488,7 +488,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             <button
               type="button"
               onClick={() => void handleSendTestNotification()}
-              className="min-h-[38px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] text-xs font-semibold hover:border-[#D94A56]"
+              className="min-h-[38px] px-3.5 rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] text-xs font-semibold hover:border-[#D94A56]"
             >
               Test Notification
             </button>
@@ -499,7 +499,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
         </section>
 
         {/* Multi-Persona User Profiles */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <User className="w-4 h-4 text-[#D94A56]" />
@@ -518,7 +518,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   bio: '',
                 })
               }
-              className="px-3 py-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] text-xs font-semibold flex items-center gap-1 hover:border-[#D94A56]"
+              className="px-3 py-1.5 rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] text-xs font-semibold flex items-center gap-1 hover:border-[#D94A56]"
             >
               <Plus className="w-3.5 h-3.5" />
               New Persona
@@ -532,7 +532,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs ${
                   p.id === activePersona.id
                     ? 'border-[#D94A56] bg-[#D94A56]/10 text-[#D94A56] font-semibold'
-                    : 'border-[#E6E1DA] dark:border-[#2C2C36]'
+                    : 'border-[#E1E6F0] dark:border-[#2C2C36]'
                 }`}
               >
                 <button type="button" onClick={() => onSelectPersona(p.id)}>
@@ -562,7 +562,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 type="text"
                 value={activePersona.name}
                 onChange={(e) => onUpdatePersona({ name: e.target.value })}
-                className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-sm"
               />
             </div>
             <div>
@@ -574,7 +574,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 type="text"
                 value={activePersona.pronouns}
                 onChange={(e) => onUpdatePersona({ pronouns: e.target.value })}
-                className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-sm"
               />
             </div>
           </div>
@@ -587,13 +587,13 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
               rows={2}
               value={activePersona.bio}
               onChange={(e) => onUpdatePersona({ bio: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] p-3 text-sm"
+              className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] p-3 text-sm"
             />
           </div>
         </section>
 
         {/* Background Display Presets */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Layout className="w-4 h-4 text-[#D94A56]" />
             Background Display Preset
@@ -607,11 +607,11 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 className={`p-3 rounded-xl border text-left transition-colors ${
                   settings.displayPreset === preset.id
                     ? 'border-[#D94A56] bg-[#D94A56]/10'
-                    : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                    : 'border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11]'
                 }`}
               >
                 <div className="text-xs font-semibold">{preset.label}</div>
-                <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] mt-0.5">
+                <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6] mt-0.5">
                   {preset.desc}
                 </div>
               </button>
@@ -620,7 +620,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
         </section>
 
         {/* Custom Chat Shortcuts */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Command className="w-4 h-4 text-[#D94A56]" />
             Custom Chat Shortcuts
@@ -629,14 +629,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             {shortcuts.map((sc) => (
               <div
                 key={sc.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
               >
                 <div className="min-w-0">
                   <span className="font-mono-tabular font-semibold text-[#D94A56] mr-2">
                     {sc.command}
                   </span>
                   <span className="font-medium mr-2">{sc.label}</span>
-                  <span className="text-[#6B635B] dark:text-[#9898A6] truncate">
+                  <span className="text-[#5F677A] dark:text-[#9898A6] truncate">
                     — {sc.prompt}
                   </span>
                 </div>
@@ -657,14 +657,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
               value={scLabel}
               onChange={(e) => setScLabel(e.target.value)}
               placeholder="Label (e.g. Goodnight)"
-              className="rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+              className="rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
             />
             <input
               type="text"
               value={scCommand}
               onChange={(e) => setScCommand(e.target.value)}
               placeholder="/command (optional)"
-              className="rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs font-mono-tabular"
+              className="rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs font-mono-tabular"
             />
             <div className="flex gap-1.5">
               <input
@@ -672,7 +672,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 value={scPrompt}
                 onChange={(e) => setScPrompt(e.target.value)}
                 placeholder="Text sent..."
-                className="flex-1 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                className="flex-1 rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
               />
               <button
                 type="submit"
@@ -686,7 +686,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
         </section>
 
         {/* Per-Category Model Pickers & Quotas */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-6">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-6">
           <div>
             <div className="flex items-center gap-1.5 text-sm font-semibold mb-1">
               <span>1. Text Generation (Chat, Soul Forge &amp; Autonomy)</span>
@@ -704,14 +704,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
                     settings.model === m.id
                       ? 'border-[#D94A56] bg-[#D94A56]/10'
-                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                      : 'border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11]'
                   }`}
                 >
                   <div className="space-y-0.5">
                     <div className="text-xs font-semibold">{m.label}</div>
-                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                    <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">{m.description}</div>
                   </div>
-                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-[#D94A56]/10 dark:bg-black/20 text-[#C33B47] dark:text-[#D94A56] self-start">
                     {m.quota}
                   </div>
                 </button>
@@ -726,7 +726,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   const val = e.target.value.trim();
                   if (val) onUpdateSettings({ model: val });
                 }}
-                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-xs"
               />
             </div>
           </div>
@@ -748,14 +748,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
                     (settings.ttsModel || 'gemini-3.8-flash-lite-tts') === m.id
                       ? 'border-[#D94A56] bg-[#D94A56]/10'
-                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                      : 'border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11]'
                   }`}
                 >
                   <div className="space-y-0.5">
                     <div className="text-xs font-semibold">{m.label}</div>
-                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                    <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">{m.description}</div>
                   </div>
-                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-[#D94A56]/10 dark:bg-black/20 text-[#C33B47] dark:text-[#D94A56] self-start">
                     {m.quota}
                   </div>
                 </button>
@@ -770,7 +770,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   const val = e.target.value.trim();
                   onUpdateSettings({ ttsModel: val || undefined });
                 }}
-                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-xs"
               />
             </div>
           </div>
@@ -792,14 +792,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
                     (settings.liveCallModel || 'gemini-4-live') === m.id
                       ? 'border-[#D94A56] bg-[#D94A56]/10'
-                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                      : 'border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11]'
                   }`}
                 >
                   <div className="space-y-0.5">
                     <div className="text-xs font-semibold">{m.label}</div>
-                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                    <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">{m.description}</div>
                   </div>
-                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-[#D94A56]/10 dark:bg-black/20 text-[#C33B47] dark:text-[#D94A56] self-start">
                     {m.quota}
                   </div>
                 </button>
@@ -814,7 +814,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   const val = e.target.value.trim();
                   onUpdateSettings({ liveCallModel: val || undefined });
                 }}
-                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-xs"
               />
             </div>
           </div>
@@ -836,14 +836,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   className={`p-3 rounded-xl border text-left transition-colors flex flex-col justify-between ${
                     (settings.embeddingModel || 'gemini-embedding-2') === m.id
                       ? 'border-[#D94A56] bg-[#D94A56]/10'
-                      : 'border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11]'
+                      : 'border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11]'
                   }`}
                 >
                   <div className="space-y-0.5">
                     <div className="text-xs font-semibold">{m.label}</div>
-                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">{m.description}</div>
+                    <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">{m.description}</div>
                   </div>
-                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-black/20 text-[#D94A56] self-start">
+                  <div className="mt-2 text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-[#D94A56]/10 dark:bg-black/20 text-[#C33B47] dark:text-[#D94A56] self-start">
                     {m.quota}
                   </div>
                 </button>
@@ -858,14 +858,14 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                   const val = e.target.value.trim();
                   onUpdateSettings({ embeddingModel: val || undefined });
                 }}
-                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-xs"
+                className="w-full sm:max-w-md min-h-[38px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-xs"
               />
             </div>
           </div>
         </section>
 
         {/* General Engine Preferences */}
-        <section className="rounded-2xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
+        <section className="rounded-2xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-white dark:bg-[#17171C] p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Zap className="w-4 h-4 text-[#D94A56]" />
             Reasoning Depth &amp; Context Window
@@ -882,7 +882,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ thinkingMode: e.target.value as ThinkingMode })
                 }
-                className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-sm"
               >
                 <option value="LOW">Fast (Low Thinking)</option>
                 <option value="MEDIUM">Balanced (Medium)</option>
@@ -900,7 +900,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ autoConsolidateEvery: Number(e.target.value) })
                 }
-                className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 text-sm"
               >
                 <option value={4}>Every 4 turns (Recommended)</option>
                 <option value={6}>Every 6 turns</option>
@@ -929,7 +929,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
             />
           </div>
 
-          <div className="space-y-3 pt-2 border-t border-[#E6E1DA] dark:border-[#272730]">
+          <div className="space-y-3 pt-2 border-t border-[#E1E6F0] dark:border-[#272730]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
                 <input
@@ -947,7 +947,7 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
                 onClick={() =>
                   onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
                 }
-                className="min-h-[40px] px-3.5 rounded-xl border border-[#E6E1DA] dark:border-[#2C2C36] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
+                className="min-h-[40px] px-3.5 rounded-xl border border-[#E1E6F0] dark:border-[#2C2C36] text-xs font-semibold flex items-center gap-2 hover:border-[#D94A56]"
               >
                 {settings.theme === 'dark' ? (
                   <>
@@ -970,11 +970,11 @@ export const StudioSettingsView: React.FC<StudioSettingsViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#17171C] border border-[#E6E1DA] dark:border-[#2C2C36] p-6 space-y-3">
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#17171C] border border-[#E1E6F0] dark:border-[#2C2C36] p-6 space-y-3">
             <h3 className="font-display text-lg font-semibold">Install on iOS</h3>
-            <p className="text-xs text-[#6B635B] dark:text-[#9898A6] leading-relaxed">
+            <p className="text-xs text-[#5F677A] dark:text-[#9898A6] leading-relaxed">
               1. Tap the <strong>Share</strong> icon in Safari.
               <br />
               2. Scroll down and select <strong>Add to Home Screen</strong>.

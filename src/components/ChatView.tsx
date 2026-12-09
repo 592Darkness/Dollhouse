@@ -528,16 +528,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // Empty Workspace State (0 Souls & 0 Active Groups)
   if (!activeSoul && !activeGroup) {
     return (
-      <div className="flex flex-col items-center justify-center h-full px-6 text-center bg-[#FAF8F5] dark:bg-[#0E0E11] text-[#1A1715] dark:text-[#F2F2F5]">
+      <div className="flex flex-col items-center justify-center h-full px-6 text-center bg-[#F7F9FC] dark:bg-[#0E0E11] text-[#111318] dark:text-[#F2F2F5]">
         <div className="max-w-lg space-y-5">
-          <div className="mx-auto h-14 w-14 rounded-2xl bg-[#D94A56]/15 border border-[#D94A56]/30 flex items-center justify-center text-[#D94A56]">
+          <div className="mx-auto h-14 w-14 rounded-2xl bg-[#D94A56]/12 border border-[#D94A56]/30 flex items-center justify-center text-[#D94A56]">
             <Sparkles className="w-7 h-7" />
           </div>
           <div className="space-y-2">
             <h1 className="font-display text-2xl font-semibold tracking-tight">
               Welcome to Soul Engine
             </h1>
-            <p className="text-sm text-[#6B635B] dark:text-[#9898A6] leading-relaxed">
+            <p className="text-sm text-[#5F677A] dark:text-[#9898A6] leading-relaxed">
               Your workspace starts completely clean. Build a fine-tuned Soul from scratch,
               generate from a concept prompt, or import a V2 character card inside Manual Studio.
             </p>
@@ -1486,7 +1486,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const isFocused = settings.displayPreset === 'focused' && !activeGroup && Boolean(activeSoul);
 
   return (
-    <div className="relative flex flex-col h-full min-h-0 bg-[#FAF8F5] dark:bg-[#0E0E11] text-[#1A1715] dark:text-[#F2F2F5]">
+    <div className="relative flex flex-col h-full min-h-0 bg-[#F7F9FC] dark:bg-[#0E0E11] text-[#111318] dark:text-[#F2F2F5]">
       {/* Immersive 2.5D Living Portrait Background Stage */}
       {isImmersive && activeSoul && (
         <div className="absolute inset-0 z-0 pointer-events-none opacity-85">
@@ -1504,7 +1504,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* Clean Top Presence Header (<= 54px) */}
-      <div className="relative z-20 shrink-0 h-[54px] px-3 sm:px-5 flex items-center justify-between gap-2 border-b border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B]">
+      <div className="relative z-20 shrink-0 h-[54px] px-3 sm:px-5 flex items-center justify-between gap-2 border-b border-[#E1E6F0] dark:border-[#272730] bg-white/95 backdrop-blur dark:bg-[#16161B]">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -1528,7 +1528,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <h2 className="font-display text-[15px] font-semibold truncate leading-tight">
                 {activeGroup ? activeGroup.title : activeSoul?.name}
               </h2>
-              <p className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+              <p className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
                 {activeGroup
                   ? retryStatus
                     ? `retrying (${retryStatus.attempt})…`
@@ -1549,7 +1549,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               onClick={() => setThoughtBubble(null)}
               title="Tap to dismiss thought bubble"
-              className="hidden md:inline-flex items-center gap-1.5 max-w-xs truncate rounded-xl border border-[#D94A56]/35 bg-[#D94A56]/10 px-2.5 py-1 text-[11px] text-[#D94A56]"
+              className="hidden md:inline-flex items-center gap-1.5 max-w-xs truncate rounded-xl border border-[#D94A56]/35 bg-[#D94A56]/10 px-2.5 py-1 text-[11px] text-[#C33B47] dark:text-[#D94A56]"
             >
               <Sparkles className="w-3 h-3 shrink-0" />
               <span className="truncate">{thoughtBubble}</span>
@@ -1567,7 +1567,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }}
               aria-label={`Voice call ${activeSoul.name}`}
               title="Gemini Live Voice Call"
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <Phone className="w-4 h-4" />
             </button>
@@ -1580,16 +1580,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onClick={() => setMenuOpen((v) => !v)}
               aria-label="Thread options and controls"
               aria-expanded={menuOpen}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-black/5 dark:hover:bg-white/5"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <MoreVertical className="w-4 h-4" />
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] shadow-2xl p-2 space-y-1 text-xs z-50">
+              <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] shadow-2xl p-2 space-y-1 text-xs z-50">
                 {!activeGroup && activeSoul && (
                   <>
-                    <div className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5">
+                    <div className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-slate-900/5 dark:hover:bg-white/5">
                       <button
                         type="button"
                         onClick={() => {
@@ -1609,7 +1609,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       />
                     </div>
 
-                    <div className="px-3 py-2 rounded-xl flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5">
+                    <div className="px-3 py-2 rounded-xl flex items-center justify-between hover:bg-slate-900/5 dark:hover:bg-white/5">
                       <label className="flex items-center gap-2 cursor-pointer flex-1 font-medium">
                         <input
                           type="checkbox"
@@ -1637,7 +1637,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       />
                     </div>
 
-                    <div className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5">
+                    <div className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 hover:bg-slate-900/5 dark:hover:bg-white/5">
                       <button
                         type="button"
                         onClick={() => handleProactive('thought')}
@@ -1660,7 +1660,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         setMenuOpen(false);
                         onOpenSoulEditor(activeSoul);
                       }}
-                      className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                      className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium hover:bg-slate-900/5 dark:hover:bg-white/5"
                     >
                       <Sliders className="w-3.5 h-3.5 text-[#D94A56]" />
                       Fine-Tune {activeSoul.name}
@@ -1673,14 +1673,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           setMenuOpen(false);
                           onOpenInspectContext(activeSoul);
                         }}
-                        className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                        className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium hover:bg-slate-900/5 dark:hover:bg-white/5"
                       >
                         <Code2 className="w-3.5 h-3.5 text-[#D94A56]" />
                         Inspect Raw Context
                       </button>
                     )}
 
-                    <div className="my-1 h-px bg-[#E6E1DA] dark:bg-[#272730]" />
+                    <div className="my-1 h-px bg-[#E1E6F0] dark:bg-[#272730]" />
                   </>
                 )}
 
@@ -1691,7 +1691,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     setConfirmClearOpen(true);
                   }}
                   disabled={isStreaming}
-                  className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium text-red-500 hover:bg-red-500/10 disabled:opacity-40"
+                  className="w-full px-3 py-2 rounded-xl flex items-center gap-2 font-medium text-red-600 dark:text-red-500 hover:bg-red-500/10 disabled:opacity-40"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Clear Chat History
@@ -1705,7 +1705,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             onClick={onToggleInspector}
             aria-label="Open Soul Inspector"
             title="Mind Map, Memory & Context"
-            className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]"
+            className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56]"
           >
             <PanelRightOpen className="w-4 h-4" />
           </button>
@@ -1714,7 +1714,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Focused 2.5D Living Portrait Stage Card */}
       {isFocused && activeSoul && (
-        <div className="relative z-10 mx-auto mt-2 px-4 w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] py-2 shadow-sm">
+        <div className="relative z-10 mx-auto mt-2 px-4 w-full max-w-2xl flex items-center justify-between gap-3 rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] py-2 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
             <LivingPortraitStage
               name={activeSoul.name}
@@ -1725,13 +1725,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
               mouthY={stageInfo.mouthY}
               interactive
               compact
-              className="h-14 w-14 rounded-xl border border-[#E6E1DA] dark:border-[#272730] shrink-0"
+              className="h-14 w-14 rounded-xl border border-[#E1E6F0] dark:border-[#272730] shrink-0"
             />
             <div className="min-w-0">
               <div className="text-xs font-semibold truncate">
                 {activeSoul.name} · {stageInfo.isCustomPortrait ? 'Custom Portrait' : stageInfo.starterPreset.label}
               </div>
-              <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+              <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
                 {activeSoul.mindMap.activeGoals[0] || activeSoul.tagline}
               </div>
             </div>
@@ -1742,7 +1742,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onClick={() => stagePortraitInputRef.current?.click()}
               disabled={uploadingStagePortrait}
               title="Upload custom portrait"
-              className="px-2.5 py-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] hover:border-[#D94A56] text-xs font-medium flex items-center gap-1.5"
+              className="px-2.5 py-1.5 rounded-xl border border-[#E1E6F0] dark:border-[#272730] hover:border-[#D94A56] text-xs font-medium flex items-center gap-1.5"
             >
               {uploadingStagePortrait ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1762,7 +1762,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               onClick={() => handleProactive('outreach')}
               disabled={isStreaming}
-              className="px-3 py-1.5 rounded-xl bg-[#D94A56]/15 text-[#D94A56] text-xs font-semibold shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-[#D94A56]/12 text-[#C33B47] dark:text-[#D94A56] text-xs font-semibold shrink-0"
             >
               Ping Check-In
             </button>
@@ -1774,7 +1774,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {(thoughtBubble || soulBranches.length > 0) && (
         <div className="relative z-10 px-4 pt-2 max-w-2xl mx-auto w-full flex flex-col gap-1.5">
           {thoughtBubble && activeSoul && (
-            <div className="md:hidden rounded-2xl border border-[#D94A56]/35 bg-white dark:bg-[#16161B] px-3.5 py-2 text-xs flex items-center justify-between gap-2">
+            <div className="md:hidden rounded-2xl border border-[#D94A56]/35 bg-white dark:bg-[#16161B] px-3.5 py-2 text-xs flex items-center justify-between gap-2 shadow-sm">
               <span>
                 <strong className="text-[#D94A56]">{activeSoul.name}:</strong> {thoughtBubble}
               </span>
@@ -1789,14 +1789,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
           {soulBranches.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <GitBranch className="w-3.5 h-3.5 text-[#9898A6] shrink-0" />
-              <span className="text-[#9898A6] shrink-0">Branches:</span>
+              <GitBranch className="w-3.5 h-3.5 text-[#5F677A] dark:text-[#9898A6] shrink-0" />
+              <span className="text-[#5F677A] dark:text-[#9898A6] shrink-0">Branches:</span>
               {soulBranches.map((b) => (
                 <button
                   key={b.id}
                   type="button"
                   onClick={() => onSwitchBranch(b.id)}
-                  className="px-2.5 py-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] hover:border-[#D94A56] whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] hover:border-[#D94A56] whitespace-nowrap shrink-0"
                 >
                   {b.title}
                 </button>
@@ -1821,7 +1821,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               onClick={onLoadOlderMessages}
               disabled={Boolean(isLoadingOlderMessages)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] hover:border-[#D94A56] px-3 py-1.5 text-[11px] font-medium text-[#6B635B] dark:text-[#9898A6] hover:text-[#1A1715] dark:hover:text-[#F2F2F5] disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] hover:border-[#D94A56] px-3 py-1.5 text-[11px] font-medium text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5] disabled:opacity-60 transition-colors"
             >
               {isLoadingOlderMessages && <Loader2 className="w-3 h-3 animate-spin" />}
               <span>{isLoadingOlderMessages ? 'Loading older messages…' : 'Load older messages'}</span>
@@ -1830,11 +1830,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
 
         {activeGroup && (
-          <div className="mx-auto max-w-2xl rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#16161B] p-3 text-xs space-y-2">
+          <div className="mx-auto max-w-2xl rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] p-3 text-xs space-y-2 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="font-semibold">{activeGroup.title}:</span>{' '}
-                <span className="text-[#6B635B] dark:text-[#9898A6]">{activeGroup.scenario}</span>
+                <span className="text-[#5F677A] dark:text-[#9898A6]">{activeGroup.scenario}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <select
@@ -1843,7 +1843,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     onUpdateGroupRoom(activeGroup.id, { focusSoulId: e.target.value || null })
                   }
                   aria-label="Group focus mode"
-                  className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-2 py-1 text-[11px]"
+                  className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-2 py-1 text-[11px]"
                 >
                   <option value="">Focus: Balanced</option>
                   {groupSouls.map((s) => (
@@ -1860,7 +1860,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     })
                   }
                   aria-label="Group turn mode"
-                  className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-2 py-1 text-[11px]"
+                  className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-2 py-1 text-[11px]"
                 >
                   <option value="auto">Auto Turn</option>
                   <option value="round-robin">Round-Robin</option>
@@ -1872,7 +1872,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
 
         {messages.length === 0 && (
-          <div className="max-w-md mx-auto py-10 text-center text-xs text-[#6B635B] dark:text-[#9898A6]">
+          <div className="max-w-md mx-auto py-10 text-center text-xs text-[#5F677A] dark:text-[#9898A6]">
             {activeGroup
               ? `No messages in ${activeGroup.title} yet. Say hi or @mention a Soul below.`
               : `Start texting ${activeSoul?.name}. Every conversation builds memories and evolves their Mind Map.`}
@@ -1897,7 +1897,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <React.Fragment key={msg.id}>
               {showDayDivider && (
                 <div className="flex justify-center py-1">
-                  <span className="rounded-lg bg-black/5 dark:bg-[#16161B] border border-transparent dark:border-[#272730] px-2.5 py-0.5 text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                  <span className="rounded-lg bg-white/90 dark:bg-[#16161B] border border-[#E1E6F0] dark:border-[#272730] px-2.5 py-0.5 text-[11px] text-[#5F677A] dark:text-[#9898A6] shadow-xs">
                     {new Date(msg.createdAt).toLocaleDateString([], {
                       weekday: 'short',
                       month: 'short',
@@ -1926,10 +1926,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div
                     className={`relative rounded-2xl px-3.5 py-2.5 shadow-sm ${
                       msg.isOOC
-                        ? 'bg-amber-500/15 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-200'
+                        ? 'bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/35 text-xs text-amber-900 dark:text-amber-200'
                         : isUser
-                          ? 'bg-[#C85A44] dark:bg-[#D94A56] text-white rounded-br-sm'
-                          : 'bg-white dark:bg-[#1C1C22] text-[#1A1715] dark:text-[#F2F2F5] border border-[#E6E1DA] dark:border-[#272730] rounded-bl-sm'
+                          ? 'bg-[#D94A56] text-white rounded-br-sm'
+                          : 'bg-white dark:bg-[#1C1C22] text-[#111318] dark:text-[#F2F2F5] border border-[#E1E6F0] dark:border-[#272730] rounded-bl-sm'
                     }`}
                   >
                     {!isUser && activeGroup && speaker && (
@@ -1939,7 +1939,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     )}
 
                     {quotedMsg && (
-                      <div className="mb-1.5 rounded-lg bg-black/15 px-2.5 py-1 text-xs border-l-2 border-current opacity-85 line-clamp-1">
+                      <div
+                        className={`mb-1.5 rounded-lg px-2.5 py-1 text-xs border-l-2 border-current opacity-85 line-clamp-1 ${
+                          isUser ? 'bg-black/15' : 'bg-[#F4F6FB] dark:bg-black/15'
+                        }`}
+                      >
                         {getActiveMessageText(quotedMsg)}
                       </div>
                     )}
@@ -1987,7 +1991,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               onChange={(e) => setEditDraft(e.target.value)}
                               rows={3}
                               aria-label="Edit message text"
-                              className="w-full rounded-xl bg-black/20 p-2 text-sm"
+                              className={`w-full rounded-xl p-2 text-sm ${
+                                isUser
+                                  ? 'bg-black/20 text-white placeholder:text-white/60'
+                                  : 'bg-[#F4F6FB] dark:bg-black/20 text-[#111318] dark:text-[#F2F2F5] border border-[#E1E6F0] dark:border-[#272730]'
+                              }`}
                             />
                             <div className="flex justify-end gap-2">
                               <button
@@ -2010,7 +2018,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                   }
                                   setEditingId(null);
                                 }}
-                                className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#0E0E11] text-white"
+                                className="px-3 py-1 rounded-lg text-xs font-semibold bg-[#111318] dark:bg-[#0E0E11] text-white"
                               >
                                 Save
                               </button>
@@ -2049,7 +2057,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             href={preview.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="block rounded-xl border border-black/15 dark:border-[#2E2E3A] bg-black/15 dark:bg-[#0E0E11] p-2.5 hover:border-[#D94A56] transition-colors"
+                            className={`block rounded-xl border p-2.5 hover:border-[#D94A56] transition-colors ${
+                              isUser
+                                ? 'border-white/25 bg-black/15'
+                                : 'border-[#E1E6F0] dark:border-[#2E2E3A] bg-[#F4F6FB] dark:bg-[#0E0E11]'
+                            }`}
                           >
                             <div className="flex items-start justify-between gap-2 text-xs">
                               <div className="min-w-0">
@@ -2086,7 +2098,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                     <div
                       className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-mono-tabular ${
-                        isUser ? 'text-white/75' : 'text-[#6B635B] dark:text-[#9898A6]'
+                        isUser ? 'text-white/80' : 'text-[#5F677A] dark:text-[#9898A6]'
                       }`}
                     >
                       <span>
@@ -2103,7 +2115,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         {msg.reactions.map((emoji, rIdx) => (
                           <span
                             key={rIdx}
-                            className="rounded-full bg-[#FAF8F5] dark:bg-[#0E0E11] border border-[#E6E1DA] dark:border-[#272730] px-1.5 py-0.5 text-xs shadow-sm"
+                            className="rounded-full bg-[#F4F6FB] dark:bg-[#0E0E11] border border-[#E1E6F0] dark:border-[#272730] px-1.5 py-0.5 text-xs shadow-sm"
                           >
                             {emoji}
                           </span>
@@ -2130,7 +2142,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                   {/* Message Action Toolbar (subtle, reveals on hover/touch) */}
                   {!isEditing && target && (
-                    <div className="mt-1 flex flex-wrap items-center gap-0.5 px-1 text-xs text-[#6B635B] dark:text-[#9898A6] opacity-80 group-hover:opacity-100 transition-opacity">
+                    <div className="mt-1 flex flex-wrap items-center gap-0.5 px-1 text-xs text-[#5F677A] dark:text-[#9898A6] opacity-85 group-hover:opacity-100 transition-opacity">
                       {!isUser && msg.variants.length > 1 && (
                         <div className="flex items-center gap-0.5 mr-1">
                           <button
@@ -2144,7 +2156,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }))
                             }
                             aria-label="Previous response variant"
-                            className="p-1 rounded-lg hover:bg-white/5"
+                            className="p-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5"
                           >
                             <ChevronLeft className="w-3.5 h-3.5" />
                           </button>
@@ -2161,7 +2173,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }))
                             }
                             aria-label="Next response variant"
-                            className="p-1 rounded-lg hover:bg-white/5"
+                            className="p-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5"
                           >
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
@@ -2174,7 +2186,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           setReactPickerMsgId(reactPickerMsgId === msg.id ? null : msg.id)
                         }
                         aria-label="React with emoji"
-                        className="p-1.5 rounded-lg hover:bg-white/5"
+                        className="p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5"
                       >
                         <Smile className="w-3.5 h-3.5" />
                       </button>
@@ -2183,7 +2195,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         type="button"
                         onClick={() => setReplyTo(msg)}
                         aria-label="Reply to message"
-                        className="p-1.5 rounded-lg hover:bg-white/5"
+                        className="p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5"
                       >
                         <Reply className="w-3.5 h-3.5" />
                       </button>
@@ -2194,7 +2206,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           onClick={() => handleRegenerate(msg)}
                           disabled={isStreaming}
                           aria-label={`Swipe regenerate ${speaker.name}`}
-                          className="p-1.5 rounded-lg hover:bg-white/5 disabled:opacity-40"
+                          className="p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5 disabled:opacity-40"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                         </button>
@@ -2207,7 +2219,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           setEditDraft(activeText);
                         }}
                         aria-label="Edit message"
-                        className="p-1.5 rounded-lg hover:bg-white/5"
+                        className="p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -2218,7 +2230,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           onClick={() => onCreateBranch(activeSoul.id, msg.id)}
                           aria-label="Fork new branch from here"
                           title="Fork chat branch from here"
-                          className="p-1.5 rounded-lg hover:bg-white/5"
+                          className="p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5"
                         >
                           <GitBranch className="w-3.5 h-3.5" />
                         </button>
@@ -2228,13 +2240,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         type="button"
                         onClick={() => onDeleteMessage(target, msg.id)}
                         aria-label="Delete message"
-                        className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-400"
+                        className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-500 dark:hover:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
 
                       {reactPickerMsgId === msg.id && (
-                        <div className="ml-1 flex items-center gap-1 rounded-xl border border-[#272730] bg-[#16161B] px-2 py-1 shadow">
+                        <div className="ml-1 flex items-center gap-1 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] px-2 py-1 shadow-md">
                           {REACTION_CHOICES.map((em) => (
                             <button
                               key={em}
@@ -2268,26 +2280,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
               src={(streamingSpeaker || fallbackSoul).avatarUrl}
               size="sm"
             />
-            <div className="rounded-2xl rounded-bl-sm px-4 py-2.5 bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#272730]">
+            <div className="rounded-2xl rounded-bl-sm px-4 py-2.5 bg-white dark:bg-[#1C1C22] border border-[#E1E6F0] dark:border-[#272730] shadow-sm">
               {streamingText ? (
                 renderWhatsAppText(streamingText)
               ) : retryStatus ? (
                 <div className="flex items-center gap-2.5 text-xs">
-                  <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                  <span className="text-[#6B635B] dark:text-[#9898A6]">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400 animate-pulse shrink-0" />
+                  <span className="text-[#5F677A] dark:text-[#9898A6]">
                     {retryStatus.reason} — retrying (attempt {retryStatus.attempt})…
                     {queuedCount > 0 ? ` · ${queuedCount} queued` : ''}
                   </span>
                   <button
                     type="button"
                     onClick={cancelActivePipeline}
-                    className="px-2.5 py-1 rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-black/5 dark:bg-white/5 text-[#1A1715] dark:text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shrink-0"
+                    className="px-2.5 py-1 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-white/5 text-[#111318] dark:text-[#F2F2F5] hover:border-[#D94A56] text-[11px] font-medium shrink-0"
                   >
                     Cancel
                   </button>
                 </div>
               ) : (
-                <span className="text-xs text-[#6B635B] dark:text-[#9898A6]">
+                <span className="text-xs text-[#5F677A] dark:text-[#9898A6]">
                   Typing…{queuedCount > 0 ? ` (${queuedCount} queued)` : ''}
                 </span>
               )}
@@ -2302,12 +2314,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               src={(streamingSpeaker || activeSoul)?.avatarUrl}
               size="sm"
             />
-            <div className="rounded-2xl rounded-bl-sm px-4 py-3 bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#272730] text-[#1A1715] dark:text-[#F2F2F5] shadow-sm">
+            <div className="rounded-2xl rounded-bl-sm px-4 py-3 bg-white dark:bg-[#1C1C22] border border-[#E1E6F0] dark:border-[#272730] text-[#111318] dark:text-[#F2F2F5] shadow-sm">
               <div className="flex items-center gap-2.5 text-xs">
                 <Loader2 className="w-4 h-4 animate-spin text-[#D94A56] shrink-0" />
                 <div>
                   <div className="font-semibold">Recording voice note…</div>
-                  <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">
                     Synthesizing audio with {(streamingSpeaker || activeSoul)?.voiceName || 'Soul'}
                   </div>
                 </div>
@@ -2319,7 +2331,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {errorMsg && (
           <div
             role="alert"
-            className="max-w-2xl mx-auto rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3 shadow-lg"
+            className="max-w-2xl mx-auto rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3 shadow-sm"
           >
             <span>{errorMsg}</span>
             <div className="flex items-center gap-2 shrink-0">
@@ -2358,15 +2370,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Group Manual Speaker Cue (compact when manual mode or cueing a specific Soul) */}
       {activeGroup && groupSouls.length > 0 && activeGroup.turnMode === 'manual' && (
-        <div className="relative z-10 shrink-0 px-3 sm:px-6 py-1.5 border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] flex items-center gap-2 overflow-x-auto">
-          <span className="text-[11px] text-[#9898A6] shrink-0">Cue next:</span>
+        <div className="relative z-10 shrink-0 px-3 sm:px-6 py-1.5 border-t border-[#E1E6F0] dark:border-[#272730] bg-white/95 dark:bg-[#16161B] flex items-center gap-2 overflow-x-auto">
+          <span className="text-[11px] text-[#5F677A] dark:text-[#9898A6] shrink-0">Cue next:</span>
           {groupSouls.map((soul) => (
             <button
               key={soul.id}
               type="button"
               onClick={() => void generateResponseForSoul(soul, messages, activeGroup.scenario)}
               disabled={isStreaming}
-              className="px-2.5 py-1 rounded-xl text-xs font-medium border border-[#272730] bg-[#1C1C22] text-[#F2F2F5] hover:border-[#D94A56] shrink-0 disabled:opacity-40"
+              className="px-2.5 py-1 rounded-xl text-xs font-medium border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#1C1C22] text-[#111318] dark:text-[#F2F2F5] hover:border-[#D94A56] shrink-0 disabled:opacity-40"
             >
               {soul.name}
             </button>
@@ -2375,10 +2387,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* Sleek Decluttered Composer */}
-      <div className="relative z-10 shrink-0 px-3 sm:px-6 py-2.5 border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] space-y-2">
+      <div className="relative z-10 shrink-0 px-3 sm:px-6 py-2.5 border-t border-[#E1E6F0] dark:border-[#272730] bg-white/95 backdrop-blur dark:bg-[#16161B] space-y-2">
         {/* Slash Command Autocomplete */}
         {slashSuggestions.length > 0 && (
-          <div className="max-w-2xl mx-auto rounded-xl border border-[#272730] bg-[#0E0E11] p-1.5 space-y-0.5 text-xs shadow-lg">
+          <div className="max-w-2xl mx-auto rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-1.5 space-y-0.5 text-xs shadow-lg">
             {slashSuggestions.map((item) => (
               <button
                 key={item.command}
@@ -2393,13 +2405,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     setDraft(`${item.command} `);
                   }
                 }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[#1C1C22] text-left"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[#F4F6FB] dark:hover:bg-[#1C1C22] text-left"
               >
                 <span>
                   <strong className="font-mono-tabular text-[#D94A56] mr-2">{item.command}</strong>
-                  <span className="text-[#F2F2F5]">{item.label}</span>
+                  <span className="text-[#111318] dark:text-[#F2F2F5]">{item.label}</span>
                 </span>
-                <span className="text-[10px] text-[#9898A6] truncate max-w-[180px]">{item.hint}</span>
+                <span className="text-[10px] text-[#5F677A] dark:text-[#9898A6] truncate max-w-[180px]">{item.hint}</span>
               </button>
             ))}
           </div>
@@ -2407,7 +2419,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* @Mention Autocomplete inside Group Chats */}
         {mentionSuggestions.length > 0 && (
-          <div className="max-w-2xl mx-auto rounded-xl border border-[#272730] bg-[#0E0E11] p-1.5 flex flex-wrap gap-1.5 text-xs shadow-lg">
+          <div className="max-w-2xl mx-auto rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-1.5 flex flex-wrap gap-1.5 text-xs shadow-lg">
             {mentionSuggestions.map((s) => (
               <button
                 key={s.id}
@@ -2415,7 +2427,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 onClick={() =>
                   setDraft((prev) => prev.replace(/@([^\s]*)$/, `@${s.name} `))
                 }
-                className="px-2.5 py-1 rounded-lg bg-[#1C1C22] hover:border-[#D94A56] border border-[#272730] flex items-center gap-1.5 text-[#F2F2F5]"
+                className="px-2.5 py-1 rounded-lg bg-[#F4F6FB] dark:bg-[#1C1C22] hover:border-[#D94A56] border border-[#E1E6F0] dark:border-[#272730] flex items-center gap-1.5 text-[#111318] dark:text-[#F2F2F5]"
               >
                 <SoulAvatar name={s.name} src={s.avatarUrl} size="xs" />
                 <span>@{s.name}</span>
@@ -2426,7 +2438,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Active mode indicators (only rendered when active) */}
         {(oocMode || replyTo || pendingImageUrl) && (
-          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 rounded-xl border border-[#272730] bg-[#0E0E11] px-3 py-1.5 text-xs">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-1.5 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               {oocMode && (
                 <span className="px-2 py-0.5 rounded bg-amber-600 text-white font-semibold shrink-0">
@@ -2434,7 +2446,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </span>
               )}
               {replyTo && (
-                <span className="truncate text-[#9898A6]">
+                <span className="truncate text-[#5F677A] dark:text-[#9898A6]">
                   Replying to: {getActiveMessageText(replyTo)}
                 </span>
               )}
@@ -2458,19 +2470,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }}
               aria-label="Clear mode or attachment"
             >
-              <X className="w-4 h-4 text-[#9898A6]" />
+              <X className="w-4 h-4 text-[#5F677A] dark:text-[#9898A6]" />
             </button>
           </div>
         )}
 
         {/* Consolidated "+" Quick Actions & Media Tray */}
         {attachOpen && (
-          <div className="max-w-2xl mx-auto rounded-2xl border border-[#272730] bg-[#0E0E11] p-3 space-y-2.5 text-xs shadow-xl">
+          <div className="max-w-2xl mx-auto rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-3 space-y-2.5 text-xs shadow-xl">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
-                className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#F2F2F5] hover:border-[#D94A56] flex items-center gap-1.5"
+                className="px-2.5 py-1.5 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] text-[#111318] dark:text-[#F2F2F5] hover:border-[#D94A56] flex items-center gap-1.5"
               >
                 <ImagePlus className="w-3.5 h-3.5 text-[#D94A56]" />
                 <span>Send Photo</span>
@@ -2484,8 +2496,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 }}
                 className={`px-2.5 py-1.5 rounded-lg font-medium border ${
                   oocMode
-                    ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                    : 'border-[#272730] bg-[#16161B] text-[#D6D6DF]'
+                    ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500 dark:bg-amber-500/20 dark:text-amber-200'
+                    : 'border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] text-[#3B4252] dark:text-[#D6D6DF]'
                 }`}
               >
                 OOC Scene Cue
@@ -2496,7 +2508,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleRequestVoiceNote()}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#D94A56] font-semibold flex items-center gap-1.5"
+                    className="px-2.5 py-1.5 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] text-[#C33B47] dark:text-[#D94A56] hover:border-[#D94A56] font-semibold flex items-center gap-1.5"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                     Voice Note
@@ -2504,7 +2516,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleProactive('thought')}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#D6D6DF] flex items-center gap-1.5"
+                    className="px-2.5 py-1.5 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] text-[#3B4252] dark:text-[#D6D6DF] hover:border-[#D94A56] flex items-center gap-1.5"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
                     Thought Bubble
@@ -2520,7 +2532,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     setDraft(sc.prompt);
                     setAttachOpen(false);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg border border-[#272730] bg-[#16161B] text-[#D6D6DF] hover:border-[#D94A56]"
+                  className="px-2.5 py-1.5 rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] text-[#3B4252] dark:text-[#D6D6DF] hover:border-[#D94A56]"
                 >
                   {sc.label}
                 </button>
@@ -2543,7 +2555,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             type="button"
             onClick={() => setAttachOpen((o) => !o)}
             aria-label="Open media and quick actions"
-            className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[#6B635B] dark:text-[#9898A6] flex items-center justify-center hover:text-[#D94A56]"
+            className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#1C1C22] text-[#5F677A] dark:text-[#9898A6] flex items-center justify-center hover:text-[#D94A56]"
           >
             <Plus className={`w-5 h-5 transition-transform ${attachOpen ? 'rotate-45' : ''}`} />
           </button>
@@ -2556,7 +2568,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className={`min-h-[44px] min-w-[44px] shrink-0 rounded-2xl flex items-center justify-center border transition-colors ${
               isRecording
                 ? 'bg-[#D94A56] text-white border-[#D94A56]'
-                : 'border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]'
+                : 'border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#1C1C22] text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56]'
             }`}
           >
             {isRecording ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -2587,7 +2599,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       : `Text ${activeSoul?.name || 'Soul'}… (/ cmd)`
               }
               aria-label="Message input"
-              className="w-full min-h-[44px] max-h-32 resize-none rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-3.5 py-2.5 text-sm sm:text-[15px] leading-[22px] placeholder:truncate focus:outline-none focus:ring-2 focus:ring-[#D94A56]"
+              className="w-full min-h-[44px] max-h-32 resize-none rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3.5 py-2.5 text-sm sm:text-[15px] leading-[22px] placeholder:truncate focus:outline-none focus:ring-2 focus:ring-[#D94A56]"
             />
           </div>
 
@@ -2596,7 +2608,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               onClick={cancelActivePipeline}
               aria-label="Stop generating response"
-              className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl bg-[#272730] text-white flex items-center justify-center"
+              className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl bg-[#111318] dark:bg-[#272730] text-white flex items-center justify-center"
             >
               <Square className="w-4 h-4 fill-current" />
             </button>
@@ -2606,7 +2618,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onClick={() => void handleSend()}
               disabled={!draft.trim() && !pendingImageUrl}
               aria-label="Send message"
-              className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl bg-[#C85A44] dark:bg-[#D94A56] text-white flex items-center justify-center disabled:opacity-40"
+              className="min-h-[44px] min-w-[44px] shrink-0 rounded-2xl bg-[#D94A56] hover:bg-[#C33B47] text-white flex items-center justify-center disabled:opacity-40 shadow-sm"
             >
               <Send className="w-4 h-4" />
             </button>

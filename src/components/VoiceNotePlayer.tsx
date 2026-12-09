@@ -107,7 +107,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
   if (status === 'error' && isThisActive) {
     return (
       <div
-        className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border border-red-500/35 bg-red-950/20 text-red-700 dark:text-red-200 text-xs ${className}`}
+        className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-200 text-xs ${className}`}
         role="alert"
         aria-live="polite"
       >
@@ -211,7 +211,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
                         : 'bg-[#D94A56]'
                       : isUserBubble
                         ? 'bg-white/35'
-                        : 'bg-[#D7D0C5] dark:bg-[#343440]'
+                        : 'bg-[#D6DFEC] dark:bg-[#343440]'
                   }`}
                   style={{
                     height: `${Math.round(baseHeight * liveScale)}%`,
@@ -223,7 +223,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
 
           <div
             className={`flex items-center justify-between gap-2 text-[11px] ${
-              isUserBubble ? 'text-white/80' : 'text-[#6B635B] dark:text-[#9898A6]'
+              isUserBubble ? 'text-white/80' : 'text-[#5F677A] dark:text-[#9898A6]'
             }`}
           >
             <span className="font-mono tabular-nums tracking-tight">
@@ -239,7 +239,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
                 className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                   isUserBubble
                     ? 'text-white/90 hover:text-white'
-                    : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]'
+                    : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56]'
                 }`}
               >
                 <span>Transcript</span>
@@ -260,7 +260,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
           className={`mt-1 pt-1.5 border-t text-[13px] leading-relaxed whitespace-pre-wrap ${
             isUserBubble
               ? 'border-white/20 text-white/95'
-              : 'border-[#E6E1DA] dark:border-[#272730] text-[#1A1715] dark:text-[#EAEAEF]'
+              : 'border-[#E1E6F0] dark:border-[#272730] text-[#111318] dark:text-[#EAEAEF]'
           }`}
         >
           {cleanTranscript}

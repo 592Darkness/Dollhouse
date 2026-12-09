@@ -83,7 +83,7 @@ export const MindMapSeedsEditor: React.FC<MindMapSeedsEditorProps> = ({ mindMap,
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <div className="flex items-center gap-1.5 mb-1">
-            <label htmlFor="mm-emotional-trajectory" className="text-xs font-medium text-[#E4E4EC]">
+            <label htmlFor="mm-emotional-trajectory" className="text-xs font-medium text-[#111318] dark:text-[#E4E4EC]">
               Initial Emotional Trajectory
             </label>
             <HelpTip
@@ -103,13 +103,13 @@ export const MindMapSeedsEditor: React.FC<MindMapSeedsEditorProps> = ({ mindMap,
               })
             }
             placeholder="e.g. Focused, slightly guarded, quietly attentive"
-            className="w-full min-h-[40px] rounded-xl border border-[#27272F] bg-[#09090B] px-3 text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
+            className="w-full min-h-[40px] rounded-xl border border-[#D9E0EC] bg-white text-[#111318] placeholder:text-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] px-3 text-xs dark:text-[#F4F4F5] dark:placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
           />
         </div>
 
         <div>
           <div className="flex items-center gap-1.5 mb-1">
-            <label htmlFor="mm-relationship-dynamic" className="text-xs font-medium text-[#E4E4EC]">
+            <label htmlFor="mm-relationship-dynamic" className="text-xs font-medium text-[#111318] dark:text-[#E4E4EC]">
               Initial Relationship Dynamic
             </label>
             <HelpTip
@@ -129,7 +129,7 @@ export const MindMapSeedsEditor: React.FC<MindMapSeedsEditorProps> = ({ mindMap,
               })
             }
             placeholder="e.g. Equal-footing midnight confidant and co-pilot"
-            className="w-full min-h-[40px] rounded-xl border border-[#27272F] bg-[#09090B] px-3 text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
+            className="w-full min-h-[40px] rounded-xl border border-[#D9E0EC] bg-white text-[#111318] placeholder:text-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] px-3 text-xs dark:text-[#F4F4F5] dark:placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
           />
         </div>
       </div>
@@ -140,16 +140,16 @@ export const MindMapSeedsEditor: React.FC<MindMapSeedsEditorProps> = ({ mindMap,
           return (
             <div
               key={layer.key}
-              className="rounded-xl border border-[#27272F] bg-[#111114] p-3 space-y-2.5"
+              className="rounded-xl border border-[#E1E6F0] bg-[#F4F6FB] dark:border-[#27272F] dark:bg-[#111114] p-3 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs font-semibold text-[#F4F4F5] truncate">
+                  <span className="text-xs font-semibold text-[#111318] dark:text-[#F4F4F5] truncate">
                     {layer.label}
                   </span>
                   <HelpTip title={layer.helpTitle} body={layer.helpBody} />
                 </div>
-                <span className="text-[11px] font-mono tabular-nums text-[#71717A] shrink-0">
+                <span className="text-[11px] font-mono tabular-nums text-[#5F677A] dark:text-[#71717A] shrink-0">
                   {items.length}
                 </span>
               </div>
@@ -169,13 +169,13 @@ export const MindMapSeedsEditor: React.FC<MindMapSeedsEditorProps> = ({ mindMap,
                   }}
                   placeholder={layer.placeholder}
                   aria-label={`Add to ${layer.label}`}
-                  className="flex-1 min-w-0 min-h-[36px] rounded-lg border border-[#27272F] bg-[#09090B] px-2.5 text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
+                  className="flex-1 min-w-0 min-h-[36px] rounded-lg border border-[#D9E0EC] bg-white text-[#111318] placeholder:text-[#5F677A] dark:border-[#27272F] dark:bg-[#09090B] px-2.5 text-xs dark:text-[#F4F4F5] dark:placeholder:text-[#52525B] focus:outline-none focus:border-[#D94A56]"
                 />
                 <button
                   type="button"
                   onClick={() => addItem(layer.key)}
                   aria-label={`Add ${layer.label} node`}
-                  className="min-h-[36px] px-2.5 rounded-lg border border-[#27272F] bg-[#18181B] hover:border-[#D94A56] text-xs font-medium text-[#E4E4EC] flex items-center gap-1 shrink-0"
+                  className="min-h-[36px] px-2.5 rounded-lg border border-[#E1E6F0] bg-white text-[#111318] dark:border-[#27272F] dark:bg-[#18181B] hover:border-[#D94A56] text-xs font-medium dark:text-[#E4E4EC] flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add</span>
@@ -187,14 +187,14 @@ export const MindMapSeedsEditor: React.FC<MindMapSeedsEditorProps> = ({ mindMap,
                   {items.map((item, idx) => (
                     <span
                       key={`${layer.key}-${idx}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#27272F] bg-[#09090B] px-2.5 py-1 text-[11px] text-[#D4D4D8]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E1E6F0] bg-white text-[#3B4252] dark:border-[#27272F] dark:bg-[#09090B] px-2.5 py-1 text-[11px] dark:text-[#D4D4D8]"
                     >
                       <span className="max-w-[220px] truncate">{item}</span>
                       <button
                         type="button"
                         onClick={() => removeItem(layer.key, idx)}
                         aria-label={`Remove ${item}`}
-                        className="text-[#71717A] hover:text-white"
+                        className="text-[#5F677A] hover:text-[#111318] dark:text-[#71717A] dark:hover:text-white"
                       >
                         <X className="w-3 h-3" />
                       </button>

@@ -531,9 +531,9 @@ export default function App() {
   };
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col bg-[#FAF8F5] text-[#1A1715] dark:bg-[#0E0E11] dark:text-[#F2F2F5] overflow-hidden">
+    <div className="h-[100dvh] w-full flex flex-col bg-[#F7F9FC] text-[#111318] dark:bg-[#0E0E11] dark:text-[#F2F2F5] overflow-hidden">
       {/* Slim Mobile Top Header (<= 44px, keeps total sticky <= 12% of 844px) */}
-      <header className="lg:hidden shrink-0 h-11 px-3 border-b border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#121217] flex items-center justify-between gap-2">
+      <header className="lg:hidden shrink-0 h-11 px-3 border-b border-[#E1E6F0] dark:border-[#272730] bg-white/95 backdrop-blur dark:bg-[#121217] flex items-center justify-between gap-2">
         <span className="font-display text-sm font-semibold tracking-tight whitespace-nowrap shrink-0">
           Soul Engine
         </span>
@@ -543,7 +543,7 @@ export default function App() {
             onClick={() => setConnectedAccountsOpen(true)}
             aria-label="Connected Accounts and Context"
             title="Connected Accounts & Context"
-            className="h-9 w-9 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#18181B] flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56]"
+            className="h-9 w-9 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#18181B] flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56]"
           >
             <ShieldCheck className="w-4 h-4" />
           </button>
@@ -561,7 +561,7 @@ export default function App() {
         {/* 1. Far-Left Slim Icon Rail (Global Navigation) */}
         <nav
           aria-label="Global Studio Rail"
-          className="hidden lg:flex flex-col items-center justify-between w-14 shrink-0 py-3 border-r border-[#E6E1DA] dark:border-[#272730] bg-[#EFEAE2] dark:bg-[#121217]"
+          className="hidden lg:flex flex-col items-center justify-between w-14 shrink-0 py-3 border-r border-[#E1E6F0] dark:border-[#272730] bg-[#ECEFF6] dark:bg-[#121217]"
         >
           <div className="flex flex-col items-center gap-2">
             <UserProfileMenu
@@ -573,7 +573,7 @@ export default function App() {
               className="mb-1"
             />
 
-            <div className="w-6 h-px bg-[#E6E1DA] dark:bg-[#272730] mb-0.5" />
+            <div className="w-6 h-px bg-[#D9E0EC] dark:bg-[#272730] mb-0.5" />
 
             <button
               type="button"
@@ -585,8 +585,8 @@ export default function App() {
               aria-label="1-on-1 Soul Chats"
               className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
                 workspaceTab === 'chat' && !activeGroup
-                  ? 'bg-[#D94A56] text-white'
-                  : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#F2F2F5] hover:bg-white/5'
+                  ? 'bg-[#D94A56] text-white shadow-sm'
+                  : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5] hover:bg-slate-900/5 dark:hover:bg-white/5'
               }`}
             >
               <MessageCircle className="w-4 h-4" />
@@ -597,7 +597,7 @@ export default function App() {
               onClick={() => setConnectedAccountsOpen(true)}
               title="Connected Accounts & Context (GIS OAuth)"
               aria-label="Connected Accounts & Context (GIS OAuth)"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <ShieldCheck className="w-4 h-4" />
             </button>
@@ -607,19 +607,19 @@ export default function App() {
               onClick={() => setInviteRoomState({ open: true, code: '' })}
               title="Invite-Only Multi-User Rooms"
               aria-label="Invite-Only Multi-User Rooms"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <Link2 className="w-4 h-4" />
             </button>
 
-            <div className="w-6 h-px bg-[#E6E1DA] dark:bg-[#272730] my-1" />
+            <div className="w-6 h-px bg-[#D9E0EC] dark:bg-[#272730] my-1" />
 
             <button
               type="button"
               onClick={() => setAvatarStudioOpen(true)}
               title="2.5D Living Portrait Studio"
               aria-label="2.5D Living Portrait Studio"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <Sparkles className="w-4 h-4" />
             </button>
@@ -631,8 +631,8 @@ export default function App() {
               aria-label="Multi-Persona Profile Switcher"
               className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors ${
                 workspaceTab === 'studio'
-                  ? 'bg-[#D94A56] text-white'
-                  : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5'
+                  ? 'bg-[#D94A56] text-white shadow-sm'
+                  : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5'
               }`}
             >
               <UserCheck className="w-4 h-4" />
@@ -643,7 +643,7 @@ export default function App() {
               onClick={() => setVoiceLabOpen(true)}
               title="Global Voice Lab (Design & Cloning)"
               aria-label="Global Voice Lab"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <AudioLines className="w-4 h-4" />
             </button>
@@ -653,7 +653,7 @@ export default function App() {
               onClick={() => setEditorState({ open: true, soul: null })}
               title="Manual Soul Studio"
               aria-label="Create New Soul"
-              className="h-10 w-10 rounded-xl border border-dashed border-[#D94A56]/50 text-[#D94A56] flex items-center justify-center hover:bg-[#D94A56]/15"
+              className="h-10 w-10 rounded-xl border border-dashed border-[#D94A56]/55 bg-white/70 dark:bg-transparent text-[#D94A56] flex items-center justify-center hover:bg-[#D94A56]/15"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -666,7 +666,7 @@ export default function App() {
                 onClick={install}
                 title="Install Soul Engine App"
                 aria-label="Install Soul Engine App"
-                className="h-10 w-10 rounded-xl flex items-center justify-center text-[#D94A56] hover:bg-white/5"
+                className="h-10 w-10 rounded-xl flex items-center justify-center text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
               >
                 <Download className="w-4 h-4" />
               </button>
@@ -676,7 +676,7 @@ export default function App() {
               onClick={() => setShortcutsOpen(true)}
               title="Slash Commands & Keyboard Shortcuts"
               aria-label="Slash Commands & Keyboard Shortcuts"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <Command className="w-4 h-4" />
             </button>
@@ -685,7 +685,7 @@ export default function App() {
               onClick={() => setSystemSettingsOpen(true)}
               title="Engine Settings & Database Backup"
               aria-label="Engine Settings & Database Backup"
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#6B635B] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-white/5"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-[#5F677A] dark:text-[#9898A6] hover:text-[#D94A56] hover:bg-slate-900/5 dark:hover:bg-white/5"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -857,7 +857,7 @@ export default function App() {
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
                 <Brain className="w-10 h-10 text-[#D94A56]/70" />
                 <div className="font-display text-lg font-semibold">No Soul Selected</div>
-                <p className="text-xs text-[#6B635B] dark:text-[#9898A6] max-w-sm">
+                <p className="text-xs text-[#5F677A] dark:text-[#9898A6] max-w-sm">
                   Create a Soul first to view its 6-layer Mind Map, long-term memories, diary entries, and lorebooks.
                 </p>
                 <button
@@ -899,7 +899,7 @@ export default function App() {
 
         {/* 4. Right Sidebar — Soul Inspector & Mind Map Hub */}
         {showSidePanels && (
-          <aside className="hidden lg:block w-84 shrink-0 border-l border-[#E6E1DA] dark:border-[#272730]">
+          <aside className="hidden lg:block w-84 shrink-0 border-l border-[#E1E6F0] dark:border-[#272730]">
             <Suspense
               fallback={<DarkSuspenseFallback variant="sidebar" label="Loading Soul Inspector…" />}
             >
@@ -939,7 +939,7 @@ export default function App() {
       {/* Android Mobile Bottom Tab Bar (<= 56px) */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden shrink-0 h-14 pb-safe border-t border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] grid grid-cols-4 items-center"
+        className="lg:hidden shrink-0 h-14 pb-safe border-t border-[#E1E6F0] dark:border-[#272730] bg-white/95 backdrop-blur dark:bg-[#16161B] grid grid-cols-4 items-center"
       >
         {(
           [
@@ -956,7 +956,7 @@ export default function App() {
               type="button"
               onClick={() => setWorkspaceTab(key)}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                active ? 'text-[#D94A56]' : 'text-[#6B635B] dark:text-[#9898A6]'
+                active ? 'text-[#D94A56]' : 'text-[#5F677A] dark:text-[#9898A6]'
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -972,9 +972,9 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Soul Inspector and Mind Map"
-          className="lg:hidden fixed inset-0 z-50 bg-black/70 flex items-end"
+          className="lg:hidden fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/70 backdrop-blur-sm flex items-end"
         >
-          <div className="w-full h-[85dvh] rounded-t-3xl overflow-hidden bg-[#FAF8F5] dark:bg-[#16161B] border-t border-[#E6E1DA] dark:border-[#272730]">
+          <div className="w-full h-[85dvh] rounded-t-3xl overflow-hidden bg-[#F7F9FC] dark:bg-[#16161B] border-t border-[#E1E6F0] dark:border-[#272730]">
             <Suspense
               fallback={<DarkSuspenseFallback variant="sidebar" label="Loading Soul Inspector…" />}
             >
@@ -1203,7 +1203,7 @@ export default function App() {
       )}
 
       {statusNotice && (
-        <div className="fixed bottom-16 lg:bottom-4 right-4 z-40 rounded-xl border border-[#272730] bg-[#16161B] text-[#F2F2F5] px-4 py-2.5 text-xs font-medium shadow-xl">
+        <div className="fixed bottom-16 lg:bottom-4 right-4 z-40 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#16161B] text-[#111318] dark:text-[#F2F2F5] px-4 py-2.5 text-xs font-medium shadow-xl">
           {statusNotice}
         </div>
       )}

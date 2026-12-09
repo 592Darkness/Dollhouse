@@ -307,13 +307,13 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#FAF8F5] dark:bg-[#141317] text-[#1A1715] dark:text-[#F2F2F5]">
-      <div className="shrink-0 px-4 py-3 border-b border-[#E6E1DA] dark:border-[#272730] flex items-center justify-between gap-2">
+    <div className="flex flex-col h-full bg-[#F7F9FC] dark:bg-[#141317] text-[#111318] dark:text-[#F2F2F5]">
+      <div className="shrink-0 px-4 py-3 border-b border-[#E1E6F0] dark:border-[#272730] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="font-display text-base font-semibold truncate">
             {soul.name} · Mind & Memory
           </h3>
-          <p className="text-xs text-[#6B635B] dark:text-[#9898A6] font-mono-tabular">
+          <p className="text-xs text-[#5F677A] dark:text-[#9898A6] font-mono-tabular">
             {memories.filter((m) => m.soulId === soul.id).length} Memories · {soulDiaries.length} Diaries · ~{estimatedPromptTokens} tok
           </p>
         </div>
@@ -322,14 +322,14 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close memory inspector"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/5"
           >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      <div className="px-3 pt-2 pb-2 flex items-center gap-1 border-b border-[#E6E1DA] dark:border-[#272730] overflow-x-auto">
+      <div className="px-3 pt-2 pb-2 flex items-center gap-1 border-b border-[#E1E6F0] dark:border-[#272730] overflow-x-auto">
         {(
           [
             ['mindmap', 'Mind Map'],
@@ -345,7 +345,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               subTab === key
                 ? 'bg-[#D94A56] text-white'
-                : 'text-[#6B635B] dark:text-[#9898A6] hover:bg-black/5 dark:hover:bg-white/5'
+                : 'text-[#5F677A] dark:text-[#9898A6] hover:bg-slate-900/5 dark:hover:bg-white/5'
             }`}
           >
             {label}
@@ -366,7 +366,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
 
         {(subTab === 'ltm' || subTab === 'lore_journals') && (
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B635B] dark:text-[#9898A6]" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#5F677A] dark:text-[#9898A6]" />
             <input
               type="search"
               value={search}
@@ -377,7 +377,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                   : 'Filter lore keywords, titles, or diary reflections...'
               }
               aria-label="Search memory records"
-              className="w-full min-h-[38px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1A1A22] pl-9 pr-3 text-xs"
+              className="w-full min-h-[38px] rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#1A1A22] pl-9 pr-3 text-xs"
             />
           </div>
         )}
@@ -389,7 +389,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 type="button"
                 onClick={onConsolidateNow}
                 disabled={isConsolidating || messages.length < 2}
-                className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#1A1715] dark:bg-[#F2F2F5] text-white dark:text-[#111010] text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-40"
+                className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#111318] dark:bg-[#F2F2F5] text-white dark:text-[#111010] text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-40"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 {isConsolidating ? 'Consolidating...' : 'Consolidate Chat'}
@@ -398,7 +398,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmClearMemOpen(true)}
-                  className="min-h-[42px] px-3 rounded-xl border border-red-500/30 text-xs font-semibold text-red-400 hover:bg-red-500/10"
+                  className="min-h-[42px] px-3 rounded-xl border border-red-200 dark:border-red-500/30 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
                 >
                   Clear All
                 </button>
@@ -420,8 +420,8 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                   onClick={() => setTierFilter(tier)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 ${
                     tierFilter === tier
-                      ? 'bg-black/10 dark:bg-white/15 font-semibold'
-                      : 'text-[#6B635B] dark:text-[#9898A6]'
+                      ? 'bg-[#E1E6F0] text-[#111318] dark:bg-white/15 dark:text-[#F2F2F5] font-semibold'
+                      : 'text-[#5F677A] dark:text-[#9898A6]'
                   }`}
                 >
                   {label}
@@ -429,7 +429,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               ))}
             </div>
 
-            <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5">
+            <div className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold">
                 <Brain className="w-3.5 h-3.5 text-[#D94A56]" />
                 Learned Context & Shared Notes
@@ -440,7 +440,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 onChange={(e) => onUpdateSoulPatch(soul.id, { learnedContext: e.target.value })}
                 placeholder="Auto-updated evolving context about your dynamic..."
                 aria-label="Learned Context"
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2 text-xs"
+                className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] p-2 text-xs"
               />
               <textarea
                 rows={2}
@@ -448,13 +448,13 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 onChange={(e) => onUpdateSoulPatch(soul.id, { sharedNotes: e.target.value })}
                 placeholder="Shared notes between you and this Soul..."
                 aria-label="Shared Notes"
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2 text-xs"
+                className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] p-2 text-xs"
               />
             </div>
 
             <form
               onSubmit={handleAddMemorySubmit}
-              className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5"
+              className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5"
             >
               <label htmlFor="new-mem-summary" className="block text-xs font-semibold">
                 Add Tiered Memory
@@ -465,14 +465,14 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 value={memSummary}
                 onChange={(e) => setMemSummary(e.target.value)}
                 placeholder="e.g. You both planned to test out that downtown espresso spot."
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2.5 text-xs"
+                className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] p-2.5 text-xs"
               />
               <div className="grid grid-cols-3 gap-1.5">
                 <select
                   value={memTier}
                   onChange={(e) => setMemTier(e.target.value as MemoryTier)}
                   aria-label="Memory tier"
-                  className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-1.5 py-1.5 text-[11px]"
+                  className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-1.5 py-1.5 text-[11px]"
                 >
                   <option value="medium">Medium</option>
                   <option value="long">Long</option>
@@ -482,7 +482,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                   value={memCategory}
                   onChange={(e) => setMemCategory(e.target.value as MemoryCategory)}
                   aria-label="Memory category"
-                  className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-1.5 py-1.5 text-[11px]"
+                  className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-1.5 py-1.5 text-[11px]"
                 >
                   <option value="episode">Episode</option>
                   <option value="fact">Fact</option>
@@ -493,7 +493,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                   value={memImportance}
                   onChange={(e) => setMemImportance(Number(e.target.value) as 1 | 2 | 3)}
                   aria-label="Memory importance"
-                  className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-1.5 py-1.5 text-[11px]"
+                  className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-1.5 py-1.5 text-[11px]"
                 >
                   <option value={1}>Casual</option>
                   <option value={2}>Notable</option>
@@ -525,9 +525,9 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               {soulMemories.map((m) => (
                 <div
                   key={m.id}
-                  className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3 space-y-1.5"
+                  className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3 space-y-1.5"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#5F677A] dark:text-[#9898A6]">
                     <span>
                       {(m.tier || 'long').toUpperCase()} · {m.category}
                       {m.pinned ? ' · Pinned' : ''}
@@ -537,7 +537,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                         type="button"
                         onClick={() => onToggleMemoryPin(m.id)}
                         aria-label={m.pinned ? 'Unpin memory' : 'Pin memory'}
-                        className={`p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 ${
+                        className={`p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5 ${
                           m.pinned ? 'text-[#D94A56]' : ''
                         }`}
                       >
@@ -564,7 +564,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           <div className="space-y-3">
             {/* Kind Filter + Unified Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-0.5">
+              <div className="inline-flex items-center rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-0.5">
                 {(
                   [
                     ['all', `All (${soulJournals.length + soulDiaries.length})`],
@@ -579,7 +579,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                       kindFilter === kind
                         ? 'bg-[#D94A56] text-white'
-                        : 'text-[#6B635B] dark:text-[#9898A6] hover:text-[#1A1715] dark:hover:text-[#F2F2F5]'
+                        : 'text-[#5F677A] dark:text-[#9898A6] hover:text-[#111318] dark:hover:text-[#F2F2F5]'
                     }`}
                   >
                     {label}
@@ -592,7 +592,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                   type="button"
                   onClick={onGenerateDiaryNow}
                   disabled={isGeneratingDiary}
-                  className="min-h-[34px] px-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] hover:border-[#D94A56] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
+                  className="min-h-[34px] px-3 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] hover:border-[#D94A56] text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
                 >
                   <NotebookPen className="w-3.5 h-3.5 text-[#D94A56]" />
                   <span>{isGeneratingDiary ? 'Writing Diary...' : "Generate Today's Diary"}</span>
@@ -609,7 +609,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
             </div>
 
             {addEntryOpen && (
-              <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-3">
+              <div className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold flex items-center gap-1.5">
                     {newEntryKind === 'lore' ? (
@@ -619,14 +619,14 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                     )}
                     New {newEntryKind === 'lore' ? 'Keyword Lore Entry' : 'Diary Reflection'}
                   </span>
-                  <div className="inline-flex items-center rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-0.5">
+                  <div className="inline-flex items-center rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] p-0.5">
                     <button
                       type="button"
                       onClick={() => setNewEntryKind('lore')}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                         newEntryKind === 'lore'
                           ? 'bg-[#D94A56] text-white'
-                          : 'text-[#6B635B] dark:text-[#9898A6]'
+                          : 'text-[#5F677A] dark:text-[#9898A6]'
                       }`}
                     >
                       Lore
@@ -638,7 +638,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                           newEntryKind === 'diary'
                             ? 'bg-[#D94A56] text-white'
-                            : 'text-[#6B635B] dark:text-[#9898A6]'
+                            : 'text-[#5F677A] dark:text-[#9898A6]'
                         }`}
                       >
                         Diary
@@ -654,24 +654,24 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                       value={jourTitle}
                       onChange={(e) => setJourTitle(e.target.value)}
                       placeholder="Lore title (e.g. Studio Desk)"
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                      className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
                     />
                     <input
                       type="text"
                       value={jourKeywords}
                       onChange={(e) => setJourKeywords(e.target.value)}
                       placeholder="Keywords, comma-separated (e.g. guitar, desk, studio)"
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                      className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
                     />
                     <textarea
                       rows={3}
                       value={jourContent}
                       onChange={(e) => setJourContent(e.target.value)}
                       placeholder="Lore injected automatically whenever a keyword appears in chat..."
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2.5 text-xs"
+                      className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] p-2.5 text-xs"
                     />
                     <div className="flex items-center gap-2">
-                      <label className="px-3 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#272730] text-xs cursor-pointer flex items-center gap-1.5">
+                      <label className="px-3 py-1.5 rounded-lg border border-[#E1E6F0] dark:border-[#272730] text-xs cursor-pointer flex items-center gap-1.5">
                         <ImagePlus className="w-3.5 h-3.5" />
                         <span>{jourPhotoUrl ? 'Photo Attached' : 'Attach Photo'}</span>
                         <input
@@ -695,7 +695,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                           value={jourScope}
                           onChange={(e) => setJourScope(e.target.value as 'soul' | 'global')}
                           aria-label="Lore scope"
-                          className="rounded-lg border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-2 py-1 text-xs"
+                          className="rounded-lg border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-2 py-1 text-xs"
                         >
                           <option value="soul">{soul.name} only</option>
                           <option value="global">Global (All Souls)</option>
@@ -728,14 +728,14 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                         value={diaryDateStr}
                         onChange={(e) => setDiaryDateStr(e.target.value)}
                         aria-label="Diary date"
-                        className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs font-mono-tabular"
+                        className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs font-mono-tabular"
                       />
                       <input
                         type="text"
                         value={diaryMood}
                         onChange={(e) => setDiaryMood(e.target.value)}
                         placeholder="Mood (e.g. Reflective)"
-                        className="rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                        className="rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
                       />
                     </div>
                     <input
@@ -743,14 +743,14 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                       value={diaryTitle}
                       onChange={(e) => setDiaryTitle(e.target.value)}
                       placeholder="Diary headline..."
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                      className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
                     />
                     <textarea
                       rows={3}
                       value={diaryBody}
                       onChange={(e) => setDiaryBody(e.target.value)}
                       placeholder={`Write a personal diary entry from ${soul.name}'s perspective...`}
-                      className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] p-2.5 text-xs"
+                      className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] p-2.5 text-xs"
                     />
                     <div className="flex justify-end">
                       <button
@@ -768,7 +768,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
             )}
 
             {unifiedEntries.length === 0 ? (
-              <p className="text-xs text-[#6B635B] dark:text-[#9898A6] py-6 text-center">
+              <p className="text-xs text-[#5F677A] dark:text-[#9898A6] py-6 text-center">
                 No lore or diary entries match this filter yet.
               </p>
             ) : (
@@ -780,12 +780,12 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                     return (
                       <article
                         key={item.id}
-                        className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2"
+                        className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="text-xs font-semibold truncate">{j.title}</div>
-                            <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] truncate">
+                            <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6] truncate">
                               Lore · {j.soulId === 'global' ? 'Global' : soul.name} ·{' '}
                               {j.keywords.join(', ') || 'No keywords'}
                               {j.pinnedAlways ? ' · Always on' : ''}
@@ -797,7 +797,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                               type="button"
                               onClick={() => onToggleJournalPin(j.id)}
                               aria-label="Toggle always active lore"
-                              className={`p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 ${
+                              className={`p-1.5 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/5 ${
                                 j.pinnedAlways ? 'text-[#D94A56]' : ''
                               }`}
                             >
@@ -820,7 +820,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                             className="w-full max-h-36 rounded-xl object-cover"
                           />
                         )}
-                        <p className="text-xs text-[#6B635B] dark:text-[#C5C5D2] leading-relaxed">
+                        <p className="text-xs text-[#5F677A] dark:text-[#C5C5D2] leading-relaxed">
                           {j.content}
                         </p>
                       </article>
@@ -831,12 +831,12 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                   return (
                     <article
                       key={item.id}
-                      className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-1.5"
+                      className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-1.5"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="text-xs font-semibold truncate">{d.title}</div>
-                          <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6] font-mono-tabular">
+                          <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6] font-mono-tabular">
                             Diary · {d.dateStr} · Mood: {d.mood}
                           </div>
                         </div>
@@ -849,7 +849,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      <p className="text-xs text-[#4A433D] dark:text-[#C5C5D2] leading-relaxed">
+                      <p className="text-xs text-[#3B4252] dark:text-[#C5C5D2] leading-relaxed">
                         {d.entry}
                       </p>
                     </article>
@@ -864,7 +864,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           <div className="space-y-4">
             <form
               onSubmit={handleAddCalendarSubmit}
-              className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5"
+              className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3.5 space-y-2.5"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold flex items-center gap-1.5">
@@ -887,20 +887,20 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 value={calTitle}
                 onChange={(e) => setCalTitle(e.target.value)}
                 placeholder="Event title (e.g. Evening check-in call)"
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
               />
               <input
                 type="datetime-local"
                 value={calWhen}
                 onChange={(e) => setCalWhen(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
               />
               <input
                 type="text"
                 value={calNotes}
                 onChange={(e) => setCalNotes(e.target.value)}
                 placeholder="Optional notes..."
-                className="w-full rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#0E0E11] px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-3 py-2 text-xs"
               />
               <button
                 type="submit"
@@ -915,11 +915,11 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               {soulCalendar.map((ev) => (
                 <div
                   key={ev.id}
-                  className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3 flex items-center justify-between gap-2"
+                  className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#17171C] p-3 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{ev.title}</div>
-                    <div className="text-[11px] text-[#6B635B] dark:text-[#9898A6]">
+                    <div className="text-[11px] text-[#5F677A] dark:text-[#9898A6]">
                       {new Date(ev.dateTimeISO).toLocaleString([], {
                         month: 'short',
                         day: 'numeric',

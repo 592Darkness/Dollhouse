@@ -165,16 +165,16 @@ export function InviteRoomView({
       role="dialog"
       aria-modal="true"
       aria-label="Invite-Only Multi-User Room"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/45 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-2xl h-[90dvh] sm:h-[82dvh] rounded-t-3xl sm:rounded-3xl bg-[#FAF8F5] dark:bg-[#16161B] border border-[#E6E1DA] dark:border-[#272730] flex flex-col overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#E6E1DA] dark:border-[#272730] flex items-center justify-between">
+      <div className="w-full sm:max-w-2xl h-[90dvh] sm:h-[82dvh] rounded-t-3xl sm:rounded-3xl bg-[#F7F9FC] dark:bg-[#16161B] text-[#111318] dark:text-[#F2F2F5] border border-[#E1E6F0] dark:border-[#272730] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-3.5 border-b border-[#E1E6F0] bg-white dark:bg-[#121217] dark:border-[#272730] flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-semibold flex items-center gap-2">
               <Users className="w-5 h-5 text-[#D94A56]" />
               {joinedCode ? roomTitle : 'Invite-Only Multi-User Rooms'}
             </h2>
-            <p className="text-xs text-[#6B635B] dark:text-[#9898A6]">
+            <p className="text-xs text-[#5F677A] dark:text-[#9898A6]">
               {joinedCode
                 ? `Code: ${joinedCode} · ${participants.length} online`
                 : 'Real-time shared room with friends and your Souls'}
@@ -184,7 +184,7 @@ export function InviteRoomView({
             type="button"
             onClick={onClose}
             aria-label="Close invite room"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/5"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#5F677A] hover:text-[#111318] hover:bg-slate-900/5 dark:text-[#9898A6] dark:hover:text-[#F2F2F5] dark:hover:bg-white/5"
           >
             <X className="w-5 h-5" />
           </button>
@@ -193,31 +193,31 @@ export function InviteRoomView({
         {!joinedCode ? (
           <div className="p-5 space-y-5 overflow-y-auto flex-1">
             {errorMsg && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-500">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 text-rose-800 dark:border-red-500/30 dark:bg-red-500/10 p-3 text-xs dark:text-red-400">
                 {errorMsg}
               </div>
             )}
 
-            <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-3">
+            <div className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-3 shadow-xs">
               <h3 className="text-sm font-semibold">Create a New Private Invite Room</h3>
               <input
                 type="text"
                 value={roomTitle}
                 onChange={(e) => setRoomTitle(e.target.value)}
                 placeholder="Room name (e.g. Friday Hangout)"
-                className="w-full min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#D9E0EC] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] px-3 text-sm"
               />
               <button
                 type="button"
                 onClick={handleCreate}
                 disabled={creating}
-                className="min-h-[42px] px-4 rounded-xl bg-[#D94A56] text-white text-xs font-semibold"
+                className="min-h-[42px] px-4 rounded-xl bg-[#D94A56] hover:bg-[#C33B47] text-white text-xs font-semibold"
               >
                 {creating ? 'Creating Room...' : 'Create & Generate Invite Code'}
               </button>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-3">
+            <div className="rounded-2xl border border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#0E0E11] p-4 space-y-3 shadow-xs">
               <h3 className="text-sm font-semibold">Join via Invite Code</h3>
               <div className="flex gap-2">
                 <input
@@ -225,13 +225,13 @@ export function InviteRoomView({
                   value={roomCode}
                   onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                   placeholder="Enter 6-character code"
-                  className="flex-1 min-h-[42px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-[#FAF8F5] dark:bg-[#16161B] px-3 text-sm font-mono-tabular uppercase"
+                  className="flex-1 min-h-[42px] rounded-xl border border-[#D9E0EC] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#16161B] px-3 text-sm font-mono-tabular uppercase"
                 />
                 <button
                   type="button"
                   onClick={() => connectToRoom(roomCode)}
                   disabled={!roomCode.trim()}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#1A1715] dark:bg-[#F2F2F5] text-white dark:text-[#0E0E11] text-xs font-semibold disabled:opacity-40"
+                  className="min-h-[42px] px-4 rounded-xl bg-[#111318] dark:bg-[#F2F2F5] text-white dark:text-[#0E0E11] text-xs font-semibold disabled:opacity-40"
                 >
                   Join Room
                 </button>
@@ -241,28 +241,28 @@ export function InviteRoomView({
         ) : (
           <>
             {/* Invite Link & Online Strip */}
-            <div className="px-4 py-2.5 border-b border-[#E6E1DA] dark:border-[#272730] bg-white/60 dark:bg-[#121217] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="px-4 py-2.5 border-b border-[#E1E6F0] dark:border-[#272730] bg-white dark:bg-[#121217] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 overflow-x-auto">
-                <span className="font-semibold text-[#D94A56] font-mono-tabular">
+                <span className="font-semibold text-[#C33B47] dark:text-[#D94A56] font-mono-tabular">
                   #{joinedCode}
                 </span>
-                <span className="text-[#6B635B] dark:text-[#9898A6]">
+                <span className="text-[#5F677A] dark:text-[#9898A6]">
                   Online: {participants.map((p) => p.name).join(', ') || userName}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={copyInviteLink}
-                className="px-3 py-1.5 rounded-lg border border-[#E6E1DA] dark:border-[#272730] flex items-center gap-1.5 hover:border-[#D94A56]"
+                className="px-3 py-1.5 rounded-lg border border-[#E1E6F0] bg-[#F4F6FB] dark:bg-transparent dark:border-[#272730] flex items-center gap-1.5 hover:border-[#D94A56]"
               >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
                 {copied ? 'Link Copied' : 'Copy Invite Link'}
                 {!copied && <Copy className="w-3 h-3 opacity-60" />}
               </button>
             </div>
 
             {errorMsg && (
-              <div className="mx-4 mt-2 rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-500">
+              <div className="mx-4 mt-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 dark:border-red-500/30 dark:bg-red-500/10 p-2.5 text-xs dark:text-red-400">
                 {errorMsg}
               </div>
             )}
@@ -276,7 +276,7 @@ export function InviteRoomView({
                     key={m.id}
                     className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'}`}
                   >
-                    <span className="text-[11px] text-[#6B635B] dark:text-[#9898A6] px-1 mb-0.5">
+                    <span className="text-[11px] text-[#5F677A] dark:text-[#9898A6] px-1 mb-0.5">
                       {m.senderName} {m.senderType === 'soul' ? '· Soul' : ''}
                     </span>
                     <div
@@ -284,8 +284,8 @@ export function InviteRoomView({
                         isSelf
                           ? 'bg-[#D94A56] text-white'
                           : m.senderType === 'soul'
-                            ? 'bg-amber-500/10 border border-amber-500/25 text-[#1A1715] dark:text-[#F2F2F5]'
-                            : 'bg-white dark:bg-[#1C1C22] border border-[#E6E1DA] dark:border-[#272730]'
+                            ? 'bg-amber-50 border border-amber-200 text-[#111318] dark:bg-amber-500/10 dark:border-amber-500/25 dark:text-[#F2F2F5]'
+                            : 'bg-white dark:bg-[#1C1C22] border border-[#E1E6F0] dark:border-[#272730]'
                       }`}
                     >
                       {m.text}
@@ -297,14 +297,14 @@ export function InviteRoomView({
             </div>
 
             {/* Summon Soul + Composer */}
-            <div className="p-3 border-t border-[#E6E1DA] dark:border-[#272730] space-y-2 bg-[#FAF8F5] dark:bg-[#121217]">
+            <div className="p-3 border-t border-[#E1E6F0] dark:border-[#272730] space-y-2 bg-white dark:bg-[#121217]">
               {souls.length > 0 && (
                 <div className="flex items-center gap-2">
                   <select
                     value={summonSoulId}
                     onChange={(e) => setSummonSoulId(e.target.value)}
                     aria-label="Choose Soul to reply in room"
-                    className="min-h-[36px] rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] px-2.5 text-xs"
+                    className="min-h-[36px] rounded-xl border border-[#D9E0EC] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#1C1C22] px-2.5 text-xs"
                   >
                     {souls.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -315,7 +315,7 @@ export function InviteRoomView({
                   <button
                     type="button"
                     onClick={handleSummonSoul}
-                    className="min-h-[36px] px-3 rounded-xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#1C1C22] text-xs font-medium flex items-center gap-1.5 hover:border-[#D94A56]"
+                    className="min-h-[36px] px-3 rounded-xl border border-[#E1E6F0] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#1C1C22] text-xs font-medium flex items-center gap-1.5 hover:border-[#D94A56]"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#D94A56]" />
                     Ask Soul to Jump In
@@ -332,14 +332,14 @@ export function InviteRoomView({
                     if (e.key === 'Enter') handleSendText();
                   }}
                   placeholder="Text everyone in the invite room..."
-                  className="flex-1 min-h-[44px] rounded-2xl border border-[#E6E1DA] dark:border-[#272730] bg-white dark:bg-[#0E0E11] px-4 text-sm"
+                  className="flex-1 min-h-[44px] rounded-2xl border border-[#D9E0EC] dark:border-[#272730] bg-[#F4F6FB] dark:bg-[#0E0E11] px-4 text-sm"
                 />
                 <button
                   type="button"
                   onClick={handleSendText}
                   disabled={!draft.trim()}
                   aria-label="Send message to room"
-                  className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#D94A56] text-white flex items-center justify-center disabled:opacity-40"
+                  className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#D94A56] hover:bg-[#C33B47] text-white flex items-center justify-center disabled:opacity-40"
                 >
                   <Send className="w-4 h-4" />
                 </button>

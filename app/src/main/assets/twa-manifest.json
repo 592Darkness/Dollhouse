@@ -1,0 +1,9 @@
+{
+    "name": "Soul Engine",
+    "short_name": "Soul Engine",
+    "description": "Your own personally created soul.",
+    "start_url": "https://dollhouse-production-78ff4180.up.railway.app/",
+    "display": "fullscreen",
+    "orientation": "portrait",
+    "scope": "/"
+}
